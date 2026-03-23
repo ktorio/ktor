@@ -14,6 +14,8 @@ import io.ktor.server.util.*
 import kotlinx.html.*
 import java.io.*
 
+private val docExpansionValues = listOf("list", "full", "none")
+
 /**
  * Creates a `get` endpoint with [SwaggerUI] at [path] rendered from the OpenAPI file located at [swaggerFile].
  *
@@ -82,7 +84,10 @@ public fun Route.swaggerUI(
             val fullPath = call.request.path()
             val docExpansion = runCatching {
                 call.request.queryParameters.getOrFail<String>("docExpansion")
-            }.getOrNull()
+            }.getOrNull()?.takeIf {
+                it in docExpansionValues
+            }
+
             call.respondHtml {
                 head {
                     title { +"Swagger UI" }
