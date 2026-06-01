@@ -753,6 +753,7 @@ class CompressionTest {
     fun testDecoding() = testApplication {
         install(Compression) {
             zstdStandard()
+            maxEncodingChainLength = 5
         }
         routing {
             post("/identity") {
@@ -964,6 +965,120 @@ class CompressionTest {
             header(HttpHeaders.AcceptEncoding, "gzip")
         }
         assertContentEquals(compressed, response.body<ByteArray>())
+    }
+
+    @Test
+    fun `body should be decompressed by compression plugin before receiving as ByteArray`() = testApplication {
+        application {
+            install(Compression) {
+                mode = CompressionConfig.Mode.DecompressRequest
+                gzip()
+            }
+
+            routing {
+                post("/") {
+                    val body = call.receive<ByteArray>()
+                    call.respond(body)
+                }
+            }
+        }
+
+        val expectedBody = "deadbeef".hexToByteArray()
+
+        val responseBytes = client.post("/") {
+            val compressedBody = GZip.encode(ByteReadChannel(expectedBody)).readRemaining().readByteArray()
+            setBody(compressedBody)
+            header(HttpHeaders.ContentEncoding, "gzip")
+        }.bodyAsBytes()
+
+        assertEquals(expectedBody.toHexString(), responseBytes.toHexString())
+    }
+
+    @Test
+    fun `body should be decompressed by compression plugin before receiving as multipart`() = testApplication {
+        application {
+            install(Compression) {
+                mode = CompressionConfig.Mode.DecompressRequest
+                gzip()
+            }
+
+            routing {
+                post("/multipart") {
+                    call.respondText(
+                        buildString {
+                            appendLine("START")
+                            call.receiveMultipart().forEachPart { partData ->
+                                if (partData is PartData.FormItem) {
+                                    appendLine("${partData.name}=${partData.value}")
+                                }
+                                partData.dispose()
+                            }
+                            appendLine("END")
+                        }
+                    )
+                }
+            }
+        }
+        val multipart = MultiPartFormDataContent(
+            formData {
+                append("test", "test")
+            }
+        )
+        val channel = ByteChannel()
+
+        val multipartBytes = coroutineScope {
+            launch {
+                multipart.writeTo(channel)
+            }
+            channel.toByteArray()
+        }
+        val responseText = client.post("/multipart") {
+            val compressedBody = GZip.encode(ByteReadChannel(multipartBytes)).readRemaining().readByteArray()
+            setBody(compressedBody)
+            header(
+                HttpHeaders.ContentType,
+                ContentType.MultiPart.FormData.withParameter("boundary", multipart.boundary)
+            )
+            header(HttpHeaders.ContentEncoding, "gzip")
+        }.bodyAsText()
+
+        assertEquals("START\ntest=test\nEND\n", responseText)
+    }
+
+    @Test
+    fun `body should be decompressed by compression plugin before receiving with content negotiation`() {
+        testApplication {
+            @Serializable
+            data class JsonBody(val test: String)
+
+            application {
+                install(ContentNegotiation) {
+                    json()
+                }
+
+                install(Compression) {
+                    mode = CompressionConfig.Mode.DecompressRequest
+                    gzip()
+                }
+
+                routing {
+                    post("/json") {
+                        val body = call.receive<JsonBody>()
+                        call.respondText(body.test)
+                    }
+                }
+            }
+            val expectedText = "This is a test"
+            val responseText = client.post("/json") {
+                val compressedBody = GZip.encode(
+                    ByteReadChannel("""{"test": "$expectedText"}""".toByteArray())
+                ).readRemaining().readByteArray()
+                setBody(compressedBody)
+                header(HttpHeaders.ContentType, ContentType.Application.Json)
+                header(HttpHeaders.ContentEncoding, "gzip")
+            }.bodyAsText()
+            assertEquals(expectedText, responseText)
+        }
     }
 
     private suspend fun ApplicationTestBuilder.handleAndAssert(
