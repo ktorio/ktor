@@ -8,6 +8,7 @@ import io.ktor.http.*
 import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
@@ -59,38 +60,26 @@ public class SamlAuthenticationProvider internal constructor(
 
     internal val signingCredential: BasicX509Credential? = spMetadata.signingCredential
 
-    private val encryptionCredential: BasicX509Credential? = run {
-        val encryptionCredential = spMetadata.encryptionCredential
-        when {
-            // Explicit encryption credential is set - validate it supports decryption
-            encryptionCredential != null -> {
-                val keyAlgorithm = encryptionCredential.privateKey?.algorithm ?: "unknown"
-                require(encryptionCredential.supportsDecryption) {
-                    "Encryption credential must use an RSA key for SAML assertion decryption. " +
-                        "The configured encryption credential uses $keyAlgorithm algorithm. " +
-                        "SAML encryption uses RSA-OAEP for key transport."
-                }
-                encryptionCredential
+    private val encryptionCredential: BasicX509Credential? =
+        spMetadata.encryptionCredential?.also { ec ->
+            val keyAlgorithm = ec.privateKey?.algorithm ?: "unknown"
+            require(ec.supportsDecryption) {
+                "Encryption credential must use an RSA key for SAML assertion decryption. " +
+                    "The configured encryption credential uses $keyAlgorithm algorithm. " +
+                    "SAML encryption uses RSA-OAEP for key transport."
             }
-
-            // Fall back to signing credential if it supports decryption
-            signingCredential != null && signingCredential.supportsDecryption -> signingCredential
-
-            // Signing credential is set but doesn't support decryption
-            signingCredential != null -> {
+        } ?: signingCredential?.takeIf { sc ->
+            if (!sc.supportsDecryption) {
+                val algorithm = sc.privateKey?.algorithm ?: "unknown"
                 logger.warn(
-                    "Signing credential uses ${signingCredential.privateKey?.algorithm ?: "unknown"} algorithm " +
+                    "Signing credential uses $algorithm algorithm " +
                         "which cannot be used for SAML assertion decryption. " +
                         "If the IdP sends encrypted assertions, decryption will fail. " +
                         "Configure a separate encryptionCredential with an RSA key to support encrypted assertions."
                 )
-                null
             }
-
-            // No credentials configured
-            else -> null
+            sc.supportsDecryption
         }
-    }
 
     private val signatureVerifier by lazy {
         SamlSignatureVerifier(
@@ -254,7 +243,10 @@ public class SamlAuthenticationProvider internal constructor(
                             idpSsoUrl = idpMetadata.getSsoUrlFor(SamlBinding.HttpPost),
                         )
                         call.sessions.set(SamlSession(postData.requestId))
-                        call.respondText(postData.toAutoSubmitHtml(), ContentType.Text.Html)
+                        val authnRequest = config.authnRequestHandler
+                        with(call.toRoutingContext()) {
+                            authnRequest(postData)
+                        }
                     }
                 }
                 challenge.complete()
@@ -333,7 +325,7 @@ public class SamlAuthenticationProvider internal constructor(
             )
             call.sessions.clear<SamlSession>()
 
-            val idpSloUrl = requireNotNull(idpMetadata.sloUrl) { "IdP SLO URL not found" }
+            val idpSloUrl = requireNotNull(idpMetadata.getSloUrlFor(config.logoutBinding)) { "IdP SLO URL not found" }
             val validatedRelayState = parameters["RelayState"].takeIf { relayState ->
                 when {
                     relayState.isNullOrBlank() -> false
@@ -346,17 +338,36 @@ public class SamlAuthenticationProvider internal constructor(
                     }
                 }
             }
-            val logoutResponse = buildLogoutResponseRedirect(
-                spEntityId = spEntityId,
-                idpSloUrl = idpSloUrl,
-                inResponseTo = logoutRequest.requestId,
-                statusCodeValue = StatusCode.SUCCESS,
-                relayState = validatedRelayState,
-                signingCredential = signingCredential,
-                signatureAlgorithm = config.signatureAlgorithm
-            )
+            when (config.logoutBinding) {
+                SamlBinding.HttpRedirect -> {
+                    val logoutResponse = buildLogoutResponseRedirect(
+                        spEntityId = spEntityId,
+                        idpSloUrl = idpSloUrl,
+                        inResponseTo = logoutRequest.requestId,
+                        statusCodeValue = StatusCode.SUCCESS,
+                        relayState = validatedRelayState,
+                        signingCredential = signingCredential,
+                        signatureAlgorithm = config.signatureAlgorithm
+                    )
+                    call.respondRedirect(logoutResponse.redirectUrl)
+                }
 
-            call.respondRedirect(logoutResponse.redirectUrl)
+                SamlBinding.HttpPost -> {
+                    val postData = buildLogoutResponsePost(
+                        spEntityId = spEntityId,
+                        idpSloUrl = idpSloUrl,
+                        inResponseTo = logoutRequest.requestId,
+                        statusCodeValue = StatusCode.SUCCESS,
+                        relayState = validatedRelayState,
+                        signingCredential = signingCredential,
+                        signatureAlgorithm = config.signatureAlgorithm
+                    )
+                    val logoutResponse = config.logoutResponseHandler
+                    with(call.toRoutingContext()) {
+                        logoutResponse(postData)
+                    }
+                }
+            }
         } catch (e: SamlValidationException) {
             logger.error("IdP LogoutRequest validation failed", e)
             call.respond(HttpStatusCode.BadRequest, "Invalid logout request")

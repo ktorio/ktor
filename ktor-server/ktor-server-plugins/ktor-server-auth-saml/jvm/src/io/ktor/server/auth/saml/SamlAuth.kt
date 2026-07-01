@@ -4,9 +4,12 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.*
 import io.ktor.http.auth.SignatureAlgorithm
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 
 /**
@@ -108,21 +111,24 @@ public fun AuthenticationConfig.saml(
  * @param spMetadata The Service Provider metadata containing the entity ID and signing credential
  * @param idpSloUrl The IdP's SLO URL
  * @param relayState Optional URL to redirect to after logout completes
+ * @param binding The HTTP binding to use for the LogoutRequest
  * @param signatureAlgorithm The signature algorithm to use for signing the LogoutRequest
- * @return [SamlRedirectResult] containing the request ID and redirect URL to the IdP
+ * @return [SamlLogoutInitiationResult] containing either a redirect URL or POST form data
  */
 public fun ApplicationCall.samlLogout(
     principal: SamlPrincipal,
     spMetadata: SamlSpMetadata,
     idpSloUrl: String,
     relayState: String? = null,
+    binding: SamlBinding = SamlBinding.HttpRedirect,
     signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
-): SamlRedirectResult = samlLogout(
+): SamlLogoutInitiationResult = samlLogout(
     nameId = principal.nameId,
     idpSloUrl = idpSloUrl,
     spMetadata = spMetadata,
     sessionIndex = principal.sessionIndex,
     relayState = relayState,
+    binding = binding,
     signatureAlgorithm = signatureAlgorithm
 )
 
@@ -134,8 +140,9 @@ public fun ApplicationCall.samlLogout(
  * @param spMetadata The Service Provider metadata containing the entity ID and signing credential
  * @param sessionIndex The session index from the AuthnStatement (optional but recommended)
  * @param relayState Optional URL to redirect to after logout completes
+ * @param binding The HTTP binding to use for the LogoutRequest
  * @param signatureAlgorithm The signature algorithm to use for signing the LogoutRequest
- * @return [SamlRedirectResult] containing the request ID and redirect URL to the IdP
+ * @return [SamlLogoutInitiationResult] containing either a redirect URL or POST form data
  */
 public fun ApplicationCall.samlLogout(
     nameId: String,
@@ -143,8 +150,9 @@ public fun ApplicationCall.samlLogout(
     spMetadata: SamlSpMetadata,
     sessionIndex: String?,
     relayState: String? = null,
+    binding: SamlBinding = SamlBinding.HttpRedirect,
     signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
-): SamlRedirectResult {
+): SamlLogoutInitiationResult {
     LibSaml.ensureInitialized()
 
     val spEntityId = spMetadata.spEntityId
@@ -152,14 +160,15 @@ public fun ApplicationCall.samlLogout(
     require(nameId.isNotBlank()) { "nameId must not be blank for logout" }
     require(idpSloUrl.isNotBlank()) { "idpSloUrl must not be blank for logout" }
 
-    val result = buildLogoutRequestRedirect(
+    val result = buildLogoutRequest(
         nameId = nameId,
         idpSloUrl = idpSloUrl,
         relayState = relayState,
         spEntityId = spEntityId,
         sessionIndex = sessionIndex,
         signingCredential = spMetadata.signingCredential,
-        signatureAlgorithm = signatureAlgorithm
+        signatureAlgorithm = signatureAlgorithm,
+        binding = binding,
     )
 
     // Store the logout request ID in the session for InResponseTo validation
@@ -173,4 +182,27 @@ public fun ApplicationCall.samlLogout(
     sessions.set(newSession)
 
     return result
+}
+
+/**
+ * Sends the HTTP response for a [SamlLogoutInitiationResult].
+ *
+ * For [SamlLogoutInitiationResult.Redirect], redirects the client to the IdP.
+ * For [SamlLogoutInitiationResult.Post], responds with an auto-submitting HTML form.
+ *
+ * ## Example
+ * ```kotlin
+ * get("/logout") {
+ *     val result = call.samlLogout(principal, sp, idpSloUrl, binding = SamlBinding.HttpPost)
+ *     respondSamlLogout(result)
+ * }
+ * ```
+ */
+public suspend fun RoutingContext.respondSamlLogout(result: SamlLogoutInitiationResult) {
+    when (result) {
+        is SamlLogoutInitiationResult.Redirect -> call.respondRedirect(result.redirectUrl)
+
+        is SamlLogoutInitiationResult.Post ->
+            call.respondText(result.toAutoSubmitHtml(), ContentType.Text.Html)
+    }
 }
