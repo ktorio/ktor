@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.auth.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.utils.io.*
@@ -240,16 +241,16 @@ public class SamlConfig internal constructor(
      * The signature algorithm to use when signing AuthnRequests.
      *
      * Common values:
-     * - RSA with SHA-256 (default): [SignatureAlgorithm.RSA_SHA256]
-     * - RSA with SHA-384: [SignatureAlgorithm.RSA_SHA384]
-     * - RSA with SHA-512: [SignatureAlgorithm.RSA_SHA512]
-     * - ECDSA with SHA-256: [SignatureAlgorithm.ECDSA_SHA256]
+     * - RSA with SHA-256 (default): [SignatureAlgorithm.RSA_SHA_256]
+     * - RSA with SHA-384: [SignatureAlgorithm.RSA_SHA_384]
+     * - RSA with SHA-512: [SignatureAlgorithm.RSA_SHA_512]
+     * - ECDSA with SHA-256: [SignatureAlgorithm.ECDSA_SHA_256]
      *
      * **Note:** The algorithm must be supported by both the SP's KeyStore and the IdP.
      *
      * Default: RSA-SHA256
      */
-    public var signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA256
+    public var signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
 
     /**
      * The digest algorithm to use when signing AuthnRequests.
@@ -257,13 +258,13 @@ public class SamlConfig internal constructor(
      * This is used in the reference digest computation during XML signature generation.
      *
      * Common values:
-     * - SHA-256 (default): [DigestAlgorithm.SHA256]
-     * - SHA-384: [DigestAlgorithm.SHA384]
-     * - SHA-512: [DigestAlgorithm.SHA512]
+     * - SHA-256 (default): [DigestAlgorithm.SHA_256]
+     * - SHA-384: [DigestAlgorithm.SHA_384]
+     * - SHA-512: [DigestAlgorithm.SHA_512]
      *
      * Default: SHA-256
      */
-    public var digestAlgorithm: DigestAlgorithm = DigestAlgorithm.SHA256
+    public var digestAlgorithm: DigestAlgorithm = DigestAlgorithm.SHA_256
 
     /**
      * Allowlist of signature algorithms for incoming SAML responses and assertions.

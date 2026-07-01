@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.auth.SignatureAlgorithm
 import io.ktor.util.*
 import org.opensaml.core.xml.config.XMLObjectProviderRegistrySupport
 import org.opensaml.saml.common.xml.SAMLConstants
@@ -18,7 +19,7 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.time.toJavaInstant
 
-private val DEFAULT_SIGNATURE_ALGORITHM = SignatureAlgorithm.RSA_SHA256
+private val DEFAULT_SIGNATURE_ALGORITHM = SignatureAlgorithm.RSA_SHA_256
 
 /**
  * Builds an AuthnRequest and generates a redirect URL to the IdP.
@@ -128,7 +129,7 @@ private fun AuthnRequest.addSignature(credential: Credential, signatureAlgorithm
 
     this.signature = builderFactory.buildXmlObject(Signature.DEFAULT_ELEMENT_NAME) {
         this.signingCredential = credential
-        this.signatureAlgorithm = signatureAlgorithm.uri
+        this.signatureAlgorithm = signatureAlgorithm.requireXmlUri()
         this.keyInfo = keyInfoGenerator.generate(credential)
         this.canonicalizationAlgorithm = SignatureConstants.ALGO_ID_C14N_EXCL_OMIT_COMMENTS
     }

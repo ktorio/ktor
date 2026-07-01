@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.auth.*
 import io.ktor.utils.io.charsets.name
 import org.opensaml.core.xml.XMLObject
 import org.opensaml.core.xml.XMLObjectBuilderFactory
@@ -17,7 +18,6 @@ import org.w3c.dom.Element
 import java.io.ByteArrayOutputStream
 import java.io.StringWriter
 import java.net.URLEncoder
-import java.security.Signature
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.Inflater
@@ -173,7 +173,7 @@ private fun buildSamlRedirectUrl(
     if (signingCredential != null) {
         urlBuilder
             .append("&SigAlg=")
-            .append(URLEncoder.encode(signatureAlgorithm.uri, enc))
+            .append(URLEncoder.encode(signatureAlgorithm.requireXmlUri(), enc))
 
         val queryString = urlBuilder.toString().substringAfter("?")
         val signature = signQueryString(queryString, signingCredential, signatureAlgorithm)
@@ -209,7 +209,7 @@ internal fun signQueryString(
         "Credential must have a private key for signing"
     }
 
-    val signature = Signature.getInstance(signatureAlgorithm.jcaAlgorithm)
+    val signature = signatureAlgorithm.toJcaSignature()
     signature.initSign(privateKey)
     signature.update(queryString.toByteArray(Charsets.UTF_8))
 
@@ -242,3 +242,9 @@ internal inline fun <T> withValidationException(crossinline block: () -> T): T {
         throw SamlValidationException("SAML validation failed", e)
     }
 }
+
+internal fun SignatureAlgorithm.requireXmlUri(): String =
+    requireNotNull(xmlUri) { "Signature algorithm '$name' has no XML Signature URI" }
+
+internal fun DigestAlgorithm.requireXmlUri(): String =
+    requireNotNull(uri) { "Digest algorithm '$name' has no XML Signature URI" }

@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.auth.SignatureAlgorithm
 import org.opensaml.core.xml.config.XMLObjectProviderRegistrySupport
 import org.opensaml.saml.saml2.core.*
 import org.opensaml.security.credential.Credential
@@ -32,7 +33,7 @@ internal fun buildLogoutRequestRedirect(
     sessionIndex: String? = null,
     relayState: String? = null,
     signingCredential: Credential? = null,
-    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA256
+    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
 ): SamlRedirectResult {
     LibSaml.ensureInitialized()
     val logoutRequest = buildLogoutRequest(
@@ -103,7 +104,7 @@ internal fun buildLogoutResponseRedirect(
     statusCodeValue: String = StatusCode.SUCCESS,
     relayState: String? = null,
     signingCredential: Credential? = null,
-    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA256
+    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
 ): SamlRedirectResult {
     LibSaml.ensureInitialized()
     val logoutResponse = buildLogoutResponse(

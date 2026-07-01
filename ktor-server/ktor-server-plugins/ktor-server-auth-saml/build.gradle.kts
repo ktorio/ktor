@@ -12,6 +12,7 @@ kotlin {
 
     sourceSets {
         jvmMain.dependencies {
+            api(projects.ktorHttp)
             api(projects.ktorServerAuth)
             api(libs.kotlinx.serialization.core)
 
