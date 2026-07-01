@@ -80,6 +80,21 @@ class SamlAuthTest {
     }
 
     @Test
+    fun `test custom authnRequest handler`() = testApplication {
+        configureSamlAuth(
+            authnRequestBinding = SamlBinding.HttpPost,
+            customAuthnRequestPost = {
+                call.respondText("<html><body>Custom SSO Page</body></html>", ContentType.Text.Html)
+            }
+        )
+
+        val response = client.get("/protected")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertTrue(response.bodyAsText().contains("Custom SSO Page"))
+    }
+
+    @Test
     fun `test HTTP-POST binding sets session cookie`() = testApplication {
         configureSamlAuth(authnRequestBinding = SamlBinding.HttpPost)
 
@@ -448,6 +463,7 @@ class SamlAuthTest {
         requireDestination: Boolean = false,
         authnRequestBinding: SamlBinding = SamlBinding.HttpRedirect,
         customChallenge: (suspend SamlChallengeContext.(AuthenticationFailedCause) -> Unit)? = null,
+        customAuthnRequestPost: (SamlAuthnRequestPostHandler)? = null,
         validateFunction: (suspend io.ktor.server.application.ApplicationCall.(SamlCredential) -> Any?)? = null
     ) {
         install(Sessions) {
@@ -488,6 +504,10 @@ class SamlAuthTest {
 
                 if (customChallenge != null) {
                     challenge(customChallenge)
+                }
+
+                if (customAuthnRequestPost != null) {
+                    authnRequest(customAuthnRequestPost)
                 }
             }
         }

@@ -13,7 +13,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.toJavaInstant
 
 /**
- * Builds a LogoutRequest and returns the redirect URL for HTTP-Redirect binding.
+ * Builds a LogoutRequest for the given [binding].
  *
  * @param spEntityId The Service Provider's entity ID (Issuer)
  * @param idpSloUrl The IdP's Single Logout Service URL
@@ -23,9 +23,10 @@ import kotlin.time.toJavaInstant
  * @param relayState Optional RelayState for post-logout redirect
  * @param signingCredential Credential for signing (if null, no signing is performed)
  * @param signatureAlgorithm Signature algorithm (default: RSA-SHA256)
+ * @param binding The HTTP binding to use
  */
 @OptIn(ExperimentalTime::class)
-internal fun buildLogoutRequestRedirect(
+internal fun buildLogoutRequest(
     spEntityId: String,
     idpSloUrl: String,
     nameId: String,
@@ -33,34 +34,57 @@ internal fun buildLogoutRequestRedirect(
     sessionIndex: String? = null,
     relayState: String? = null,
     signingCredential: Credential? = null,
-    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
-): SamlRedirectResult {
+    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256,
+    binding: SamlBinding,
+): SamlLogoutInitiationResult {
     LibSaml.ensureInitialized()
-    val logoutRequest = buildLogoutRequest(
+    val logoutRequest = createLogoutRequest(
         spEntityId = spEntityId,
         idpSloUrl = idpSloUrl,
         nameId = nameId,
         nameIdFormat = nameIdFormat,
-        sessionIndex = sessionIndex
+        sessionIndex = sessionIndex,
     )
-    return buildSamlRedirectResult(
-        messageId = checkNotNull(logoutRequest.id),
-        samlObject = logoutRequest,
-        destinationUrl = idpSloUrl,
-        parameterName = "SAMLRequest",
-        relayState = relayState,
-        signingCredential = signingCredential,
-        signatureAlgorithm = signatureAlgorithm
-    )
+    val messageId = checkNotNull(logoutRequest.id)
+    return when (binding) {
+        SamlBinding.HttpRedirect -> {
+            val redirectResult = buildSamlRedirectResult(
+                messageId = messageId,
+                samlObject = logoutRequest,
+                destinationUrl = idpSloUrl,
+                parameterName = "SAMLRequest",
+                relayState = relayState,
+                signingCredential = signingCredential,
+                signatureAlgorithm = signatureAlgorithm,
+            )
+            SamlLogoutInitiationResult.Redirect(
+                redirectUrl = redirectResult.redirectUrl,
+                messageId = messageId,
+            )
+        }
+
+        SamlBinding.HttpPost -> {
+            val encodedRequest = logoutRequest.marshalSignAndEncodeForPostBinding(
+                signingCredential = signingCredential,
+                signatureAlgorithm = signatureAlgorithm,
+            )
+            SamlLogoutInitiationResult.Post(
+                messageId = messageId,
+                idpSloUrl = idpSloUrl,
+                samlRequest = encodedRequest,
+                relayState = relayState,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalTime::class)
-private fun buildLogoutRequest(
+private fun createLogoutRequest(
     spEntityId: String,
     idpSloUrl: String,
     nameId: String,
     nameIdFormat: NameIdFormat?,
-    sessionIndex: String?
+    sessionIndex: String?,
 ): LogoutRequest {
     val builderFactory = XMLObjectProviderRegistrySupport.getBuilderFactory()
     val issuer = builderFactory.build<Issuer>(Issuer.DEFAULT_ELEMENT_NAME) {
@@ -121,6 +145,39 @@ internal fun buildLogoutResponseRedirect(
         relayState = relayState,
         signingCredential = signingCredential,
         signatureAlgorithm = signatureAlgorithm
+    )
+}
+
+/**
+ * Builds a LogoutResponse and returns the data for HTTP-POST binding.
+ */
+@OptIn(ExperimentalTime::class)
+internal fun buildLogoutResponsePost(
+    spEntityId: String,
+    idpSloUrl: String,
+    inResponseTo: String,
+    statusCodeValue: String = StatusCode.SUCCESS,
+    relayState: String? = null,
+    signingCredential: Credential? = null,
+    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
+): SamlLogoutResponsePostData {
+    LibSaml.ensureInitialized()
+    val logoutResponse = buildLogoutResponse(
+        spEntityId = spEntityId,
+        idpSloUrl = idpSloUrl,
+        inResponseTo = inResponseTo,
+        statusCodeValue = statusCodeValue
+    )
+    val messageId = checkNotNull(logoutResponse.id)
+    val encodedResponse = logoutResponse.marshalSignAndEncodeForPostBinding(
+        signingCredential = signingCredential,
+        signatureAlgorithm = signatureAlgorithm,
+    )
+    return SamlLogoutResponsePostData(
+        messageId = messageId,
+        idpSloUrl = idpSloUrl,
+        samlResponse = encodedResponse,
+        relayState = relayState,
     )
 }
 

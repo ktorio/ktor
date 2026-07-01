@@ -4,9 +4,12 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.*
 import io.ktor.http.auth.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import io.ktor.utils.io.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -133,6 +136,16 @@ public class SamlConfig internal constructor(
      * Default: [SamlBinding.HttpRedirect]
      */
     public var authnRequestBinding: SamlBinding = SamlBinding.HttpRedirect
+
+    /**
+     * The HTTP binding to use for outbound logout messages (LogoutRequest and LogoutResponse).
+     *
+     * - [SamlBinding.HttpRedirect] (default): Uses HTTP redirect with URL query parameters
+     * - [SamlBinding.HttpPost]: Uses HTTP POST with an auto-submit HTML form
+     *
+     * Default: [SamlBinding.HttpRedirect]
+     */
+    public var logoutBinding: SamlBinding = SamlBinding.HttpRedirect
 
     /**
      * Clock skew tolerance in seconds for timestamp validation.
@@ -326,6 +339,14 @@ public class SamlConfig internal constructor(
 
     internal var authenticationFunction: AuthenticationFunction<SamlCredential>? = null
 
+    internal var authnRequestHandler: SamlAuthnRequestPostHandler = { postData ->
+        call.respondText(postData.toAutoSubmitHtml(), ContentType.Text.Html)
+    }
+
+    internal var logoutResponseHandler: SamlLogoutResponsePostHandler = { postData ->
+        call.respondText(postData.toAutoSubmitHtml(), ContentType.Text.Html)
+    }
+
     /**
      * Challenge function to initiate SAML authentication flow.
      */
@@ -361,6 +382,39 @@ public class SamlConfig internal constructor(
     public fun challenge(block: SamlAuthChallengeFunction) {
         challengeFunction = block
     }
+
+    /**
+     * Customizes delivery of the AuthnRequest when [authnRequestBinding] is [SamlBinding.HttpPost].
+     *
+     * The default implementation responds with an auto-submitting HTML form that POSTs
+     * [SamlAuthnRequestPostData.samlRequest] and optional [SamlAuthnRequestPostData.relayState]
+     * to [SamlAuthnRequestPostData.idpSsoUrl].
+     *
+     * ## Example
+     * ```kotlin
+     * saml("saml-auth") {
+     *     authnRequestBinding = SamlBinding.HttpPost
+     *     authnRequest { postData ->
+     *         call.respondText("Custom SSO page", ContentType.Text.Html)
+     *     }
+     * }
+     * ```
+     *
+     * @param block Handler that sends the HTTP response from [SamlAuthnRequestPostData]
+     */
+    public fun authnRequest(block: SamlAuthnRequestPostHandler) {
+        authnRequestHandler = block
+    }
+
+    /**
+     * Customizes delivery of the LogoutResponse when [logoutBinding] is [SamlBinding.HttpPost]
+     * (IdP-initiated SLO).
+     *
+     * @param block Handler that sends the HTTP response from [SamlLogoutResponsePostData]
+     */
+    public fun logoutResponse(block: SamlLogoutResponsePostHandler) {
+        logoutResponseHandler = block
+    }
 }
 
 /**
@@ -376,3 +430,13 @@ public class SamlChallengeContext(
  * Type alias for SAML challenge functions.
  */
 public typealias SamlAuthChallengeFunction = suspend SamlChallengeContext.(AuthenticationFailedCause) -> Unit
+
+/**
+ * Handler for HTTP-POST AuthnRequest binding responses.
+ */
+public typealias SamlAuthnRequestPostHandler = suspend RoutingContext.(SamlAuthnRequestPostData) -> Unit
+
+/**
+ * Handler for HTTP-POST LogoutResponse binding responses.
+ */
+public typealias SamlLogoutResponsePostHandler = suspend RoutingContext.(SamlLogoutResponsePostData) -> Unit

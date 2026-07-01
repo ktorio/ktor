@@ -313,7 +313,57 @@ class SamlLogoutIntegrationTest {
         assertEquals(HttpStatusCode.BadRequest, responseResponse.status)
     }
 
-    private fun ApplicationTestBuilder.configureSamlAuth(enableSingleLogout: Boolean = false) {
+    @Test
+    fun `test samlLogout with HTTP-POST binding returns auto-submit form`() = testApplication {
+        configureSamlAuth(enableSingleLogout = true)
+
+        val response = noRedirectsClient().get("/test-logout-post")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(ContentType.Text.Html.withCharset(Charsets.UTF_8), response.contentType())
+
+        val body = response.bodyAsText()
+        assertTrue(body.contains("<form method=\"POST\""), "Should contain POST form")
+        assertTrue(
+            body.contains("action=\"${IDP_SLO_URL.replace("&", "&amp;")}\""),
+            "Form action should be IdP SLO URL"
+        )
+        assertTrue(body.contains("name=\"SAMLRequest\""), "Should contain SAMLRequest field")
+        assertTrue(body.contains("onload=\"document.forms[0].submit()\""), "Should auto-submit")
+    }
+
+    @Test
+    fun `test IdP-initiated logout with HTTP-POST binding returns auto-submit LogoutResponse form`() =
+        testApplication {
+            configureSamlAuth(enableSingleLogout = true, logoutBinding = SamlBinding.HttpPost)
+
+            val logoutRequestXml = SamlTestUtils.createLogoutRequest(
+                issuer = IDP_ENTITY_ID,
+                destination = SLO_URL,
+                nameId = "user@example.com",
+                sessionIndex = "_session123",
+                requestId = "_request_post_logout"
+            )
+            val base64Request = SamlTestUtils.encodeForPost(logoutRequestXml)
+
+            val response = noRedirectsClient().post(SLO_PATH) {
+                contentType(ContentType.Application.FormUrlEncoded)
+                setBody("SAMLRequest=${base64Request.encodeURLParameter()}")
+            }
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(ContentType.Text.Html.withCharset(Charsets.UTF_8), response.contentType())
+
+            val body = response.bodyAsText()
+            assertTrue(body.contains("<form method=\"POST\""), "Should contain POST form")
+            assertTrue(body.contains("name=\"SAMLResponse\""), "Should contain SAMLResponse field")
+            assertTrue(body.contains("onload=\"document.forms[0].submit()\""), "Should auto-submit")
+        }
+
+    private fun ApplicationTestBuilder.configureSamlAuth(
+        enableSingleLogout: Boolean = false,
+        logoutBinding: SamlBinding = SamlBinding.HttpRedirect,
+    ) {
         install(Sessions) {
             cookie<SamlSession>("SAML_SESSION")
         }
@@ -344,6 +394,7 @@ class SamlLogoutIntegrationTest {
             saml("saml-auth") {
                 this.sp = spMetadata
                 this.enableSingleLogout = enableSingleLogout
+                this.logoutBinding = logoutBinding
                 this.idp = testIdpMetadata
                 allowIdpInitiatedSso = true
                 requireDestination = false
@@ -386,7 +437,7 @@ class SamlLogoutIntegrationTest {
                     )
                     // Include the messageId in a header for tests to use when constructing LogoutResponse
                     call.response.header("X-Logout-Request-Id", result.messageId)
-                    call.respondRedirect(result.redirectUrl)
+                    respondSamlLogout(result)
                 }
 
                 get("/test-logout-with-relay") {
@@ -399,7 +450,20 @@ class SamlLogoutIntegrationTest {
                         sessionIndex = "_session123",
                         relayState = "/post-logout-page"
                     )
-                    call.respondRedirect(result.redirectUrl)
+                    respondSamlLogout(result)
+                }
+
+                get("/test-logout-post") {
+                    call.sessions.set(SamlSession(requestId = "_auth_request_123"))
+                    val result = call.samlLogout(
+                        nameId = "user@example.com",
+                        idpSloUrl = IDP_SLO_URL,
+                        spMetadata = spMetadata,
+                        sessionIndex = "_session123",
+                        binding = SamlBinding.HttpPost
+                    )
+                    call.response.header("X-Logout-Request-Id", result.messageId)
+                    respondSamlLogout(result)
                 }
             }
         }

@@ -13,7 +13,12 @@ import org.opensaml.core.xml.io.MarshallingException
 import org.opensaml.core.xml.io.UnmarshallingException
 import org.opensaml.saml.common.SAMLObject
 import org.opensaml.saml.common.SAMLObjectBuilder
+import org.opensaml.saml.common.SignableSAMLObject
 import org.opensaml.security.credential.Credential
+import org.opensaml.xmlsec.keyinfo.impl.X509KeyInfoGeneratorFactory
+import org.opensaml.xmlsec.signature.Signature
+import org.opensaml.xmlsec.signature.support.SignatureConstants
+import org.opensaml.xmlsec.signature.support.Signer
 import org.w3c.dom.Element
 import java.io.ByteArrayOutputStream
 import java.io.StringWriter
@@ -41,6 +46,41 @@ public class SamlRedirectResult(
     public val messageId: String,
     public val redirectUrl: String
 )
+
+/**
+ * Result of initiating SP-initiated SAML Single Logout.
+ *
+ * The binding determines whether logout is sent via HTTP redirect or an auto-submit HTML form.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlLogoutInitiationResult)
+ */
+public sealed class SamlLogoutInitiationResult {
+    public abstract val messageId: String
+
+    /**
+     * LogoutRequest sent via HTTP-Redirect binding.
+     *
+     * @property redirectUrl The complete redirect URL with all parameters
+     */
+    public class Redirect(
+        public val redirectUrl: String,
+        override val messageId: String,
+    ) : SamlLogoutInitiationResult()
+
+    /**
+     * LogoutRequest sent via HTTP-POST binding.
+     *
+     * @property idpSloUrl The IdP's SLO URL (form action)
+     * @property samlRequest The Base64-encoded SAMLRequest
+     * @property relayState Optional RelayState for post-logout redirect
+     */
+    public class Post(
+        override val messageId: String,
+        public val idpSloUrl: String,
+        public val samlRequest: String,
+        public val relayState: String?,
+    ) : SamlLogoutInitiationResult()
+}
 
 /**
  * @return Secure random ID with the prefix "_"
@@ -248,3 +288,39 @@ internal fun SignatureAlgorithm.requireXmlUri(): String =
 
 internal fun DigestAlgorithm.requireXmlUri(): String =
     requireNotNull(uri) { "Digest algorithm '$name' has no XML Signature URI" }
+
+/**
+ * Adds an XML Signature element for HTTP-POST binding.
+ * The actual signing (computing the signature value) must happen after marshaling.
+ */
+internal fun SignableSAMLObject.addXmlSignature(credential: Credential, signatureAlgorithm: SignatureAlgorithm) {
+    val builderFactory = XMLObjectProviderRegistrySupport.getBuilderFactory()
+    val keyInfoGeneratorFactory = X509KeyInfoGeneratorFactory()
+    keyInfoGeneratorFactory.setEmitEntityCertificate(true)
+    val keyInfoGenerator = keyInfoGeneratorFactory.newInstance()
+
+    signature = builderFactory.buildXmlObject(Signature.DEFAULT_ELEMENT_NAME) {
+        signingCredential = credential
+        this.signatureAlgorithm = signatureAlgorithm.requireXmlUri()
+        keyInfo = keyInfoGenerator.generate(credential)
+        canonicalizationAlgorithm = SignatureConstants.ALGO_ID_C14N_EXCL_OMIT_COMMENTS
+    }
+}
+
+/**
+ * Marshals a signable SAML object, optionally signs it, and Base64-encodes the result for HTTP-POST binding.
+ */
+internal fun SignableSAMLObject.marshalSignAndEncodeForPostBinding(
+    signingCredential: Credential?,
+    signatureAlgorithm: SignatureAlgorithm,
+): String {
+    if (signingCredential != null) {
+        addXmlSignature(signingCredential, signatureAlgorithm)
+    }
+    var xml = marshalToString()
+    if (signingCredential != null) {
+        Signer.signObject(checkNotNull(signature))
+        xml = marshalToString()
+    }
+    return Base64.encode(source = xml.toByteArray(Charsets.UTF_8))
+}

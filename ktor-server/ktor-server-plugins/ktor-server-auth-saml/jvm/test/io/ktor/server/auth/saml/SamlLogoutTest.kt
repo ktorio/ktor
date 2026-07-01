@@ -24,15 +24,16 @@ class SamlLogoutTest {
     fun `build logout request redirect with and without signing`() {
         val credentials = SamlTestUtils.generateTestCredentials()
 
-        val unsignedResult = buildLogoutRequestRedirect(
+        val unsignedResult = buildLogoutRequest(
             spEntityId = "https://sp.example.com",
             idpSloUrl = "https://idp.example.com/saml/slo",
             nameId = "user@example.com",
             nameIdFormat = NameIdFormat.Email,
             sessionIndex = "_session123",
             relayState = "/dashboard",
-            signingCredential = null
-        )
+            signingCredential = null,
+            binding = SamlBinding.HttpRedirect,
+        ) as SamlLogoutInitiationResult.Redirect
         assertNotNull(unsignedResult.messageId)
         assertTrue(unsignedResult.messageId.startsWith("_"))
         assertTrue(unsignedResult.redirectUrl.startsWith("https://idp.example.com/saml/slo"))
@@ -40,17 +41,69 @@ class SamlLogoutTest {
         assertTrue(unsignedResult.redirectUrl.contains("RelayState="))
         assertFalse(unsignedResult.redirectUrl.contains("Signature="))
 
-        val signedResult = buildLogoutRequestRedirect(
+        val signedResult = buildLogoutRequest(
             spEntityId = "https://sp.example.com",
             idpSloUrl = "https://idp.example.com/saml/slo",
             nameId = "user@example.com",
             sessionIndex = null,
-            signingCredential = credentials.credential
-        )
+            signingCredential = credentials.credential,
+            binding = SamlBinding.HttpRedirect,
+        ) as SamlLogoutInitiationResult.Redirect
         assertNotNull(signedResult.messageId)
         assertTrue(signedResult.redirectUrl.contains("SAMLRequest="))
         assertTrue(signedResult.redirectUrl.contains("SigAlg="))
         assertTrue(signedResult.redirectUrl.contains("Signature="))
+    }
+
+    @Test
+    fun `build logout request post with and without signing`() {
+        val credentials = SamlTestUtils.generateTestCredentials()
+
+        val unsignedResult = buildLogoutRequest(
+            spEntityId = "https://sp.example.com",
+            idpSloUrl = "https://idp.example.com/saml/slo",
+            nameId = "user@example.com",
+            nameIdFormat = NameIdFormat.Email,
+            sessionIndex = "_session123",
+            relayState = "/dashboard",
+            signingCredential = null,
+            binding = SamlBinding.HttpPost,
+        ) as SamlLogoutInitiationResult.Post
+        assertNotNull(unsignedResult.messageId)
+        assertTrue(unsignedResult.messageId.startsWith("_"))
+        assertEquals("https://idp.example.com/saml/slo", unsignedResult.idpSloUrl)
+        assertTrue(unsignedResult.samlRequest.isNotBlank())
+
+        val html = unsignedResult.toAutoSubmitHtml()
+        assertTrue(html.contains("name=\"SAMLRequest\""))
+        assertTrue(html.contains("name=\"RelayState\""))
+
+        val signedResult = buildLogoutRequest(
+            spEntityId = "https://sp.example.com",
+            idpSloUrl = "https://idp.example.com/saml/slo",
+            nameId = "user@example.com",
+            signingCredential = credentials.credential,
+            binding = SamlBinding.HttpPost,
+        ) as SamlLogoutInitiationResult.Post
+        assertNotNull(signedResult.messageId)
+        assertTrue(signedResult.samlRequest.isNotBlank())
+    }
+
+    @Test
+    fun `build logout response post`() {
+        val result = buildLogoutResponsePost(
+            spEntityId = "https://sp.example.com",
+            idpSloUrl = "https://idp.example.com/saml/slo",
+            inResponseTo = "_request123",
+            relayState = "/home"
+        )
+        assertNotNull(result.messageId)
+        assertTrue(result.messageId.startsWith("_"))
+        assertTrue(result.samlResponse.isNotBlank())
+
+        val html = result.toAutoSubmitHtml()
+        assertTrue(html.contains("name=\"SAMLResponse\""))
+        assertTrue(html.contains("name=\"RelayState\""))
     }
 
     @Test
