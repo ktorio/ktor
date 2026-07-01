@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.auth.*
 import org.opensaml.saml.common.SignableSAMLObject
 import org.opensaml.saml.security.impl.SAMLSignatureProfileValidator
 import org.opensaml.security.credential.Credential
@@ -13,7 +14,6 @@ import org.opensaml.xmlsec.config.impl.DefaultSecurityConfigurationBootstrap
 import org.opensaml.xmlsec.signature.support.SignatureValidator
 import org.opensaml.xmlsec.signature.support.impl.ExplicitKeySignatureTrustEngine
 import org.opensaml.xmlsec.signature.support.impl.SignatureAlgorithmValidator
-import java.security.Signature
 import kotlin.io.encoding.Base64
 
 /**
@@ -43,8 +43,8 @@ internal class SamlSignatureVerifier(
     private val algorithmValidator: SignatureAlgorithmValidator? =
         if (allowedSignatureAlgorithms != null || allowedDigestAlgorithms != null) {
             val whitelistAlgorithms = buildSet {
-                allowedSignatureAlgorithms?.let { algorithms -> addAll(algorithms.map { it.uri }) }
-                allowedDigestAlgorithms?.let { algorithms -> addAll(algorithms.map { it.uri }) }
+                allowedSignatureAlgorithms?.let { algorithms -> addAll(algorithms.map { it.requireXmlUri() }) }
+                allowedDigestAlgorithms?.let { algorithms -> addAll(algorithms.map { it.requireXmlUri() }) }
             }
             SignatureAlgorithmValidator(whitelistAlgorithms, null)
         } else {
@@ -94,7 +94,7 @@ internal class SamlSignatureVerifier(
         signatureBase64: String,
         signatureAlgorithmUri: String
     ) {
-        val signatureAlgorithm = samlRequire(SignatureAlgorithm.from(signatureAlgorithmUri)) {
+        val signatureAlgorithm = samlRequire(SignatureAlgorithm.fromXmlUri(signatureAlgorithmUri)) {
             "Unsupported signature algorithm."
         }
 
@@ -120,7 +120,7 @@ internal class SamlSignatureVerifier(
         val verified = credentials.any { credential ->
             val publicKey = credential.publicKey ?: return@any false
             runCatching {
-                val signature = Signature.getInstance(signatureAlgorithm.jcaAlgorithm)
+                val signature = signatureAlgorithm.toJcaSignature()
                 signature.initVerify(publicKey)
                 signature.update(queryStringWithoutSignature)
                 signature.verify(signatureBytes)

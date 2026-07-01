@@ -1,24 +1,3 @@
-public final class io/ktor/server/auth/saml/DigestAlgorithm {
-	public static final field Companion Lio/ktor/server/auth/saml/DigestAlgorithm$Companion;
-	public static final synthetic fun box-impl (Ljava/lang/String;)Lio/ktor/server/auth/saml/DigestAlgorithm;
-	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
-	public fun equals (Ljava/lang/Object;)Z
-	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
-	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
-	public final fun getUri ()Ljava/lang/String;
-	public fun hashCode ()I
-	public static fun hashCode-impl (Ljava/lang/String;)I
-	public fun toString ()Ljava/lang/String;
-	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
-	public final synthetic fun unbox-impl ()Ljava/lang/String;
-}
-
-public final class io/ktor/server/auth/saml/DigestAlgorithm$Companion {
-	public final fun getSHA256-x-8ZtNE ()Ljava/lang/String;
-	public final fun getSHA384-x-8ZtNE ()Ljava/lang/String;
-	public final fun getSHA512-x-8ZtNE ()Ljava/lang/String;
-}
-
 public final class io/ktor/server/auth/saml/IdPMetadata {
 	public final fun getEntityId ()Ljava/lang/String;
 	public final fun getSigningCredentials ()Ljava/util/List;
@@ -111,10 +90,10 @@ public final class io/ktor/server/auth/saml/SamlAuthKt {
 	public static final fun saml (Lio/ktor/server/auth/AuthenticationConfig;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun saml$default (Lio/ktor/server/auth/AuthenticationConfig;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public static synthetic fun saml$default (Lio/ktor/server/auth/AuthenticationConfig;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
-	public static final fun samlLogout (Lio/ktor/server/application/ApplicationCall;Lio/ktor/server/auth/saml/SamlPrincipal;Lio/ktor/server/auth/saml/SamlSpMetadata;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/auth/saml/SignatureAlgorithm;)Lio/ktor/server/auth/saml/SamlRedirectResult;
-	public static final fun samlLogout (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/auth/saml/SamlSpMetadata;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/auth/saml/SignatureAlgorithm;)Lio/ktor/server/auth/saml/SamlRedirectResult;
-	public static synthetic fun samlLogout$default (Lio/ktor/server/application/ApplicationCall;Lio/ktor/server/auth/saml/SamlPrincipal;Lio/ktor/server/auth/saml/SamlSpMetadata;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/auth/saml/SignatureAlgorithm;ILjava/lang/Object;)Lio/ktor/server/auth/saml/SamlRedirectResult;
-	public static synthetic fun samlLogout$default (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/auth/saml/SamlSpMetadata;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/auth/saml/SignatureAlgorithm;ILjava/lang/Object;)Lio/ktor/server/auth/saml/SamlRedirectResult;
+	public static final fun samlLogout (Lio/ktor/server/application/ApplicationCall;Lio/ktor/server/auth/saml/SamlPrincipal;Lio/ktor/server/auth/saml/SamlSpMetadata;Ljava/lang/String;Ljava/lang/String;Lio/ktor/http/auth/SignatureAlgorithm;)Lio/ktor/server/auth/saml/SamlRedirectResult;
+	public static final fun samlLogout (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/auth/saml/SamlSpMetadata;Ljava/lang/String;Ljava/lang/String;Lio/ktor/http/auth/SignatureAlgorithm;)Lio/ktor/server/auth/saml/SamlRedirectResult;
+	public static synthetic fun samlLogout$default (Lio/ktor/server/application/ApplicationCall;Lio/ktor/server/auth/saml/SamlPrincipal;Lio/ktor/server/auth/saml/SamlSpMetadata;Ljava/lang/String;Ljava/lang/String;Lio/ktor/http/auth/SignatureAlgorithm;ILjava/lang/Object;)Lio/ktor/server/auth/saml/SamlRedirectResult;
+	public static synthetic fun samlLogout$default (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/auth/saml/SamlSpMetadata;Ljava/lang/String;Ljava/lang/String;Lio/ktor/http/auth/SignatureAlgorithm;ILjava/lang/Object;)Lio/ktor/server/auth/saml/SamlRedirectResult;
 }
 
 public final class io/ktor/server/auth/saml/SamlAuthenticationProvider : io/ktor/server/auth/AuthenticationProvider {
@@ -164,7 +143,7 @@ public final class io/ktor/server/auth/saml/SamlConfig : io/ktor/server/auth/Aut
 	public final fun getAllowedSignatureAlgorithms ()Ljava/util/Set;
 	public final fun getAuthnRequestBinding ()Lio/ktor/server/auth/saml/SamlBinding;
 	public final fun getClockSkew-UwyO8pc ()J
-	public final fun getDigestAlgorithm-x-8ZtNE ()Ljava/lang/String;
+	public final fun getDigestAlgorithm ()Lio/ktor/http/auth/DigestAlgorithm;
 	public final fun getEnableSingleLogout ()Z
 	public final fun getForceAuthn ()Z
 	public final fun getIdp ()Lio/ktor/server/auth/saml/IdPMetadata;
@@ -174,7 +153,7 @@ public final class io/ktor/server/auth/saml/SamlConfig : io/ktor/server/auth/Aut
 	public final fun getRequireDestination ()Z
 	public final fun getRequireSignedLogoutRequest ()Z
 	public final fun getRequireSignedResponse ()Z
-	public final fun getSignatureAlgorithm ()Lio/ktor/server/auth/saml/SignatureAlgorithm;
+	public final fun getSignatureAlgorithm ()Lio/ktor/http/auth/SignatureAlgorithm;
 	public final fun getSp ()Lio/ktor/server/auth/saml/SamlSpMetadata;
 	public final fun replayCache (Lio/ktor/server/auth/saml/SamlReplayCache;)V
 	public final fun setAllowIdpInitiatedSso (Z)V
@@ -182,7 +161,7 @@ public final class io/ktor/server/auth/saml/SamlConfig : io/ktor/server/auth/Aut
 	public final fun setAllowedSignatureAlgorithms (Ljava/util/Set;)V
 	public final fun setAuthnRequestBinding (Lio/ktor/server/auth/saml/SamlBinding;)V
 	public final fun setClockSkew-LRDsOJo (J)V
-	public final fun setDigestAlgorithm-ADi-r4o (Ljava/lang/String;)V
+	public final fun setDigestAlgorithm (Lio/ktor/http/auth/DigestAlgorithm;)V
 	public final fun setEnableSingleLogout (Z)V
 	public final fun setForceAuthn (Z)V
 	public final fun setIdp (Lio/ktor/server/auth/saml/IdPMetadata;)V
@@ -192,7 +171,7 @@ public final class io/ktor/server/auth/saml/SamlConfig : io/ktor/server/auth/Aut
 	public final fun setRequireDestination (Z)V
 	public final fun setRequireSignedLogoutRequest (Z)V
 	public final fun setRequireSignedResponse (Z)V
-	public final fun setSignatureAlgorithm (Lio/ktor/server/auth/saml/SignatureAlgorithm;)V
+	public final fun setSignatureAlgorithm (Lio/ktor/http/auth/SignatureAlgorithm;)V
 	public final fun setSp (Lio/ktor/server/auth/saml/SamlSpMetadata;)V
 	public final fun validate (Lkotlin/jvm/functions/Function3;)V
 }
@@ -315,24 +294,5 @@ public final class io/ktor/server/auth/saml/SamlSpMetadata {
 public final class io/ktor/server/auth/saml/SamlValidationException : java/lang/Exception {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-}
-
-public final class io/ktor/server/auth/saml/SignatureAlgorithm {
-	public static final field Companion Lio/ktor/server/auth/saml/SignatureAlgorithm$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getJcaAlgorithm ()Ljava/lang/String;
-	public final fun getUri ()Ljava/lang/String;
-	public fun hashCode ()I
-}
-
-public final class io/ktor/server/auth/saml/SignatureAlgorithm$Companion {
-	public final fun from (Ljava/lang/String;)Lio/ktor/server/auth/saml/SignatureAlgorithm;
-	public final fun getECDSA_SHA256 ()Lio/ktor/server/auth/saml/SignatureAlgorithm;
-	public final fun getECDSA_SHA384 ()Lio/ktor/server/auth/saml/SignatureAlgorithm;
-	public final fun getECDSA_SHA512 ()Lio/ktor/server/auth/saml/SignatureAlgorithm;
-	public final fun getRSA_SHA256 ()Lio/ktor/server/auth/saml/SignatureAlgorithm;
-	public final fun getRSA_SHA384 ()Lio/ktor/server/auth/saml/SignatureAlgorithm;
-	public final fun getRSA_SHA512 ()Lio/ktor/server/auth/saml/SignatureAlgorithm;
 }
 

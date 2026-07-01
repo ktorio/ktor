@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.auth.SignatureAlgorithm
 import io.ktor.network.tls.certificates.*
 import org.opensaml.core.xml.config.XMLObjectProviderRegistrySupport
 import org.opensaml.core.xml.io.MarshallingException
@@ -562,7 +563,7 @@ object SamlTestUtils {
         nameId: String = "user@example.com",
         sessionIndex: String? = "_session123",
         relayState: String? = null,
-        signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA256
+        signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
     ): SignedRedirectMessage {
         LibSaml.ensureInitialized()
 
@@ -583,7 +584,7 @@ object SamlTestUtils {
         if (relayState != null) {
             queryParts.add("RelayState=${java.net.URLEncoder.encode(relayState, enc)}")
         }
-        queryParts.add("SigAlg=${java.net.URLEncoder.encode(signatureAlgorithm.uri, enc)}")
+        queryParts.add("SigAlg=${java.net.URLEncoder.encode(signatureAlgorithm.requireXmlUri(), enc)}")
         val queryStringWithoutSignature = queryParts.joinToString("&")
 
         // Sign the query string
@@ -594,7 +595,7 @@ object SamlTestUtils {
             fullQueryString = fullQueryString,
             samlMessageBase64 = samlMessageBase64,
             signatureBase64 = signature,
-            signatureAlgorithmUri = signatureAlgorithm.uri
+            signatureAlgorithmUri = signatureAlgorithm.requireXmlUri()
         )
     }
 
@@ -617,7 +618,7 @@ object SamlTestUtils {
         issuer: String = "https://idp.example.com",
         destination: String = "https://sp.example.com/saml/slo",
         relayState: String? = null,
-        signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA256
+        signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
     ): SignedRedirectMessage {
         LibSaml.ensureInitialized()
 
@@ -638,7 +639,7 @@ object SamlTestUtils {
         if (relayState != null) {
             queryParts.add("RelayState=${java.net.URLEncoder.encode(relayState, enc)}")
         }
-        queryParts.add("SigAlg=${java.net.URLEncoder.encode(signatureAlgorithm.uri, enc)}")
+        queryParts.add("SigAlg=${java.net.URLEncoder.encode(signatureAlgorithm.requireXmlUri(), enc)}")
         val queryStringWithoutSignature = queryParts.joinToString("&")
 
         // Sign the query string
@@ -649,7 +650,7 @@ object SamlTestUtils {
             fullQueryString = fullQueryString,
             samlMessageBase64 = samlMessageBase64,
             signatureBase64 = signature,
-            signatureAlgorithmUri = signatureAlgorithm.uri
+            signatureAlgorithmUri = signatureAlgorithm.requireXmlUri()
         )
     }
 

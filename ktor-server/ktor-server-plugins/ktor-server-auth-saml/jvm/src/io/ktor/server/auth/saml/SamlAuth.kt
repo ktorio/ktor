@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.auth.SignatureAlgorithm
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.sessions.*
@@ -115,7 +116,7 @@ public fun ApplicationCall.samlLogout(
     spMetadata: SamlSpMetadata,
     idpSloUrl: String,
     relayState: String? = null,
-    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA256
+    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
 ): SamlRedirectResult = samlLogout(
     nameId = principal.nameId,
     idpSloUrl = idpSloUrl,
@@ -142,7 +143,7 @@ public fun ApplicationCall.samlLogout(
     spMetadata: SamlSpMetadata,
     sessionIndex: String?,
     relayState: String? = null,
-    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA256
+    signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
 ): SamlRedirectResult {
     LibSaml.ensureInitialized()
 

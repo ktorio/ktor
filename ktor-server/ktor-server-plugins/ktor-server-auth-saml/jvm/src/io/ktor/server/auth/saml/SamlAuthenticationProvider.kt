@@ -72,8 +72,10 @@ public class SamlAuthenticationProvider internal constructor(
                 }
                 encryptionCredential
             }
+
             // Fall back to signing credential if it supports decryption
             signingCredential != null && signingCredential.supportsDecryption -> signingCredential
+
             // Signing credential is set but doesn't support decryption
             signingCredential != null -> {
                 logger.warn(
@@ -84,6 +86,7 @@ public class SamlAuthenticationProvider internal constructor(
                 )
                 null
             }
+
             // No credentials configured
             else -> null
         }
@@ -159,6 +162,7 @@ public class SamlAuthenticationProvider internal constructor(
                 context.handleSamlCallback()
 
             enableSingleLogout && request.path() == sloPath -> context.handleSloEndpoint()
+
             else -> context.handleChallenge()
         }
     }
@@ -275,7 +279,9 @@ public class SamlAuthenticationProvider internal constructor(
         try {
             val parameters = when (call.request.httpMethod) {
                 HttpMethod.Get -> call.request.queryParameters
+
                 HttpMethod.Post -> call.receiveParameters()
+
                 else -> {
                     logger.debug("SLO endpoint called with unsupported method: {}", call.request.httpMethod)
                     return call.respond(HttpStatusCode.MethodNotAllowed)
@@ -292,7 +298,9 @@ public class SamlAuthenticationProvider internal constructor(
                 }
 
                 samlRequest != null -> handleIdpLogoutRequest(samlRequest, parameters)
+
                 samlResponse != null -> handleLogoutResponse(samlResponse, parameters)
+
                 else -> {
                     logger.debug("SLO endpoint called without SAMLRequest or SAMLResponse")
                     call.respond(HttpStatusCode.BadRequest, "Missing SAMLRequest or SAMLResponse parameter")
@@ -329,7 +337,9 @@ public class SamlAuthenticationProvider internal constructor(
             val validatedRelayState = parameters["RelayState"].takeIf { relayState ->
                 when {
                     relayState.isNullOrBlank() -> false
+
                     relayStateValidator.validate(relayState) -> true
+
                     else -> {
                         logger.warn("RelayState URL validation failed in IdP logout request, ignoring: $relayState")
                         false
