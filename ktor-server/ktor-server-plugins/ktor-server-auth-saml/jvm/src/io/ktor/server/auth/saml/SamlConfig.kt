@@ -25,7 +25,7 @@ import kotlin.time.Duration.Companion.seconds
  * ```kotlin
  * val sp = SamlSpMetadata {
  *     spEntityId = "https://myapp.example.com/saml/metadata"
- *     acsUrl = "https://myapp.example.com/saml/acs"
+ *     acsUrl = { path("saml", "acs") }
  *     signingCredential = SamlCrypto.loadCredential(
  *         keystorePath = "/path/to/keystore.jks",
  *         keystorePassword = "password",
@@ -84,7 +84,7 @@ public class SamlConfig internal constructor(
      * ```kotlin
      * val spMetadata = SamlSpMetadata {
      *     spEntityId = "https://myapp.example.com/saml/metadata"
-     *     acsUrl = "https://myapp.example.com/saml/acs"
+     *     acsUrl = { path("saml", "acs") }
      *     signingCredential = SamlCrypto.loadCredential(...)
      * }
      *
@@ -109,23 +109,6 @@ public class SamlConfig internal constructor(
      * ```
      */
     public var idp: IdPMetadata? = null
-
-    /**
-     * Whether to enable Single Logout (SLO) support.
-     *
-     * When `true`:
-     * - The SP will handle LogoutRequests and LogoutResponses at the SLO URL
-     * - You can use `ApplicationCall.samlLogout()` to initiate logout to the IdP
-     * - The SP will expose an SLO endpoint that the IdP can call
-     *
-     * When `false` (default):
-     * - SLO endpoints are not handled
-     * - Only local session cleanup is performed on logout
-     *
-     * **Note:** SLO requires that the IdP metadata includes a SingleLogoutService endpoint.
-     * Check [IdPMetadata.sloUrl] to verify SLO is available.
-     */
-    public var enableSingleLogout: Boolean = false
 
     /**
      * The HTTP binding to use for AuthnRequest.
@@ -170,11 +153,18 @@ public class SamlConfig internal constructor(
     public var requireSignedResponse: Boolean = false
 
     /**
-     * Whether to require SAML LogoutRequests from the IdP to be signed.
+     * Whether to allow multiple assertions in a SAML response.
+     *
+     * Default: false
+     */
+    public var allowMultipleAssertions: Boolean = false
+
+    /**
+     * Whether to require signed SAML LogoutRequest and LogoutResponse messages from the IdP.
      *
      * Default: true
      */
-    public var requireSignedLogoutRequest: Boolean = true
+    public var requireSignedLogout: Boolean = true
 
     /**
      * Whether to allow IdP-initiated SSO (unsolicited responses).

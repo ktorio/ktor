@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.*
 import io.ktor.network.tls.certificates.*
 import java.security.cert.X509Certificate
 import kotlin.io.encoding.Base64
@@ -16,8 +17,8 @@ class SamlConfigTest {
         val metadata = SamlSpMetadata {}
 
         assertEquals(null, metadata.spEntityId)
-        assertEquals("/saml/acs", metadata.acsUrl)
-        assertEquals("/saml/slo", metadata.sloUrl)
+        assertEquals("http://localhost/saml/acs", requireAbsoluteHttpUrl(metadata.acsUrl).toString())
+        assertNull(metadata.sloUrl)
         assertTrue(metadata.wantAssertionsSigned)
     }
 
@@ -28,21 +29,21 @@ class SamlConfigTest {
         assertEquals(null, config.sp)
         assertEquals(60.seconds, config.clockSkew)
         assertNull(config.replayCache)
-        assertTrue(config.requireSignedLogoutRequest)
+        assertTrue(config.requireSignedLogout)
     }
 
     @Test
     fun `test SamlSpMetadata with custom values`() {
         val metadata = SamlSpMetadata {
-            spEntityId = "custom-sp"
-            acsUrl = "https://example.com/acs"
-            sloUrl = "https://example.com/slo"
+            spEntityId = "https://example.com"
+            acsUrl = { takeFrom("https://example.com/acs") }
+            sloUrl = { takeFrom("https://example.com/slo") }
             wantAssertionsSigned = false
         }
 
-        assertEquals("custom-sp", metadata.spEntityId)
-        assertEquals("https://example.com/acs", metadata.acsUrl)
-        assertEquals("https://example.com/slo", metadata.sloUrl)
+        assertEquals("https://example.com", metadata.spEntityId)
+        assertEquals("https://example.com/acs", requireAbsoluteHttpUrl(metadata.acsUrl).toString())
+        assertEquals("https://example.com/slo", requireAbsoluteHttpUrl(checkNotNull(metadata.sloUrl)).toString())
         assertFalse(metadata.wantAssertionsSigned)
     }
 

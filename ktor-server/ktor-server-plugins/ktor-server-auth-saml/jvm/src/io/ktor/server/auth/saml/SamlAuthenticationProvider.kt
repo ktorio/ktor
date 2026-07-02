@@ -93,55 +93,44 @@ public class SamlAuthenticationProvider internal constructor(
         config.replayCache ?: InMemorySamlReplayCache()
     }
 
+    private val acsUrl = requireAbsoluteHttpUrl(spMetadata.acsUrl)
+    private val sloUrl = spMetadata.sloUrl?.let { requireAbsoluteHttpUrl(it) }
+
+    private val acsPath = acsUrl.encodedPath
+    private val sloPath = sloUrl?.encodedPath
+    private val sloEnabled = sloUrl != null
+
     private val responseProcessor: SamlResponseProcessor by lazy {
         SamlResponseProcessor(
-            acsUrl = acsUrl,
+            acsUrl = acsUrl.toString(),
+            expectedAcsUrl = if (config.requireDestination) acsUrl.toString() else null,
             spEntityId = spEntityId,
             idpMetadata = idpMetadata,
             replayCache = replayCache,
             clockSkew = config.clockSkew,
             decryptionCredential = encryptionCredential,
-            requireDestination = config.requireDestination,
-            allowIdpInitiatedSso = config.allowIdpInitiatedSso,
             requireSignedResponse = config.requireSignedResponse,
+            allowMultipleAssertions = config.allowMultipleAssertions,
             requireSignedAssertions = spMetadata.wantAssertionsSigned,
             signatureVerifier = signatureVerifier,
         )
     }
 
-    private val acsUrl = spMetadata.acsUrl.also { url ->
-        require(isAbsoluteUrl(url)) {
-            "ACS URL must be an absolute URL (e.g., https://myapp.example.com/saml/acs). Got: $url"
-        }
-    }
-
-    private val sloUrl = spMetadata.sloUrl.also { url ->
-        if (!isAbsoluteUrl(url)) {
-            logger.warn("SLO URL should be an absolute URL for proper SAML 2.0 compliance. Got: $url")
-        }
-    }
-
-    private val acsPath = Url(acsUrl).encodedPath
-    private val sloPath = if (isAbsoluteUrl(sloUrl)) Url(sloUrl).encodedPath else sloUrl
-
-    private val enableSingleLogout = config.enableSingleLogout
     private val logoutProcessor: SamlLogoutProcessor? by lazy {
-        if (!enableSingleLogout) return@lazy null
+        if (!sloEnabled) return@lazy null
         SamlLogoutProcessor(
-            sloUrl = sloUrl,
             idpMetadata = idpMetadata,
             replayCache = replayCache,
             clockSkew = config.clockSkew,
-            signatureVerifier = signatureVerifier,
-            requireDestination = config.requireDestination,
-            requireSignedLogoutRequest = config.requireSignedLogoutRequest,
-            requireSignedLogoutResponse = config.requireSignedResponse,
+            requireSignedLogoutRequest = config.requireSignedLogout,
+            requireSignedLogoutResponse = config.requireSignedLogout,
+            expectedSloUrl = if (config.requireDestination) sloUrl.toString() else null,
+            signatureVerifier = signatureVerifier.takeIf { config.requireSignedLogout },
         )
     }
 
     init {
         require(config.clockSkew.isPositive()) { "clockSkew must be positive, got: ${config.clockSkew}" }
-        require(acsPath != sloPath) { "acsPath and sloPath must be different, got: $acsPath" }
     }
 
     override suspend fun onAuthenticate(context: AuthenticationContext) {
@@ -150,7 +139,7 @@ public class SamlAuthenticationProvider internal constructor(
             request.httpMethod == HttpMethod.Post && request.path() == acsPath ->
                 context.handleSamlCallback()
 
-            enableSingleLogout && request.path() == sloPath -> context.handleSloEndpoint()
+            sloEnabled && request.path() == sloPath -> context.handleSloEndpoint()
 
             else -> context.handleChallenge()
         }
@@ -178,6 +167,11 @@ public class SamlAuthenticationProvider internal constructor(
             val expectedRequestId = session?.requestId
 
             val credentials = responseProcessor.processResponse(samlResponseBase64, expectedRequestId)
+            if (expectedRequestId == null && !config.allowIdpInitiatedSso) {
+                error(SAML_AUTH_KEY, AuthenticationFailedCause.Error("IdP-initiated SSO is not allowed"))
+                return
+            }
+
             val principal = authenticationFunction(call, credentials)
 
             if (principal == null) {
@@ -216,7 +210,7 @@ public class SamlAuthenticationProvider internal constructor(
                 when (config.authnRequestBinding) {
                     SamlBinding.HttpRedirect -> {
                         val result = buildAuthnRequestRedirect(
-                            acsUrl = acsUrl,
+                            acsUrl = acsUrl.toString(),
                             spEntityId = spEntityId,
                             idpSsoUrl = idpMetadata.getSsoUrlFor(SamlBinding.HttpRedirect),
                             relayState = call.request.uri,
@@ -232,7 +226,7 @@ public class SamlAuthenticationProvider internal constructor(
 
                     SamlBinding.HttpPost -> {
                         val postData = buildAuthnRequestPost(
-                            acsUrl = acsUrl,
+                            acsUrl = acsUrl.toString(),
                             spEntityId = spEntityId,
                             relayState = call.request.uri,
                             forceAuthn = config.forceAuthn,
@@ -447,10 +441,6 @@ public class SamlSession(
 )
 
 private val SAML_AUTH_KEY: Any = "SAMLAuth"
-
-private fun isAbsoluteUrl(url: String): Boolean {
-    return url.startsWith("http://") || url.startsWith("https://")
-}
 
 private fun ApplicationRequest.samlBinding(): SamlBinding = when (httpMethod) {
     HttpMethod.Post -> SamlBinding.HttpPost

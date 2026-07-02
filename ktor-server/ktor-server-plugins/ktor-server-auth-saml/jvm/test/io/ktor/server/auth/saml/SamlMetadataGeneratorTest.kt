@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.*
 import kotlin.test.*
 
 class SamlSpMetadataGeneratorTest {
@@ -17,8 +18,8 @@ class SamlSpMetadataGeneratorTest {
     fun `test generates minimal SP metadata`() {
         val spMetadata = SamlSpMetadata {
             spEntityId = "https://sp.example.com"
-            acsUrl = "https://sp.example.com/saml/acs"
-            sloUrl = ""
+            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
+            sloUrl = { takeFrom("https://sp.example.com/saml/slo") }
             supportedNameIdFormats = emptyList()
         }
         val metadata = spMetadata.toXml()
@@ -27,6 +28,8 @@ class SamlSpMetadataGeneratorTest {
             <?xml version="1.0" encoding="UTF-8"?>
             <md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com">
                 <md:SPSSODescriptor AuthnRequestsSigned="false" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://sp.example.com/saml/slo"/>
+                    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/saml/slo"/>
                     <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/saml/acs" index="0" isDefault="true"/>
                 </md:SPSSODescriptor>
             </md:EntityDescriptor>
@@ -42,8 +45,8 @@ class SamlSpMetadataGeneratorTest {
 
         val spMetadata = SamlSpMetadata {
             spEntityId = "https://sp.example.com/saml/metadata"
-            acsUrl = "https://sp.example.com/saml/acs"
-            sloUrl = "https://sp.example.com/saml/slo"
+            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
+            sloUrl = { takeFrom("https://sp.example.com/saml/slo") }
             signingCredential = SamlCrypto.loadCredential(
                 keystorePath = tempKeyStore.absolutePath,
                 keystorePassword = "test-pass",
@@ -121,19 +124,16 @@ class SamlSpMetadataGeneratorTest {
     }
 
     @Test
-    fun `test validation fails for invalid configuration`() {
-        assertFailsWith<IllegalArgumentException>("spEntityId is required") {
-            SamlSpMetadata {
-                acsUrl = "https://sp.example.com/saml/acs"
-            }.toXml()
+    fun `test metadata omits SLO when sloUrl is null`() {
+        val spMetadata = SamlSpMetadata {
+            spEntityId = "https://sp.example.com"
+            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
+            sloUrl = null
         }
+        val xml = spMetadata.toXml()
 
-        assertFailsWith<IllegalArgumentException>("acsUrl is required") {
-            SamlSpMetadata {
-                spEntityId = "https://sp.example.com"
-                acsUrl = ""
-            }.toXml()
-        }
+        assertFalse(xml.contains("SingleLogoutService"))
+        assertTrue(xml.contains("AssertionConsumerService"))
     }
 
     @Test
@@ -142,7 +142,8 @@ class SamlSpMetadataGeneratorTest {
 
         val spMetadata = SamlSpMetadata {
             spEntityId = "https://sp.example.com"
-            acsUrl = "https://sp.example.com/saml/acs"
+            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
+            sloUrl = { takeFrom("https://sp.example.com/saml/slo") }
             signingCredential = rsaCredential
             // No separate encryption credential - should use signing credential
         }
@@ -160,7 +161,8 @@ class SamlSpMetadataGeneratorTest {
 
         val spMetadata = SamlSpMetadata {
             spEntityId = "https://sp.example.com"
-            acsUrl = "https://sp.example.com/saml/acs"
+            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
+            sloUrl = { takeFrom("https://sp.example.com/saml/slo") }
             signingCredential = ecdsaSigningCredential
             // No encryption credential
         }

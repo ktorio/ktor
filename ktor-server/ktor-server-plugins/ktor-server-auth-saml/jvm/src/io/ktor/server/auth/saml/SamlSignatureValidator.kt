@@ -63,7 +63,7 @@ internal class SamlSignatureVerifier(
     /**
      * Verifies the XML signature on a SignableSAMLObject.
      */
-    fun verify(signedObject: SignableSAMLObject) {
+    fun verifyObject(signedObject: SignableSAMLObject) {
         val signature = samlRequire(signedObject.signature) { "No signature to verify" }
 
         if (algorithmValidator != null) {
@@ -128,5 +128,26 @@ internal class SamlSignatureVerifier(
         }
 
         samlAssert(verified) { "HTTP-Redirect signature verification failed" }
+    }
+
+    /**
+     * Verifies a signature, dispatching by binding:
+     * HTTP-Redirect — query string signature; HTTP-POST — embedded XML signature.
+     */
+    fun verify(
+        signedObject: SignableSAMLObject,
+        binding: SamlBinding,
+        queryString: String?,
+        signatureParam: String?,
+        signatureAlgorithmParam: String?,
+    ) {
+        if (binding == SamlBinding.HttpPost) {
+            return verifyObject(signedObject)
+        }
+        verifyQueryString(
+            queryString = checkNotNull(queryString),
+            signatureBase64 = samlRequire(signatureParam) { "Signature is missing" },
+            signatureAlgorithmUri = samlRequire(signatureAlgorithmParam) { "SigAlg is missing" }
+        )
     }
 }

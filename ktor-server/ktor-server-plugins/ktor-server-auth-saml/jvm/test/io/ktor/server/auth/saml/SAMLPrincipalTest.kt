@@ -20,7 +20,7 @@ class SamlPrincipalTest {
         )
 
         val response = SamlTestUtils.createTestResponse(assertion)
-        val credential = SamlCredential(response, assertion)
+        val credential = SamlCredential(response, listOf(assertion))
         val principal = SamlPrincipal(assertion)
 
         assertEquals(expectedNameId, principal.nameId)

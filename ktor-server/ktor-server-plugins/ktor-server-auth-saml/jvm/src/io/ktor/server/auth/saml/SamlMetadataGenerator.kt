@@ -24,7 +24,6 @@ import org.opensaml.saml.saml2.metadata.ContactPerson as OpenSamlContactPerson
 public fun SamlSpMetadata.toXml(): String {
     LibSaml.ensureInitialized()
     require(!spEntityId.isNullOrBlank()) { "spEntityId is required for SP metadata" }
-    require(acsUrl.isNotBlank()) { "acsUrl is required for SP metadata" }
 
     val entityDescriptor = buildEntityDescriptor(metadata = this)
     return entityDescriptor.marshalToString()
@@ -35,7 +34,7 @@ private fun buildEntityDescriptor(metadata: SamlSpMetadata): EntityDescriptor {
 
     val acs = builderFactory.build<AssertionConsumerService>(AssertionConsumerService.DEFAULT_ELEMENT_NAME) {
         binding = SAMLConstants.SAML2_POST_BINDING_URI
-        location = metadata.acsUrl
+        location = requireAbsoluteHttpUrl(metadata.acsUrl).toString()
         index = 0
         setIsDefault(true)
     }
@@ -48,13 +47,12 @@ private fun buildEntityDescriptor(metadata: SamlSpMetadata): EntityDescriptor {
         assertionConsumerServices.add(acs)
 
         // Add SLO endpoint if configured
-        val sloUrl = metadata.sloUrl
-        if (sloUrl.isNotBlank()) {
+        metadata.sloUrl?.let { url ->
             val uris = listOf(SAMLConstants.SAML2_REDIRECT_BINDING_URI, SAMLConstants.SAML2_POST_BINDING_URI)
             val services = uris.map { bindingUri ->
                 builderFactory.build<SingleLogoutService>(SingleLogoutService.DEFAULT_ELEMENT_NAME) {
                     binding = bindingUri
-                    location = sloUrl
+                    location = requireAbsoluteHttpUrl(url).toString()
                 }
             }
             singleLogoutServices.addAll(services)
