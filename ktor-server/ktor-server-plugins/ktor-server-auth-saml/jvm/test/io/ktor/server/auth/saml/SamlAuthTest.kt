@@ -367,7 +367,7 @@ class SamlAuthTest {
             saml("idp1") {
                 sp = SamlSpMetadata {
                     spEntityId = SP_ENTITY_ID
-                    acsUrl = "http://localhost/saml/acs/idp1"
+                    acsUrl = { path("/saml/acs/idp1") }
                     wantAssertionsSigned = false
                 }
                 idp = idp1Metadata
@@ -380,7 +380,7 @@ class SamlAuthTest {
             saml("idp2") {
                 sp = SamlSpMetadata {
                     spEntityId = SP_ENTITY_ID
-                    acsUrl = "http://localhost/saml/acs/idp2"
+                    acsUrl = { path("/saml/acs/idp2") }
                     wantAssertionsSigned = false
                 }
                 idp = idp2Metadata
@@ -474,7 +474,7 @@ class SamlAuthTest {
             saml("saml-auth") {
                 sp = SamlSpMetadata {
                     spEntityId = SP_ENTITY_ID
-                    acsUrl = ACS_URL
+                    acsUrl = { takeFrom(ACS_URL) }
                     this.wantAssertionsSigned = wantAssertionsSigned
 
                     if (useKeyStore) {

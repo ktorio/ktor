@@ -149,12 +149,12 @@ public final class io/ktor/server/auth/saml/SamlConfig : io/ktor/server/auth/Aut
 	public final fun authnRequest (Lkotlin/jvm/functions/Function3;)V
 	public final fun challenge (Lkotlin/jvm/functions/Function3;)V
 	public final fun getAllowIdpInitiatedSso ()Z
+	public final fun getAllowMultipleAssertions ()Z
 	public final fun getAllowedDigestAlgorithms ()Ljava/util/Set;
 	public final fun getAllowedSignatureAlgorithms ()Ljava/util/Set;
 	public final fun getAuthnRequestBinding ()Lio/ktor/server/auth/saml/SamlBinding;
 	public final fun getClockSkew-UwyO8pc ()J
 	public final fun getDigestAlgorithm ()Lio/ktor/http/auth/DigestAlgorithm;
-	public final fun getEnableSingleLogout ()Z
 	public final fun getForceAuthn ()Z
 	public final fun getIdp ()Lio/ktor/server/auth/saml/IdPMetadata;
 	public final fun getLogoutBinding ()Lio/ktor/server/auth/saml/SamlBinding;
@@ -162,19 +162,19 @@ public final class io/ktor/server/auth/saml/SamlConfig : io/ktor/server/auth/Aut
 	public final fun getRelayStateValidator ()Lio/ktor/server/auth/saml/RelayStateValidator;
 	public final fun getRequestedAuthnContext-4ml6bek ()Ljava/lang/String;
 	public final fun getRequireDestination ()Z
-	public final fun getRequireSignedLogoutRequest ()Z
+	public final fun getRequireSignedLogout ()Z
 	public final fun getRequireSignedResponse ()Z
 	public final fun getSignatureAlgorithm ()Lio/ktor/http/auth/SignatureAlgorithm;
 	public final fun getSp ()Lio/ktor/server/auth/saml/SamlSpMetadata;
 	public final fun logoutResponse (Lkotlin/jvm/functions/Function3;)V
 	public final fun replayCache (Lio/ktor/server/auth/saml/SamlReplayCache;)V
 	public final fun setAllowIdpInitiatedSso (Z)V
+	public final fun setAllowMultipleAssertions (Z)V
 	public final fun setAllowedDigestAlgorithms (Ljava/util/Set;)V
 	public final fun setAllowedSignatureAlgorithms (Ljava/util/Set;)V
 	public final fun setAuthnRequestBinding (Lio/ktor/server/auth/saml/SamlBinding;)V
 	public final fun setClockSkew-LRDsOJo (J)V
 	public final fun setDigestAlgorithm (Lio/ktor/http/auth/DigestAlgorithm;)V
-	public final fun setEnableSingleLogout (Z)V
 	public final fun setForceAuthn (Z)V
 	public final fun setIdp (Lio/ktor/server/auth/saml/IdPMetadata;)V
 	public final fun setLogoutBinding (Lio/ktor/server/auth/saml/SamlBinding;)V
@@ -182,7 +182,7 @@ public final class io/ktor/server/auth/saml/SamlConfig : io/ktor/server/auth/Aut
 	public final fun setRelayStateValidator (Lio/ktor/server/auth/saml/RelayStateValidator;)V
 	public final fun setRequestedAuthnContext-Br-yMbY (Ljava/lang/String;)V
 	public final fun setRequireDestination (Z)V
-	public final fun setRequireSignedLogoutRequest (Z)V
+	public final fun setRequireSignedLogout (Z)V
 	public final fun setRequireSignedResponse (Z)V
 	public final fun setSignatureAlgorithm (Lio/ktor/http/auth/SignatureAlgorithm;)V
 	public final fun setSp (Lio/ktor/server/auth/saml/SamlSpMetadata;)V
@@ -206,8 +206,9 @@ public final class io/ktor/server/auth/saml/SamlContactPerson {
 }
 
 public final class io/ktor/server/auth/saml/SamlCredential {
-	public fun <init> (Lorg/opensaml/saml/saml2/core/Response;Lorg/opensaml/saml/saml2/core/Assertion;)V
+	public fun <init> (Lorg/opensaml/saml/saml2/core/Response;Ljava/util/List;)V
 	public final fun getAssertion ()Lorg/opensaml/saml/saml2/core/Assertion;
+	public final fun getAssertions ()Ljava/util/List;
 	public final fun getAttribute (Ljava/lang/String;)Ljava/lang/String;
 	public final fun getAttributeValues (Ljava/lang/String;)Ljava/util/List;
 	public final fun getAttributes ()Ljava/util/Map;
@@ -306,23 +307,23 @@ public final class io/ktor/server/auth/saml/SamlSession$Companion {
 }
 
 public final class io/ktor/server/auth/saml/SamlSpMetadata {
-	public final fun getAcsUrl ()Ljava/lang/String;
+	public final fun getAcsUrl ()Lkotlin/jvm/functions/Function1;
 	public final fun getEncryptionCredential ()Lorg/opensaml/security/x509/BasicX509Credential;
 	public final fun getOrganizationDisplayName ()Ljava/lang/String;
 	public final fun getOrganizationName ()Ljava/lang/String;
 	public final fun getOrganizationUrl ()Ljava/lang/String;
 	public final fun getSigningCredential ()Lorg/opensaml/security/x509/BasicX509Credential;
-	public final fun getSloUrl ()Ljava/lang/String;
+	public final fun getSloUrl ()Lkotlin/jvm/functions/Function1;
 	public final fun getSpEntityId ()Ljava/lang/String;
 	public final fun getSupportedNameIdFormats ()Ljava/util/List;
 	public final fun getWantAssertionsSigned ()Z
-	public final fun setAcsUrl (Ljava/lang/String;)V
+	public final fun setAcsUrl (Lkotlin/jvm/functions/Function1;)V
 	public final fun setEncryptionCredential (Lorg/opensaml/security/x509/BasicX509Credential;)V
 	public final fun setOrganizationDisplayName (Ljava/lang/String;)V
 	public final fun setOrganizationName (Ljava/lang/String;)V
 	public final fun setOrganizationUrl (Ljava/lang/String;)V
 	public final fun setSigningCredential (Lorg/opensaml/security/x509/BasicX509Credential;)V
-	public final fun setSloUrl (Ljava/lang/String;)V
+	public final fun setSloUrl (Lkotlin/jvm/functions/Function1;)V
 	public final fun setSpEntityId (Ljava/lang/String;)V
 	public final fun setSupportedNameIdFormats (Ljava/util/List;)V
 	public final fun setWantAssertionsSigned (Z)V

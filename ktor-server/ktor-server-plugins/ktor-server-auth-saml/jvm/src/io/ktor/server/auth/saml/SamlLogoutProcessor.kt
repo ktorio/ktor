@@ -12,8 +12,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.ExperimentalTime
-import kotlin.time.Instant
-import kotlin.time.toKotlinInstant
 
 /**
  * Result of processing a SAML LogoutRequest.
@@ -64,18 +62,25 @@ private val LOGOUT_MESSAGE_LIFETIME = 5.minutes
  */
 @OptIn(ExperimentalTime::class)
 internal class SamlLogoutProcessor(
-    private val sloUrl: String,
-    private val idpMetadata: IdPMetadata,
+    idpMetadata: IdPMetadata,
+    expectedSloUrl: String?,
+    replayCache: SamlReplayCache,
+    private val clockSkew: Duration,
     private val requireSignedLogoutRequest: Boolean,
     private val requireSignedLogoutResponse: Boolean,
-    private val requireDestination: Boolean,
-    private val signatureVerifier: SamlSignatureVerifier,
-    private val clockSkew: Duration,
-    private val replayCache: SamlReplayCache,
+    private val signatureVerifier: SamlSignatureVerifier?,
 ) {
     init {
         LibSaml.ensureInitialized()
     }
+
+    private val messageValidator = SamlMessageValidator(
+        expectedEntityId = idpMetadata.entityId,
+        expectedDestination = expectedSloUrl,
+        lifetime = LOGOUT_MESSAGE_LIFETIME,
+        clockSkew = clockSkew,
+        replayCache = replayCache,
+    )
 
     /**
      * Processes a Base64-encoded SAML LogoutRequest.
@@ -102,49 +107,24 @@ internal class SamlLogoutProcessor(
             document.documentElement.unmarshall<LogoutRequest>()
         }
 
-        val requestId = samlRequire(logoutRequest.id) { "LogoutRequest must have an ID" }
-
-        // Issuer is required for security - ensures the request is from the expected IdP
-        val issuer = samlRequire(logoutRequest.issuer?.value) { "LogoutRequest Issuer is required" }
-        samlAssert(issuer == idpMetadata.entityId) { "Issuer mismatch" }
-
-        // Validate IssueInstant freshness
-        val issueInstant = samlRequire(logoutRequest.issueInstant?.toKotlinInstant()) {
-            "LogoutRequest IssueInstant is required"
-        }
-        validateIssueInstant(issueInstant, "LogoutRequest")
+        val requestId = messageValidator.validateRequest(logoutRequest) { "LogoutRequest" }
 
         val expirationTime = Clock.System.now() + LOGOUT_MESSAGE_LIFETIME + clockSkew
-        val recorded = replayCache.tryRecordAssertion(assertionId = requestId, expirationTime)
-        samlAssert(recorded) {
-            "LogoutRequest has already been processed (replay attack)"
-        }
-
-        val destination = logoutRequest.destination
-        samlAssert(!requireDestination || destination != null) { "LogoutRequest Destination is not present" }
-        samlAssert(destination == null || destination == sloUrl) { "Destination mismatch" }
+        messageValidator.checkReplay(requestId, expirationTime) { "LogoutRequest" }
 
         if (requireSignedLogoutRequest) {
-            if (binding == SamlBinding.HttpRedirect) {
-                signatureVerifier.verifyQueryString(
-                    queryString = checkNotNull(queryString),
-                    signatureBase64 = samlRequire(signatureParam) { "Signature is missing" },
-                    signatureAlgorithmUri = samlRequire(signatureAlgorithmParam) { "SigAlg is missing" }
-                )
-            } else {
-                signatureVerifier.verify(signedObject = logoutRequest)
-            }
+            signatureVerifier?.verify(
+                logoutRequest,
+                binding,
+                queryString,
+                signatureParam,
+                signatureAlgorithmParam
+            )
         }
 
         val nameId = samlRequire(logoutRequest.nameID?.value) { "LogoutRequest must contain a NameID" }
-
         val sessionIndex = logoutRequest.sessionIndexes.firstOrNull()?.value
-
-        return LogoutRequestResult(
-            requestId = requestId,
-            nameId = nameId,
-            sessionIndex = sessionIndex
-        )
+        return LogoutRequestResult(requestId, nameId, sessionIndex)
     }
 
     /**
@@ -170,49 +150,22 @@ internal class SamlLogoutProcessor(
             document.documentElement.unmarshall<LogoutResponse>()
         }
 
-        val inResponseTo = logoutResponse.inResponseTo
-        samlRequire(expectedRequestId) { "Unexpected logout response" }
-        samlAssert(inResponseTo == expectedRequestId) { "InResponseTo mismatch" }
-
-        // Issuer is required for security - ensures the response is from the expected IdP
-        val issuer = samlRequire(logoutResponse.issuer?.value) { "LogoutResponse Issuer is required" }
-        samlAssert(issuer == idpMetadata.entityId) { "Issuer mismatch" }
-
-        // Validate IssueInstant freshness
-        val issueInstant = samlRequire(logoutResponse.issueInstant?.toKotlinInstant()) {
-            "LogoutResponse IssueInstant is required"
-        }
-        validateIssueInstant(issueInstant, "LogoutResponse")
-
-        val destination = logoutResponse.destination
-        samlAssert(!requireDestination || destination != null) { "LogoutResponse Destination is not present" }
-        samlAssert(destination == null || destination == sloUrl) { "Destination mismatch" }
+        val statusCode = messageValidator.validateResponse(logoutResponse, expectedRequestId) { "LogoutResponse" }
 
         if (requireSignedLogoutResponse) {
-            if (binding == SamlBinding.HttpRedirect) {
-                signatureVerifier.verifyQueryString(
-                    queryString = checkNotNull(queryString),
-                    signatureBase64 = samlRequire(signatureParam) { "Signature is missing" },
-                    signatureAlgorithmUri = samlRequire(signatureAlgorithmParam) { "SigAlg is missing" },
-                )
-            } else {
-                signatureVerifier.verify(signedObject = logoutResponse)
-            }
+            signatureVerifier?.verify(
+                logoutResponse,
+                binding,
+                queryString,
+                signatureParam,
+                signatureAlgorithmParam
+            )
         }
 
-        val status = samlRequire(logoutResponse.status) { "LogoutResponse has no Status element" }
-        val statusCode = samlRequire(status.statusCode?.value) { "LogoutResponse Status has no StatusCode" }
-        val statusMessage = status.statusMessage?.value
-
-        return LogoutResult(statusCode, statusMessage, inResponseTo)
-    }
-
-    private fun validateIssueInstant(issueInstant: Instant, messageType: String) {
-        val now = Clock.System.now()
-        val effectiveMinTime = now - clockSkew - LOGOUT_MESSAGE_LIFETIME
-        val effectiveMaxTime = now + clockSkew
-
-        samlAssert(issueInstant >= effectiveMinTime) { "$messageType IssueInstant is too old" }
-        samlAssert(issueInstant <= effectiveMaxTime) { "$messageType IssueInstant is in the future" }
+        return LogoutResult(
+            statusCode = statusCode,
+            statusMessage = logoutResponse.status?.statusMessage?.value,
+            inResponseTo = logoutResponse.inResponseTo
+        )
     }
 }

@@ -46,19 +46,27 @@ private val RESPONSE_LIFETIME = 5.minutes
 internal class SamlResponseProcessor(
     private val spEntityId: String,
     private val acsUrl: String,
+    expectedAcsUrl: String?,
     private val idpMetadata: IdPMetadata,
     private val decryptionCredential: Credential?,
     private val clockSkew: Duration,
-    private val replayCache: SamlReplayCache,
+    replayCache: SamlReplayCache,
+    private val allowMultipleAssertions: Boolean,
     private val requireSignedAssertions: Boolean,
     private val requireSignedResponse: Boolean,
-    private val requireDestination: Boolean,
-    private val allowIdpInitiatedSso: Boolean,
-    private val signatureVerifier: SamlSignatureVerifier
+    private val signatureVerifier: SamlSignatureVerifier,
 ) {
     init {
         LibSaml.ensureInitialized()
     }
+
+    private val messageValidator = SamlMessageValidator(
+        expectedEntityId = idpMetadata.entityId,
+        expectedDestination = expectedAcsUrl,
+        lifetime = RESPONSE_LIFETIME,
+        clockSkew = clockSkew,
+        replayCache = replayCache,
+    )
 
     /**
      * SAML 2.0 Assertion validator using OpenSAML's built-in validation.
@@ -99,8 +107,12 @@ internal class SamlResponseProcessor(
      */
     suspend fun processResponse(samlResponseBase64: String, expectedRequestId: String?): SamlCredential {
         val response = parseResponse(samlResponseBase64).also { it.validate(expectedRequestId) }
-        val assertion = response.extractAssertion().also { it.validate(expectedRequestId) }
-        return SamlCredential(response, assertion)
+        val assertions = response.extractAssertions()
+        assertions.forEach { assertion ->
+            assertion.validateSemantics(expectedRequestId)
+            assertion.checkReplay()
+        }
+        return SamlCredential(response, assertions)
     }
 
     private fun parseResponse(samlResponseBase64: String): Response = withValidationException {
@@ -110,42 +122,26 @@ internal class SamlResponseProcessor(
     }
 
     private fun Response.validate(expectedRequestId: String?) {
-        val statusCode = status?.statusCode?.value
+        val statusCode = messageValidator.validateResponse(response = this, expectedRequestId) { "AuthnResponse" }
         samlAssert(statusCode == StatusCode.SUCCESS) {
             val statusMessage = status?.statusMessage?.value ?: "No message"
             "SAML response status is not Success: $statusCode - $statusMessage"
         }
-
-        if (expectedRequestId != null) {
-            samlAssert(inResponseTo == expectedRequestId) { "InResponseTo mismatch" }
-        } else {
-            samlAssert(allowIdpInitiatedSso) { "IdP-initiated SSO is not allowed." }
-        }
-
-        samlAssert(issuer?.value == idpMetadata.entityId) { "Response issuer mismatch" }
-        samlAssert(!requireDestination || destination != null) { "Response Destination is not present" }
-        samlAssert(destination == null || destination == acsUrl) { "Response Destination mismatch" }
-
-        val issueInstant = samlRequire(issueInstant?.toKotlinInstant()) { "Response IssueInstant is required" }
-
-        val now = Clock.System.now()
-        val effectiveMinTime = now - clockSkew - RESPONSE_LIFETIME
-        val effectiveMaxTime = now + clockSkew
-
-        samlAssert(issueInstant >= effectiveMinTime) { "Response IssueInstant is too old" }
-        samlAssert(issueInstant <= effectiveMaxTime) { "Response IssueInstant is in the future" }
-
         if (requireSignedResponse) {
-            signatureVerifier.verify(signedObject = this)
+            signatureVerifier.verifyObject(this)
         }
     }
 
     /**
-     * Extracts and decrypts the assertion from the response.
+     * Extracts and decrypts the assertions from the response.
      */
-    private fun Response.extractAssertion(): Assertion {
-        return samlRequire(encryptedAssertions.firstOrNull()?.decrypt() ?: assertions.firstOrNull()) {
-            "No assertion found in SAML response"
+    private fun Response.extractAssertions(): List<Assertion> {
+        return listOf(encryptedAssertions.map { it.decrypt() }, assertions).flatten().also {
+            if (allowMultipleAssertions) {
+                samlAssert(it.isNotEmpty()) { "No assertions found in SAML response" }
+            } else {
+                samlAssert(it.size == 1) { "One assertion is expected in SAML response" }
+            }
         }
     }
 
@@ -168,11 +164,6 @@ internal class SamlResponseProcessor(
         decrypter.decrypt(this)
     }
 
-    private suspend fun Assertion.validate(expectedRequestId: String?) {
-        validateAssertionSemantics(expectedRequestId)
-        checkReplay()
-    }
-
     /**
      * Validates assertion semantics using OpenSAML's SAML20AssertionValidator.
      *
@@ -186,7 +177,7 @@ internal class SamlResponseProcessor(
      *
      * @throws SamlValidationException if validation fails
      */
-    private fun Assertion.validateAssertionSemantics(expectedRequestId: String?) = withValidationException {
+    private fun Assertion.validateSemantics(expectedRequestId: String?) = withValidationException {
         val validationContext = buildValidationContext(expectedRequestId)
 
         val result = assertionValidator.validate(this, validationContext)
@@ -203,9 +194,9 @@ internal class SamlResponseProcessor(
         params[SAML2AssertionValidationParameters.CLOCK_SKEW] = clockSkew.toJavaDuration()
         params[SAML2AssertionValidationParameters.VALID_ISSUERS] = setOf(idpMetadata.entityId)
         params[SAML2AssertionValidationParameters.COND_VALID_AUDIENCES] = setOf(spEntityId)
-        params[SAML2AssertionValidationParameters.SC_VALID_RECIPIENTS] = setOf(acsUrl)
         params[SAML2AssertionValidationParameters.SIGNATURE_REQUIRED] = requireSignedAssertions
         params[SAML2AssertionValidationParameters.SC_CHECK_ADDRESS] = false
+        params[SAML2AssertionValidationParameters.SC_VALID_RECIPIENTS] = setOf(acsUrl)
         if (expectedRequestId != null) {
             params[SAML2AssertionValidationParameters.SC_VALID_IN_RESPONSE_TO] = expectedRequestId
             params[SAML2AssertionValidationParameters.SC_IN_RESPONSE_TO_REQUIRED] = true
@@ -224,11 +215,7 @@ internal class SamlResponseProcessor(
         val assertionId = samlRequire(id) { "Assertion must have an ID" }
         val expirationTime = conditions?.notOnOrAfter?.toKotlinInstant()
             ?: (Clock.System.now() + RESPONSE_LIFETIME)
-
-        val recorded = replayCache.tryRecordAssertion(assertionId, expirationTime)
-        samlAssert(recorded) {
-            "Assertion has already been processed (replay attack)"
-        }
+        messageValidator.checkReplay(assertionId, expirationTime) { "Assertion" }
     }
 }
 

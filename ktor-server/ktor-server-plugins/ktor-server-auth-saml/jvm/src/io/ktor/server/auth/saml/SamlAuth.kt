@@ -27,7 +27,7 @@ import io.ktor.server.sessions.*
  *         // Service Provider configuration
  *         sp = SamlSpMetadata {
  *             spEntityId = "https://myapp.example.com/saml/metadata"
- *             acsUrl = "https://myapp.example.com/saml/acs"
+ *             acsUrl = { path("saml", "acs") }
  *             signingCredential = SamlCrypto.loadCredential(
  *                 keystorePath = "/path/to/keystore.jks",
  *                 keystorePassword = "example_pass",

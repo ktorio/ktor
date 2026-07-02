@@ -61,14 +61,14 @@ class SamlResponseProcessorTest {
         val processor = SamlResponseProcessor(
             spEntityId = SP_ENTITY_ID,
             acsUrl = ACS_URL,
+            expectedAcsUrl = null,
             idpMetadata = idpMetadata,
             decryptionCredential = null, // No decryption credential
             clockSkew = 5.minutes,
             replayCache = replayCache,
             requireSignedAssertions = false,
             requireSignedResponse = false,
-            requireDestination = false,
-            allowIdpInitiatedSso = true,
+            allowMultipleAssertions = false,
             signatureVerifier = SamlSignatureVerifier(idpMetadata)
         )
 
@@ -341,10 +341,9 @@ class SamlResponseProcessorTest {
 
     @Test
     fun `test IdP-initiated SSO handling`() = runTest {
-        val processorAllowIdpInit = createProcessor(requireSignedAssertions = false, allowIdpInitiatedSso = true)
-        val processorDisallowIdpInit = createProcessor(requireSignedAssertions = false, allowIdpInitiatedSso = false)
+        val processor = createProcessor(requireSignedAssertions = false)
 
-        // IdP-initiated SSO is accepted when allowed
+        // IdP-initiated SSO is accepted at processor level (provider enforces allowIdpInitiatedSso)
         val assertion1 = SamlTestUtils.createTestAssertion(
             nameId = "idp-initiated-user@example.com",
             issuerEntityId = IDP_ENTITY_ID,
@@ -356,33 +355,13 @@ class SamlResponseProcessorTest {
             issuerEntityId = IDP_ENTITY_ID,
             inResponseTo = null
         )
-        val credential1 = processorAllowIdpInit.processResponse(
+        val credential1 = processor.processResponse(
             SamlTestUtils.encodeResponseToBase64(response1),
             expectedRequestId = null
         )
         assertEquals("idp-initiated-user@example.com", credential1.assertion.subject?.nameID?.value)
 
-        // IdP-initiated SSO is rejected when not allowed
-        val assertion2 = SamlTestUtils.createTestAssertion(
-            nameId = "idp-initiated-user@example.com",
-            issuerEntityId = IDP_ENTITY_ID,
-            audienceEntityId = SP_ENTITY_ID,
-            recipientUrl = ACS_URL
-        )
-        val response2 = SamlTestUtils.createTestResponse(
-            assertion = assertion2,
-            issuerEntityId = IDP_ENTITY_ID,
-            inResponseTo = null
-        )
-        val exception = assertFailsWith<SamlValidationException> {
-            processorDisallowIdpInit.processResponse(
-                SamlTestUtils.encodeResponseToBase64(response2),
-                expectedRequestId = null
-            )
-        }
-        assertTrue(exception.message!!.contains("IdP-initiated SSO is not allowed"))
-
-        // SP-initiated flow works when IdP-initiated is disabled
+        // SP-initiated flow works
         val requestId = "_sp-initiated-request-123"
         val assertion3 = SamlTestUtils.createTestAssertion(
             nameId = "sp-initiated-user@example.com",
@@ -396,13 +375,13 @@ class SamlResponseProcessorTest {
             issuerEntityId = IDP_ENTITY_ID,
             inResponseTo = requestId
         )
-        val credential3 = processorDisallowIdpInit.processResponse(
+        val credential3 = processor.processResponse(
             SamlTestUtils.encodeResponseToBase64(response3),
             expectedRequestId = requestId
         )
         assertEquals("sp-initiated-user@example.com", credential3.assertion.subject?.nameID?.value)
 
-        // InResponseTo is validated even when IdP-initiated is enabled
+        // InResponseTo is validated when expectedRequestId is provided
         val wrongRequestId = "_wrong-response-id"
         val assertion4 = SamlTestUtils.createTestAssertion(
             nameId = "user@example.com",
@@ -417,7 +396,7 @@ class SamlResponseProcessorTest {
             inResponseTo = wrongRequestId
         )
         assertFailsWith<SamlValidationException> {
-            processorAllowIdpInit.processResponse(
+            processor.processResponse(
                 SamlTestUtils.encodeResponseToBase64(response4),
                 expectedRequestId = "_expected-request-id"
             )
@@ -496,7 +475,7 @@ class SamlResponseProcessorTest {
 
     @Test
     fun `test Destination validation`() = runTest {
-        val processorDefault = createProcessor(requireSignedAssertions = false)
+        val processorWithDestination = createProcessor(requireSignedAssertions = false, requireDestination = true)
         val assertionWrongDest = SamlTestUtils.createTestAssertion(
             issuerEntityId = IDP_ENTITY_ID,
             audienceEntityId = SP_ENTITY_ID,
@@ -508,7 +487,7 @@ class SamlResponseProcessorTest {
             destination = "https://attacker.example.com/acs"
         )
         assertFailsWith<SamlValidationException> {
-            processorDefault.processResponse(SamlTestUtils.encodeResponseToBase64(responseWrongDest), null)
+            processorWithDestination.processResponse(SamlTestUtils.encodeResponseToBase64(responseWrongDest), null)
         }
 
         val processorNoDestRequired = createProcessor(requireSignedAssertions = false, requireDestination = false)
@@ -552,12 +531,14 @@ class SamlResponseProcessorTest {
             issuerEntityId = IDP_ENTITY_ID,
             destination = ACS_URL
         )
-        assertNotNull(processorDefault.processResponse(SamlTestUtils.encodeResponseToBase64(responseCorrectDest), null))
+        assertNotNull(
+            processorWithDestination.processResponse(SamlTestUtils.encodeResponseToBase64(responseCorrectDest), null)
+        )
     }
 
     @Test
     fun `test Recipient validation`() = runTest {
-        val processor = createProcessor(requireSignedAssertions = false)
+        val processor = createProcessor(requireSignedAssertions = false, requireDestination = true)
 
         // Wrong recipient is rejected
         val assertionWrongRecipient = SamlTestUtils.createTestAssertion(
@@ -567,7 +548,8 @@ class SamlResponseProcessorTest {
         )
         val responseWrongRecipient = SamlTestUtils.createTestResponse(
             assertion = assertionWrongRecipient,
-            issuerEntityId = IDP_ENTITY_ID
+            issuerEntityId = IDP_ENTITY_ID,
+            destination = ACS_URL
         )
         assertFailsWith<SamlValidationException> {
             processor.processResponse(SamlTestUtils.encodeResponseToBase64(responseWrongRecipient), null)
@@ -581,7 +563,8 @@ class SamlResponseProcessorTest {
         )
         val responseNoRecipient = SamlTestUtils.createTestResponse(
             assertion = assertionNoRecipient,
-            issuerEntityId = IDP_ENTITY_ID
+            issuerEntityId = IDP_ENTITY_ID,
+            destination = ACS_URL
         )
         assertNotNull(processor.processResponse(SamlTestUtils.encodeResponseToBase64(responseNoRecipient), null))
 
@@ -593,7 +576,8 @@ class SamlResponseProcessorTest {
         )
         val responseCorrectRecipient = SamlTestUtils.createTestResponse(
             assertion = assertionCorrectRecipient,
-            issuerEntityId = IDP_ENTITY_ID
+            issuerEntityId = IDP_ENTITY_ID,
+            destination = ACS_URL
         )
         assertNotNull(processor.processResponse(SamlTestUtils.encodeResponseToBase64(responseCorrectRecipient), null))
     }
@@ -604,7 +588,7 @@ class SamlResponseProcessorTest {
         requireDestination: Boolean = false,
         clockSkew: Duration = 5.minutes,
         acsUrl: String = ACS_URL,
-        allowIdpInitiatedSso: Boolean = true
+        allowMultipleAssertions: Boolean = false,
     ): SamlResponseProcessor {
         val idpMetadata = IdPMetadata {
             entityId = IDP_ENTITY_ID
@@ -615,14 +599,14 @@ class SamlResponseProcessorTest {
         return SamlResponseProcessor(
             spEntityId = SP_ENTITY_ID,
             acsUrl = acsUrl,
+            expectedAcsUrl = acsUrl.takeIf { requireDestination },
             idpMetadata = idpMetadata,
             decryptionCredential = spCredentials.credential,
             clockSkew = clockSkew,
             replayCache = replayCache,
             requireSignedAssertions = requireSignedAssertions,
             requireSignedResponse = requireSignedResponse,
-            requireDestination = requireDestination,
-            allowIdpInitiatedSso = allowIdpInitiatedSso,
+            allowMultipleAssertions = allowMultipleAssertions,
             signatureVerifier = SamlSignatureVerifier(idpMetadata)
         )
     }

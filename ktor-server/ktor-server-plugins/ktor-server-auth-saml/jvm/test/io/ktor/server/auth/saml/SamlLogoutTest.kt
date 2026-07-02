@@ -234,15 +234,10 @@ class SamlLogoutTest {
     fun `HTTP-Redirect signature verification for requests and responses`() = runBlocking {
         val credentials = SamlTestUtils.sharedIdpCredentials
         val idpMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(credentials = credentials)
-        val processor = SamlLogoutProcessor(
-            sloUrl = "https://sp.example.com/saml/slo",
+        val processor = createProcessor(
             idpMetadata = idpMetadata,
             requireSignedLogoutRequest = true,
             requireSignedLogoutResponse = true,
-            requireDestination = true,
-            signatureVerifier = SamlSignatureVerifier(idpMetadata),
-            clockSkew = 60.seconds,
-            replayCache = InMemorySamlReplayCache()
         )
 
         val signedRequest = SamlTestUtils.createSignedLogoutRequestRedirect(
@@ -286,15 +281,10 @@ class SamlLogoutTest {
         val signingCredentials = SamlTestUtils.generateTestCredentials()
         val verificationCredentials = SamlTestUtils.generateTestCredentials()
         val idpMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(credentials = verificationCredentials)
-        val processor = SamlLogoutProcessor(
-            sloUrl = "https://sp.example.com/saml/slo",
+        val processor = createProcessor(
             idpMetadata = idpMetadata,
             requireSignedLogoutRequest = true,
             requireSignedLogoutResponse = true,
-            requireDestination = true,
-            signatureVerifier = SamlSignatureVerifier(idpMetadata),
-            clockSkew = 60.seconds,
-            replayCache = InMemorySamlReplayCache()
         )
 
         val wrongKey = SamlTestUtils.createSignedLogoutRequestRedirect(
@@ -313,15 +303,10 @@ class SamlLogoutTest {
 
         val validCredentials = SamlTestUtils.sharedIdpCredentials
         val validMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(credentials = validCredentials)
-        val validProcessor = SamlLogoutProcessor(
-            sloUrl = "https://sp.example.com/saml/slo",
+        val validProcessor = createProcessor(
             idpMetadata = validMetadata,
             requireSignedLogoutRequest = true,
             requireSignedLogoutResponse = true,
-            requireDestination = true,
-            signatureVerifier = SamlSignatureVerifier(validMetadata),
-            clockSkew = 60.seconds,
-            replayCache = InMemorySamlReplayCache()
         )
         val signedMessage = SamlTestUtils.createSignedLogoutRequestRedirect(
             credentials = validCredentials,
@@ -375,16 +360,7 @@ class SamlLogoutTest {
     @Test
     fun `IssueInstant validation for LogoutRequest`() = runBlocking {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
-        val processor = SamlLogoutProcessor(
-            sloUrl = "https://sp.example.com/saml/slo",
-            idpMetadata = idpMetadata,
-            requireSignedLogoutRequest = false,
-            requireSignedLogoutResponse = false,
-            requireDestination = false,
-            signatureVerifier = SamlSignatureVerifier(idpMetadata),
-            clockSkew = 60.seconds,
-            replayCache = InMemorySamlReplayCache()
-        )
+        val processor = createProcessor(idpMetadata, expectedSloUrl = null)
 
         val oldIssueInstant = Clock.System.now() - 10.minutes
         val oldRequest = SamlTestUtils.createLogoutRequest(
@@ -431,16 +407,7 @@ class SamlLogoutTest {
     @Test
     fun `IssueInstant validation for LogoutResponse`() {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
-        val processor = SamlLogoutProcessor(
-            sloUrl = "https://sp.example.com/saml/slo",
-            idpMetadata = idpMetadata,
-            requireSignedLogoutRequest = false,
-            requireSignedLogoutResponse = false,
-            requireDestination = false,
-            signatureVerifier = SamlSignatureVerifier(idpMetadata),
-            clockSkew = 60.seconds,
-            replayCache = InMemorySamlReplayCache()
-        )
+        val processor = createProcessor(idpMetadata, expectedSloUrl = null)
 
         val oldIssueInstant = Clock.System.now() - 10.minutes
         val oldResponse = SamlTestUtils.createLogoutResponse(
@@ -480,14 +447,13 @@ class SamlLogoutTest {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
         val replayCache = InMemorySamlReplayCache()
         val processor = SamlLogoutProcessor(
-            sloUrl = "https://sp.example.com/saml/slo",
             idpMetadata = idpMetadata,
+            expectedSloUrl = null,
             requireSignedLogoutRequest = false,
             requireSignedLogoutResponse = false,
-            requireDestination = false,
-            signatureVerifier = SamlSignatureVerifier(idpMetadata),
+            signatureVerifier = null,
             clockSkew = 60.seconds,
-            replayCache = replayCache
+            replayCache = replayCache,
         )
 
         val firstRequest = SamlTestUtils.createLogoutRequest(
@@ -526,15 +492,18 @@ class SamlLogoutTest {
         idpMetadata: IdPMetadata,
         requireSignedLogoutRequest: Boolean = false,
         requireSignedLogoutResponse: Boolean = false,
-        requireDestination: Boolean = false,
+        expectedSloUrl: String? = "https://sp.example.com/saml/slo",
         clockSkew: kotlin.time.Duration = 60.seconds
     ) = SamlLogoutProcessor(
-        sloUrl = "https://sp.example.com/saml/slo",
         idpMetadata = idpMetadata,
+        expectedSloUrl = expectedSloUrl,
         requireSignedLogoutRequest = requireSignedLogoutRequest,
         requireSignedLogoutResponse = requireSignedLogoutResponse,
-        requireDestination = requireDestination,
-        signatureVerifier = SamlSignatureVerifier(idpMetadata),
+        signatureVerifier = if (requireSignedLogoutRequest || requireSignedLogoutResponse) {
+            SamlSignatureVerifier(idpMetadata)
+        } else {
+            null
+        },
         clockSkew = clockSkew,
         replayCache = InMemorySamlReplayCache()
     )

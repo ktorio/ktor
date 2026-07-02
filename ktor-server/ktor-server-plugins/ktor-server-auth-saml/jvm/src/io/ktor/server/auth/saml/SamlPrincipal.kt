@@ -8,14 +8,16 @@ import org.opensaml.saml.saml2.core.*
 
 /**
  * Represents an unverified SAML credential extracted from a SAML response.
+ * Multiple assertions are rare, so we provide helpers to work with the first assertion.
  *
  * @property response The SAML response containing the assertion
- * @property assertion The SAML assertion (maybe decrypted)
+ * @property assertions The SAML assertions
  */
 public class SamlCredential(
     public val response: Response,
-    public val assertion: Assertion
+    public val assertions: List<Assertion>
 ) {
+    public val assertion: Assertion = assertions.first()
 
     /**
      * The subject's NameID from the SAML assertion.

@@ -4,6 +4,9 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.util.*
 import io.ktor.utils.io.*
 import org.opensaml.saml.common.xml.SAMLConstants
 import org.opensaml.saml.saml2.metadata.EntityDescriptor
@@ -35,8 +38,8 @@ import kotlin.time.toKotlinInstant
  * ```kotlin
  * val sp = SamlSpMetadata {
  *     spEntityId = "https://myapp.example.com/saml/metadata"
- *     acsUrl = "https://myapp.example.com/saml/acs"
- *     sloUrl = "https://myapp.example.com/saml/slo"
+ *     acsUrl = { path("saml", "acs") }
+ *     sloUrl = { path("saml", "slo") }
  *
  *     signingCredential = SamlCrypto.loadCredential(
  *         keystorePath = "/path/to/keystore.jks",
@@ -92,21 +95,25 @@ public class SamlSpMetadata internal constructor() {
     public var spEntityId: String? = null
 
     /**
-     * The Assertion Consumer Service (ACS) URL.
-     * This is the endpoint where the IdP will POST the SAML response after authentication.
-     * Must be an absolute URL accessible from the user's browser.
+     * The Assertion Consumer Service (ACS) URL path configuration.
      *
-     * Default: "/saml/acs"
+     * At runtime, the URL is resolved from the incoming request using [ApplicationCall.url].
+     * When generating SP metadata via [SamlSpMetadata.toXml], the URL is resolved relative to
+     * [spEntityId] when it is an absolute HTTP(S) URL.
+     *
+     * Default: `{ path("saml", "acs") }`
      */
-    public var acsUrl: String = "/saml/acs"
+    public var acsUrl: URLBuilder.() -> Unit = { path("saml", "acs") }
 
     /**
-     * The Single Logout (SLO) service URL.
-     * This is the endpoint where the IdP will redirect/POST logout requests and responses.
+     * The Single Logout (SLO) service URL path configuration.
      *
-     * Default: "/saml/slo"
+     * When `null`, Single Logout is disabled. When set, the SP handles SLO at the configured path
+     * and includes SLO endpoints in generated metadata.
+     *
+     * Default: `null`
      */
-    public var sloUrl: String = "/saml/slo"
+    public var sloUrl: (URLBuilder.() -> Unit)? = null
 
     /**
      * Whether the SP wants assertions to be signed by the IdP.
@@ -244,6 +251,22 @@ public class SamlSpMetadata internal constructor() {
      * Optional - defaults to [signingCredential] if not set and the signing key supports encryption.
      */
     public var encryptionCredential: BasicX509Credential? = null
+}
+
+/**
+ * Validates that [url] is an absolute HTTP(S) URL required by the SAML 2.0 protocol.
+ *
+ * @throws IllegalArgumentException if [url] is not a valid absolute HTTP(S) URL
+ */
+internal fun requireAbsoluteHttpUrl(builder: URLBuilder.() -> Unit): Url {
+    val url = URLBuilder().apply(builder).build()
+    require(url.protocol == URLProtocol.HTTP || url.protocol == URLProtocol.HTTPS) {
+        "Expected an absolute HTTP(S) URL. Got: $url"
+    }
+    require(url.protocolOrNull != null && url.host.isNotEmpty()) {
+        "Expected an absolute HTTP(S) URL. Got: $url"
+    }
+    return url
 }
 
 /**

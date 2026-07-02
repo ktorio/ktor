@@ -30,7 +30,7 @@ class SamlLogoutIntegrationTest {
 
     @Test
     fun `test samlLogout builds redirect with RelayState and updates session`() = testApplication {
-        configureSamlAuth(enableSingleLogout = true)
+        configureSamlAuth(sloConfigured = true)
 
         val basicResponse = noRedirectsClient().get("/test-logout")
         assertEquals(HttpStatusCode.Found, basicResponse.status)
@@ -54,7 +54,7 @@ class SamlLogoutIntegrationTest {
 
     @Test
     fun `test IdP-initiated logout via HTTP-POST with RelayState`() = testApplication {
-        configureSamlAuth(enableSingleLogout = true)
+        configureSamlAuth(sloConfigured = true)
 
         // First request without RelayState
         val logoutRequestXml1 = SamlTestUtils.createLogoutRequest(
@@ -100,7 +100,7 @@ class SamlLogoutIntegrationTest {
 
     @Test
     fun `test IdP-initiated logout via HTTP-GET`() = testApplication {
-        configureSamlAuth(enableSingleLogout = true)
+        configureSamlAuth(sloConfigured = true)
 
         val logoutRequestXml = SamlTestUtils.createLogoutRequest(
             issuer = IDP_ENTITY_ID,
@@ -121,7 +121,7 @@ class SamlLogoutIntegrationTest {
 
     @Test
     fun `test LogoutResponse processing with success and failure status`() = testApplication {
-        configureSamlAuth(enableSingleLogout = true)
+        configureSamlAuth(sloConfigured = true)
 
         val testClient = noRedirectsClient()
 
@@ -206,7 +206,7 @@ class SamlLogoutIntegrationTest {
 
     @Test
     fun `test LogoutResponse with RelayState redirects`() = testApplication {
-        configureSamlAuth(enableSingleLogout = true)
+        configureSamlAuth(sloConfigured = true)
 
         val testClient = noRedirectsClient()
 
@@ -238,8 +238,8 @@ class SamlLogoutIntegrationTest {
     }
 
     @Test
-    fun `test SLO endpoint disabled when enableSingleLogout is false`() = testApplication {
-        configureSamlAuth(enableSingleLogout = false)
+    fun `test SLO endpoint disabled when sloUrl is null`() = testApplication {
+        configureSamlAuth(sloConfigured = false)
 
         val logoutRequestXml = SamlTestUtils.createLogoutRequest(
             issuer = IDP_ENTITY_ID,
@@ -262,7 +262,7 @@ class SamlLogoutIntegrationTest {
 
     @Test
     fun `test SLO rejects invalid requests`() = testApplication {
-        configureSamlAuth(enableSingleLogout = true)
+        configureSamlAuth(sloConfigured = true)
 
         // Test unsupported HTTP method
         val putResponse = client.put(SLO_PATH) {
@@ -281,7 +281,7 @@ class SamlLogoutIntegrationTest {
 
     @Test
     fun `test SLO rejects wrong issuer`() = testApplication {
-        configureSamlAuth(enableSingleLogout = true)
+        configureSamlAuth(sloConfigured = true)
 
         // Test LogoutRequest with the wrong issuer
         val badRequestXml = SamlTestUtils.createLogoutRequest(
@@ -315,7 +315,7 @@ class SamlLogoutIntegrationTest {
 
     @Test
     fun `test samlLogout with HTTP-POST binding returns auto-submit form`() = testApplication {
-        configureSamlAuth(enableSingleLogout = true)
+        configureSamlAuth(sloConfigured = true)
 
         val response = noRedirectsClient().get("/test-logout-post")
 
@@ -335,7 +335,7 @@ class SamlLogoutIntegrationTest {
     @Test
     fun `test IdP-initiated logout with HTTP-POST binding returns auto-submit LogoutResponse form`() =
         testApplication {
-            configureSamlAuth(enableSingleLogout = true, logoutBinding = SamlBinding.HttpPost)
+            configureSamlAuth(sloConfigured = true, logoutBinding = SamlBinding.HttpPost)
 
             val logoutRequestXml = SamlTestUtils.createLogoutRequest(
                 issuer = IDP_ENTITY_ID,
@@ -361,7 +361,7 @@ class SamlLogoutIntegrationTest {
         }
 
     private fun ApplicationTestBuilder.configureSamlAuth(
-        enableSingleLogout: Boolean = false,
+        sloConfigured: Boolean = false,
         logoutBinding: SamlBinding = SamlBinding.HttpRedirect,
     ) {
         install(Sessions) {
@@ -370,11 +370,11 @@ class SamlLogoutIntegrationTest {
 
         val spMetadata = SamlSpMetadata {
             spEntityId = SP_ENTITY_ID
-            acsUrl = ACS_URL
-            sloUrl = SLO_URL
+            acsUrl = { takeFrom(ACS_URL) }
             wantAssertionsSigned = false
 
-            if (enableSingleLogout) {
+            if (sloConfigured) {
+                sloUrl = { takeFrom(SLO_URL) }
                 signingCredential = SamlCrypto.loadCredential(
                     keystorePath = spKeyStoreFile.absolutePath,
                     keystorePassword = "test-pass",
@@ -393,13 +393,12 @@ class SamlLogoutIntegrationTest {
         install(Authentication) {
             saml("saml-auth") {
                 this.sp = spMetadata
-                this.enableSingleLogout = enableSingleLogout
                 this.logoutBinding = logoutBinding
                 this.idp = testIdpMetadata
                 allowIdpInitiatedSso = true
                 requireDestination = false
                 requireSignedResponse = false
-                requireSignedLogoutRequest = false
+                requireSignedLogout = false
                 validate { credential ->
                     SamlPrincipal(credential.assertion)
                 }
@@ -425,7 +424,7 @@ class SamlLogoutIntegrationTest {
                 }
             }
 
-            if (enableSingleLogout) {
+            if (sloConfigured) {
                 get("/test-logout") {
                     // Create a session for the test (normally this would be created during authentication)
                     call.sessions.set(SamlSession(requestId = "_auth_request_123"))
