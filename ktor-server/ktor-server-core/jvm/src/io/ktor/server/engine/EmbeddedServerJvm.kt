@@ -8,22 +8,16 @@ package io.ktor.server.engine
 
 import io.ktor.events.*
 import io.ktor.events.EventDefinition
-import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.internal.*
-import io.ktor.util.*
 import io.ktor.util.logging.*
-import io.ktor.util.pipeline.*
 import io.ktor.util.reflect.*
 import io.ktor.utils.io.*
-import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
 import java.io.File
 import java.net.URL
 import java.net.URLDecoder
 import java.nio.file.*
-import java.nio.file.StandardWatchEventKinds.*
-import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.getOrSet
@@ -42,6 +36,9 @@ actual constructor(
     engineFactory: ApplicationEngineFactory<TEngine, TConfiguration>,
     engineConfigBlock: TConfiguration.() -> Unit
 ) {
+    init {
+        embeddedServerInstances.add(this)
+    }
 
     @Suppress("DEPRECATION")
     public actual val monitor: Events = rootConfig.environment.monitor
@@ -54,7 +51,6 @@ actual constructor(
     public actual val engineConfig: TConfiguration = engineFactory.configuration(engineConfigBlock)
     private val applicationInstanceLock = ReentrantReadWriteLock()
     private var recreateInstance: Boolean = false
-    private var applicationClassLoader: ClassLoader? = null
     private var packageWatchKeys = emptyList<WatchKey>()
 
     /** Bumped after each successful reload; used to skip duplicate auto-reloads. */
@@ -161,20 +157,14 @@ actual constructor(
      */
     private fun reloadApplication() {
         val previousApplication = applicationInstance
-        val previousClassLoader = applicationClassLoader
         val previousWatchKeys = packageWatchKeys
 
-        applicationInstance = null
-        applicationClassLoader = null
-
         if (previousApplication != null) {
-            disposeApplication(previousApplication, previousClassLoader)
+            disposeApplication(previousApplication)
         }
 
-        try {
-            val (newApplication, newClassLoader) = createApplication()
-            applicationInstance = newApplication
-            applicationClassLoader = newClassLoader
+        applicationInstance = try {
+            instantiateAndConfigureApplication()
         } catch (cause: Throwable) {
             environment.log.error("Application reload failed.", cause)
             throw cause
@@ -228,85 +218,6 @@ actual constructor(
         }
     }
 
-    private fun createApplication(): Pair<Application, ClassLoader> {
-        val classLoader = createClassLoader()
-        val currentThread = Thread.currentThread()
-        val oldThreadClassLoader = currentThread.contextClassLoader
-        currentThread.contextClassLoader = classLoader
-
-        try {
-            return instantiateAndConfigureApplication(classLoader) to classLoader
-        } catch (cause: Throwable) {
-            // Application cleanup (if a new instance was created) happens in
-            // instantiateAndConfigureApplication. Always close a discarded overriding loader.
-            (classLoader as? OverridingClassLoader)?.close()
-            throw cause
-        } finally {
-            currentThread.contextClassLoader = oldThreadClassLoader
-        }
-    }
-
-    private fun createClassLoader(): ClassLoader {
-        val baseClassLoader = environment.classLoader
-
-        if (!rootConfig.developmentMode) {
-            environment.log.info("Autoreload is disabled because the development mode is off.")
-            return baseClassLoader
-        }
-
-        val watchPatterns = watchPatterns
-        if (watchPatterns.isEmpty()) {
-            environment.log.info("No ktor.deployment.watch patterns specified, automatic reload is not active.")
-            return baseClassLoader
-        }
-
-        if (!baseClassLoader.supportsAutoReload()) {
-            environment.log.warn(
-                "Auto-reload is disabled: application is loaded by ${baseClassLoader.javaClass.name}, " +
-                    "which is not a standard URLClassLoader. This typically happens when running inside " +
-                    "a fat-JAR (e.g. Spring Boot Launcher, Amper). Set ktor.development=false to suppress this warning."
-            )
-            return baseClassLoader
-        }
-
-        val allUrls = baseClassLoader.allURLs()
-        val jre = File(System.getProperty("java.home")).parent
-        environment.log.debug { "Java Home: $jre" }
-        environment.log.debug {
-            val debugUrls = allUrls.map { it.file }
-            "Class Loader: $baseClassLoader: ${debugUrls.filter { !it.toString().startsWith(jre) }}"
-        }
-
-        // we shouldn't watch URL for ktor-server classes, even if they match patterns,
-        // because otherwise it loads two ApplicationEnvironment (and other) types which do not match
-        val coreUrls = listOf(
-            ApplicationEnvironment::class.java, // ktor-server
-            Pipeline::class.java, // ktor-parsing
-            HttpStatusCode::class.java, // ktor-http
-            Function1::class.java, // kotlin-stdlib
-            Logger::class.java, // slf4j
-            ByteReadChannel::class.java,
-            Input::class.java, // kotlinx-io
-            Attributes::class.java
-        ).mapNotNullTo(HashSet()) { it.protectionDomain.codeSource.location }
-
-        val watchUrls = allUrls.filter { url ->
-            url !in coreUrls &&
-                watchPatterns.any { pattern -> checkUrlMatches(url, pattern) } &&
-                !(url.path ?: "").startsWith(jre)
-        }
-
-        if (watchUrls.isEmpty()) {
-            environment.log.info(
-                "No ktor.deployment.watch patterns match classpath entries, automatic reload is not active"
-            )
-            return baseClassLoader
-        }
-
-        watchUrls(watchUrls)
-        return OverridingClassLoader(watchUrls, baseClassLoader)
-    }
-
     private fun safeRaiseEvent(event: EventDefinition<Application>, application: Application) {
         try {
             monitor.raise(event, application)
@@ -317,71 +228,26 @@ actual constructor(
 
     private fun destroyApplication() {
         val currentApplication = applicationInstance
-        val currentApplicationClassLoader = applicationClassLoader
         applicationInstance = null
-        applicationClassLoader = null
 
         if (currentApplication != null) {
-            disposeApplication(currentApplication, currentApplicationClassLoader)
+            safeRaiseEvent(ApplicationStopping, currentApplication)
+            try {
+                destroyBlocking(currentApplication)
+            } catch (e: Throwable) {
+                environment.log.error("Failed to destroy application instance.", e)
+            }
+            safeRaiseEvent(ApplicationStopped, currentApplication)
         }
         packageWatchKeys.forEach { it.cancel() }
         packageWatchKeys = mutableListOf()
     }
 
-    private fun destroyBlocking(application: Application, classLoader: ClassLoader?) {
-        try {
-            runBlocking {
-                withTimeout(engineConfig.shutdownTimeout.milliseconds) {
-                    application.disposeAndJoin()
-                }
-            }
-        } finally {
-            (classLoader as? OverridingClassLoader)?.close()
-        }
-    }
-
-    private fun watchUrls(urls: List<URL>) {
-        val paths = HashSet<Path>()
-        for (url in urls) {
-            val path = url.path ?: continue
-            val decodedPath = URLDecoder.decode(path, "utf-8")
-            val folder = runCatching { File(decodedPath).toPath() }.getOrNull() ?: continue
-
-            if (!Files.exists(folder)) {
-                continue
-            }
-
-            val visitor = object : SimpleFileVisitor<Path>() {
-                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    paths.add(dir)
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    val dir = file.parent
-                    if (dir != null) {
-                        paths.add(dir)
-                    }
-
-                    return FileVisitResult.CONTINUE
-                }
-            }
-
-            if (Files.isDirectory(folder)) {
-                Files.walkFileTree(folder, visitor)
-            }
-        }
-
-        if (environment.log.isDebugEnabled) {
-            paths.forEach { path ->
-                environment.log.debug("Watching {} for changes.", path)
-            }
-        }
-
-        val modifiers = get_com_sun_nio_file_SensitivityWatchEventModifier_HIGH()?.let { arrayOf(it) } ?: emptyArray()
-        packageWatchKeys = paths.mapNotNull { path ->
-            watcher?.let {
-                path.register(it, arrayOf(ENTRY_CREATE, ENTRY_DELETE, ENTRY_MODIFY), *modifiers)
+    @OptIn(InternalAPI::class)
+    private fun destroyBlocking(application: Application) {
+        runBlocking {
+            withTimeout(engineConfig.shutdownTimeout.milliseconds) {
+                application.disposeAndJoin()
             }
         }
     }
@@ -390,8 +256,8 @@ actual constructor(
         addShutdownHook { stop() }
 
         applicationInstanceLock.write {
-            val (application, classLoader) = try {
-                createApplication()
+            val application = try {
+                instantiateAndConfigureApplication()
             } catch (cause: Throwable) {
                 destroyApplication()
                 if (watchPatterns.isNotEmpty()) {
@@ -401,7 +267,6 @@ actual constructor(
                 throw cause
             }
             applicationInstance = application
-            applicationClassLoader = classLoader
         }
 
         CoroutineScope(application.coroutineContext).launch {
@@ -442,7 +307,7 @@ actual constructor(
         withContext(Dispatchers.IOBridge) { stop(gracePeriodMillis, timeoutMillis) }
     }
 
-    private fun instantiateAndConfigureApplication(currentClassLoader: ClassLoader): Application {
+    private fun instantiateAndConfigureApplication(): Application {
         val createdNewInstance = recreateInstance || applicationInstance == null
         val newInstance = if (createdNewInstance) {
             Application(
@@ -461,15 +326,15 @@ actual constructor(
         try {
             safeRaiseEvent(ApplicationStarting, newInstance)
 
-            avoidingDoubleStartup {
-                withTimeout(environment.startupTimeout) {
-                    environment.moduleLoader.loadModules(
-                        newInstance,
-                        currentClassLoader,
-                        modules,
-                    )
-                }
+        avoidingDoubleStartup {
+            withTimeout(environment.startupTimeout) {
+                environment.moduleLoader.loadModules(
+                    newInstance,
+                    Thread.currentThread().contextClassLoader,
+                    modules,
+                )
             }
+        }
 
             monitor.raise(ApplicationModulesLoaded, newInstance)
             monitor.raise(ApplicationStarted, newInstance)
@@ -479,17 +344,16 @@ actual constructor(
             // Dispose of orphaned replacement instances. The pre-start reused instance is cleaned by
             // start()'s destroyApplication() path instead to avoid double disposal.
             if (createdNewInstance) {
-                // Class loader is closed by createApplication()'s failure path.
-                disposeApplication(newInstance, classLoader = null)
+                disposeApplication(newInstance)
             }
             throw cause
         }
     }
 
-    private fun disposeApplication(application: Application, classLoader: ClassLoader?) {
+    private fun disposeApplication(application: Application) {
         safeRaiseEvent(ApplicationStopping, application)
         try {
-            destroyBlocking(application, classLoader)
+            destroyBlocking(application)
         } catch (e: Throwable) {
             environment.log.error("Failed to destroy application instance.", e)
         }
