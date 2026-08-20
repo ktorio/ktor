@@ -59,12 +59,14 @@ public fun CoroutineScope.startServerConnectionPipeline(
 
     val requestContext = RequestHandlerCoroutine + Dispatchers.Unconfined
 
+    var handlerScope: ServerRequestScope? = null
+    var clientDisconnected = false
     try {
         while (true) { // parse requests loop
             val request = try {
-                parseRequest(connection.input) ?: break
-            } catch (cause: TooLongLineException) {
-                respondBadRequest(actorChannel)
+                parseRequest(connection.input)
+            } catch (e: TooLongLineException) {
+                respondBadRequest(actorChannel, e.message)
                 break // end pipeline loop
             } catch (io: IOException) {
                 throw io
@@ -75,6 +77,11 @@ public fun CoroutineScope.startServerConnectionPipeline(
                 // try to write 400 Bad Request
                 respondBadRequest(actorChannel)
                 break // end pipeline loop
+            }
+
+            if (request == null) {
+                clientDisconnected = true
+                break
             }
 
             val response = ByteChannel()
@@ -169,6 +176,12 @@ public fun CoroutineScope.startServerConnectionPipeline(
                         connection.input,
                         requestBody
                     )
+                } catch (cause: IOException) {
+                    requestBody.close(ChannelReadException("Failed to read request body", cause))
+                    throw cause
+                } catch (cause: CancellationException) {
+                    requestBody.close(ChannelReadException("Failed to read request body", cause))
+                    throw cause
                 } catch (cause: Throwable) {
                     requestBody.close(ChannelReadException("Failed to read request body", cause))
                     response.writePacket(BadRequestPacket.copy())
@@ -181,10 +194,13 @@ public fun CoroutineScope.startServerConnectionPipeline(
 
             if (isLastHttpRequest(version, connectionOptions)) break
         }
-    } catch (cause: IOException) {
-        // already handled
-        coroutineContext.cancel()
+    } catch (_: IOException) {
+        clientDisconnected = true
     } finally {
+        // `Connection: close` is not a disconnect; the handler must still write the response.
+        if (clientDisconnected) {
+            handlerScope?.onClose?.invoke()
+        }
         actorChannel.close()
     }
 }
