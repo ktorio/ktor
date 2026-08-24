@@ -81,8 +81,9 @@ public class SessionTransportTransformerEncrypt(
         try {
             val encryptedAndMac = transportValue.substringAfterLast('/', "")
             val macHex = encryptedAndMac.substringAfterLast(':', "")
-            val encrypted = hex(encryptedAndMac.substringBeforeLast(':'))
-            val macCheck = hex(mac(encrypted)) == macHex
+            val encrypted = encryptedAndMac.substringBeforeLast(':').hexToByteArray()
+            val expectedMac = macHex.hexToByteArray()
+            val macCheck = MessageDigest.isEqual(mac(encrypted), expectedMac)
             if (!macCheck && !backwardCompatibleRead) {
                 return null
             }
@@ -90,7 +91,7 @@ public class SessionTransportTransformerEncrypt(
             val iv = hex(transportValue.substringBeforeLast('/'))
             val decrypted = decrypt(iv, encrypted)
 
-            if (!macCheck && hex(mac(decrypted)) != macHex) {
+            if (!macCheck && !MessageDigest.isEqual(mac(decrypted), expectedMac)) {
                 return null
             }
 
