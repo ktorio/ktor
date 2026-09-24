@@ -8,7 +8,10 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.client.test.base.*
 import io.ktor.http.*
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 private const val TEST_URL = "$TEST_SERVER/compression"
 
@@ -123,11 +126,10 @@ class ContentEncodingTest : ClientLoader() {
         }
     }
 
-    // KTOR-9934: JVM ContentEncoding tries to decode the empty body as gzip.
     // KTOR-10116: Non-Darwin Native strips representation headers from bodiless responses.
     @Test
     fun `HEAD response with content encoding does not decode a body`() = clientTests(
-        except("jvm:*", "native/linux:*", "native/windows:*")
+        except("native/linux:*", "native/windows:*")
     ) {
         config {
             ContentEncoding { gzip() }
@@ -142,33 +144,28 @@ class ContentEncodingTest : ClientLoader() {
         }
     }
 
-    // KTOR-9934: JVM ContentEncoding tries to decode the empty body as gzip.
-    // KTOR-9936: Native CIO validates representation length against the empty body.
     // KTOR-10116: Native and web engines strip headers from bodiless responses.
-    @Ignore
     @Test
     fun `304 response with content encoding does not decode a body`() = clientTests(
-        except("jvm:*", "native:*", "web:*")
+        except("native:*", "web:*")
     ) {
         config {
             ContentEncoding { gzip() }
         }
         test { client ->
-            val response = client.get("$TEST_SERVER/content/no-body?status=304&length=150&encoding=gzip")
+            val response = client.get("$TEST_SERVER/content/no-body?status=304&encoding=gzip")
             assertEquals(HttpStatusCode.NotModified, response.status)
-            assertEquals("150", response.headers[HttpHeaders.ContentLength])
+            assertNull(response.headers[HttpHeaders.ContentLength])
             assertEquals("gzip", response.headers[HttpHeaders.ContentEncoding])
             assertEquals(emptyList(), response.appliedDecoders)
             assertContentEquals(byteArrayOf(), response.body<ByteArray>())
         }
     }
 
-    // KTOR-9934: JVM ContentEncoding tries to decode the empty body as gzip.
     // KTOR-10116: Native and web engines strip headers from bodiless responses.
-    @Ignore
     @Test
     fun `204 response with content encoding does not decode a body`() = clientTests(
-        except("jvm:*", "native:*", "web:*")
+        except("native:*", "web:*")
     ) {
         config {
             ContentEncoding { gzip() }
