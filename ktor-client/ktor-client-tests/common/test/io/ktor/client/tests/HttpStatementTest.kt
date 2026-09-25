@@ -14,9 +14,7 @@ import io.ktor.client.tests.utils.*
 import io.ktor.http.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.job
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.*
 import kotlinx.io.readByteArray
 import kotlin.random.Random
 import kotlin.test.*
@@ -295,17 +293,14 @@ class HttpStatementTest : ClientLoader(timeout = 5.seconds) {
         test { client ->
             val id = Random.nextInt()
 
-            suspend fun isStreamingActive() =
-                client.get("$TEST_SERVER/content/stream/active?id=$id").bodyAsText() == "true"
-
             val responseJob = client.prepareStream(id = id, delay = 100.milliseconds).execute { response ->
                 assertEquals(HttpStatusCode.OK, response.status)
-                assertTrue(isStreamingActive())
+                assertTrue(client.isStreamActive(id))
                 response.coroutineContext.job
             }
 
             val streamStopped = withTimeoutOrNull(2.seconds) {
-                while (isStreamingActive()) delay(100.milliseconds)
+                while (client.isStreamActive(id)) delay(100.milliseconds)
             } != null
             assertTrue(
                 streamStopped,
@@ -324,18 +319,15 @@ class HttpStatementTest : ClientLoader(timeout = 5.seconds) {
         test { client ->
             val id = Random.nextInt()
 
-            suspend fun isStreamingActive() =
-                client.get("$TEST_SERVER/content/stream/active?id=$id").bodyAsText() == "true"
-
             client.prepareStream(id = id, delay = 100.milliseconds).execute { response ->
                 val body = response.rawContent
                 assertEquals(42, body.readInt())
-                assertTrue(isStreamingActive())
+                assertTrue(client.isStreamActive(id))
 
                 body.cancel()
 
                 val streamStopped = withTimeoutOrNull(2.seconds) {
-                    while (isStreamingActive()) delay(100.milliseconds)
+                    while (client.isStreamActive(id)) delay(100.milliseconds)
                 } != null
                 assertTrue(
                     streamStopped,
@@ -344,6 +336,30 @@ class HttpStatementTest : ClientLoader(timeout = 5.seconds) {
                         "jobCancelled=${response.coroutineContext.job.isCancelled}, " +
                         "jobCompleted=${response.coroutineContext.job.isCompleted}"
                 )
+            }
+        }
+    }
+
+    // KTOR-9970 Java: Cancelling a request before response headers does not abort the HTTP exchange.
+    // KTOR-9954: WinHttp can leave the request handle open if callback removal fails during cleanup.
+    @Test
+    fun `cancelling a request before response headers stops its transfer`() = clientTests(except("Java", "WinHttp")) {
+        test { client ->
+            val id = Random.nextInt()
+
+            val request = launch {
+                client.prepareGet("$TEST_SERVER/content/stream/silent?id=$id").execute {
+                    fail("Silent stream $id returned response headers")
+                }
+            }
+
+            waitForCondition("silent stream $id to become active", timeout = 2.seconds) {
+                client.isStreamActive(id)
+            }
+
+            request.cancelAndJoin()
+            waitForCondition("silent stream $id to stop after request cancellation", timeout = 2.seconds) {
+                !client.isStreamActive(id)
             }
         }
     }
@@ -362,3 +378,6 @@ private suspend fun HttpClient.prepareStream(
     parameter("chunkCount", chunkCount)
     parameter("id", id)
 }
+
+private suspend fun HttpClient.isStreamActive(id: Int): Boolean =
+    get("$TEST_SERVER/content/stream/active?id=$id").bodyAsText() == "true"

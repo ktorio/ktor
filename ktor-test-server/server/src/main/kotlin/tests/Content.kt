@@ -7,11 +7,13 @@ package test.server.tests
 import io.ktor.http.*
 import io.ktor.http.content.*
 import io.ktor.server.application.*
+import io.ktor.server.http.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.util.*
 import io.ktor.utils.io.*
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import test.server.fail
 import test.server.makeString
@@ -151,6 +153,21 @@ internal fun Application.contentTestServer() {
             get("/stream/active") {
                 val id: String by call.parameters
                 call.respondText(activeStreams.contains(id).toString())
+            }
+
+            route("/stream/silent") {
+                install(HttpRequestLifecycle) {
+                    cancelCallOnClose = true
+                }
+                get {
+                    val id: String by call.parameters
+                    activeStreams.add(id)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        activeStreams.remove(id)
+                    }
+                }
             }
 
             get("/binary") {
