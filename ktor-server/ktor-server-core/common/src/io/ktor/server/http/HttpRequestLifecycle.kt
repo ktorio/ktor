@@ -57,7 +57,7 @@ public val HttpRequestCloseHandlerKey: AttributeKey<() -> Unit> = AttributeKey<(
  *
  * Remember, when the coroutine context is canceled, the next suspension point will throw [CancellationException], but until
  * that moment it doesn't stop any blocking operations, so call `call.coroutineContext.ensureActive` if needed.
- * Plugin only works for CIO and Netty engines. Other implementations fail on closed connection only when trying to write some response.
+ * Plugin only works for CIO, Netty and Jetty Jakarta engines. Other implementations fail on closed connection only when trying to write some response.
  *
  * This is particularly useful for:
  * - Long-running requests where the client may disconnect before completion

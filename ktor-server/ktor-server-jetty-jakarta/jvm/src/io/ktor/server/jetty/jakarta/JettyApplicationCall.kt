@@ -55,6 +55,8 @@ public class JettyApplicationCall(
             jettyResponse
         )
 
+    internal var disconnectWatch: JettyDisconnectWatch? = null
+
     init {
         putResponseAttribute()
     }
@@ -65,7 +67,7 @@ public class JettyApplicationCall(
 
         private val requestBodyChannel: ByteReadChannel by lazy {
             if (upgraded) return@lazy ByteReadChannel.Empty
-            call.bodyReader(request, call.application.log, idleTimeout).channel
+            call.bodyReader(request, call.application.log, idleTimeout) { disconnectWatch?.watch() }.channel
         }
 
         override val cookies: RequestCookies = object : RequestCookies(this@JettyApplicationRequest) {
@@ -144,7 +146,8 @@ public class JettyApplicationCall(
         }
 
         override suspend fun respondUpgrade(upgrade: OutgoingContent.ProtocolUpgrade) {
-            // 1. Mark request / response as complete
+            // 1. Mark request / response as complete; the upgraded connection reads the endpoint
+            disconnectWatch?.stop()
             completed = true
             request.upgraded = true
 

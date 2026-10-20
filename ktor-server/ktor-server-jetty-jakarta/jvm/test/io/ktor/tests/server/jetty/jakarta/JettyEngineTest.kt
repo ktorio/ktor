@@ -48,6 +48,13 @@ class JettySustainabilityTest :
 
 class JettyConfigTest : ConfigTestSuite(Jetty)
 
+class JettyHttpRequestLifecycleTest :
+    HttpRequestLifecycleTest<JettyApplicationEngine, JettyApplicationEngineBase.Configuration>(Jetty) {
+    @Ignore // Jetty handles pipelined requests one at a time, so only the first one starts
+    override fun testPipelinedRequestsCancelledOnDisconnect() {
+    }
+}
+
 class JettyConnectionTest : ConnectionTestSuite(Jetty)
 
 class JettyServerPluginsTest : ServerPluginsTestSuite<JettyApplicationEngine, JettyApplicationEngineBase.Configuration>(

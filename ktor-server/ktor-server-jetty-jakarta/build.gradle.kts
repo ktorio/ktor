@@ -37,6 +37,7 @@ kotlin {
 
             implementation(libs.jetty.servlet.jakarta)
             implementation(libs.jetty.servlet.websocket.jakarta)
+            implementation(libs.jetty.http2.client.jakarta)
         }
     }
 }

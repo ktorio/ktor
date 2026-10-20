@@ -69,12 +69,16 @@ internal class JettyKtorHandler(
         try {
             val application = applicationProvider()
 
+            val disconnectWatch = JettyDisconnectWatch(request)
             val callbackCompleted = AtomicBoolean(false)
             fun completeCallback(action: () -> Unit) {
                 if (callbackCompleted.compareAndSet(false, true)) {
+                    disconnectWatch.stop()
                     action()
                 }
             }
+
+            request.addFailureListener { disconnectWatch.closed() }
 
             val job = application.launch(handlerContext) {
                 val call = JettyApplicationCall(
@@ -86,6 +90,7 @@ internal class JettyKtorHandler(
                     coroutineContext = currentCoroutineContext(),
                     idleTimeout = configuration.idleTimeout
                 )
+                disconnectWatch.start(call)
 
                 try {
                     pipeline.execute(call)
