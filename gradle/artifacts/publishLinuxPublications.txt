@@ -133,10 +133,12 @@ io.ktor:ktor-http-linuxx64/.klib
 io.ktor:ktor-http-linuxx64/javadoc.jar
 io.ktor:ktor-http-linuxx64/sources.jar
 io.ktor:ktor-io-linuxarm64/.klib
+io.ktor:ktor-io-linuxarm64/cinterop-liburing.klib
 io.ktor:ktor-io-linuxarm64/cinterop-mutex.klib
 io.ktor:ktor-io-linuxarm64/javadoc.jar
 io.ktor:ktor-io-linuxarm64/sources.jar
 io.ktor:ktor-io-linuxx64/.klib
+io.ktor:ktor-io-linuxx64/cinterop-liburing.klib
 io.ktor:ktor-io-linuxx64/cinterop-mutex.klib
 io.ktor:ktor-io-linuxx64/javadoc.jar
 io.ktor:ktor-io-linuxx64/sources.jar
