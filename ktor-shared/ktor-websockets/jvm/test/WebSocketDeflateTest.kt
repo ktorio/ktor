@@ -6,6 +6,7 @@ package io.ktor.tests.websocket
 
 import io.ktor.websocket.*
 import io.ktor.websocket.internals.*
+import kotlinx.io.IOException
 import java.util.zip.*
 import kotlin.random.*
 import kotlin.test.*

@@ -34,6 +34,7 @@ import javax.crypto.spec.*
  * @property signAlgorithm is a signing algorithm name
  * @property backwardCompatibleRead set to true to also accept session values produced by Ktor < 3.0 (unencrypted) and Ktor < 3.6.1 (missing IV)
  */
+@OptIn(kotlin.ExperimentalStdlibApi::class)
 public class SessionTransportTransformerEncrypt(
     public val encryptionKeySpec: SecretKeySpec,
     public val signKeySpec: SecretKeySpec,
@@ -58,9 +59,10 @@ public class SessionTransportTransformerEncrypt(
 
     // AES CBC IV length always equals the cipher block size (16 bytes for AES),
     // regardless of the key length. Using encryptionKeySize here used to break AES-256.
-    private val ivSize: Int = when (encryptionKeySpec.algorithm.uppercase()) {
-        "AES" -> 16
-        else -> Cipher.getInstance("$encryptAlgorithm/CBC/PKCS5PADDING").blockSize
+    private val ivSize: Int = if (encryptionKeySpec.algorithm.equals("AES", ignoreCase = true)) {
+        16
+    } else {
+        Cipher.getInstance("$encryptAlgorithm/CBC/PKCS5PADDING").blockSize
     }
 
     // Check that input keys are right
