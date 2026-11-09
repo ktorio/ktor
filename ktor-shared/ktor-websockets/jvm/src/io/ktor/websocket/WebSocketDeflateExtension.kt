@@ -15,6 +15,8 @@ private const val SERVER_NO_CONTEXT_TAKEOVER = "server_no_context_takeover"
 private const val CLIENT_MAX_WINDOW_BITS = "client_max_window_bits"
 private const val PERMESSAGE_DEFLATE = "permessage-deflate"
 
+internal const val MAX_INFLATED_FRAME_SIZE: Int = 256 * 1024 * 1024
+
 private const val MAX_WINDOW_BITS: Int = 15
 private const val MIN_WINDOW_BITS: Int = 8
 

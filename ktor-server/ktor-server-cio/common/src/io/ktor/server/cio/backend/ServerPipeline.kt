@@ -62,7 +62,7 @@ public fun CoroutineScope.startServerConnectionPipeline(
             val request = try {
                 parseRequest(connection.input)
             } catch (e: TooLongLineException) {
-                respondBadRequest(actorChannel, e.message)
+                respondBadRequest(actorChannel)
                 break // end pipeline loop
             } catch (io: IOException) {
                 throw io
@@ -131,7 +131,7 @@ public fun CoroutineScope.startServerConnectionPipeline(
             val upgraded = if (expectedHttpUpgrade) CompletableDeferred<Boolean>() else null
 
             launch(requestContext, start = CoroutineStart.UNDISPATCHED) {
-                val handlerScope = ServerRequestScope(
+                handlerScope = ServerRequestScope(
                     coroutineContext,
                     requestBody,
                     response,
