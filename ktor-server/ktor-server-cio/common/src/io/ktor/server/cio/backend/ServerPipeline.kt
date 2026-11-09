@@ -75,7 +75,7 @@ public fun CoroutineScope.startServerConnectionPipeline(
             } catch (parseFailed: Throwable) {
                 LOGGER.trace { "Request parsing failed with exception: $parseFailed" }
                 // try to write 400 Bad Request
-                respondBadRequest(actorChannel)
+                respondBadRequest(actorChannel, parseFailed.message)
                 break // end pipeline loop
             }
 
@@ -122,7 +122,7 @@ public fun CoroutineScope.startServerConnectionPipeline(
                 expectedHttpUpgrade = !expectedHttpBody && expectHttpUpgrade(request.method, upgrade, connectionOptions)
             } catch (cause: Throwable) {
                 request.release()
-                response.writePacket(BadRequestPacket.copy())
+                response.writePacket(cause.message.toBadRequestPacket())
                 response.close()
                 break
             }
@@ -136,7 +136,7 @@ public fun CoroutineScope.startServerConnectionPipeline(
             val upgraded = if (expectedHttpUpgrade) CompletableDeferred<Boolean>() else null
 
             launch(requestContext, start = CoroutineStart.UNDISPATCHED) {
-                val handlerScope = ServerRequestScope(
+                handlerScope = ServerRequestScope(
                     coroutineContext,
                     requestBody,
                     response,
@@ -184,7 +184,7 @@ public fun CoroutineScope.startServerConnectionPipeline(
                     throw cause
                 } catch (cause: Throwable) {
                     requestBody.close(ChannelReadException("Failed to read request body", cause))
-                    response.writePacket(BadRequestPacket.copy())
+                    response.writePacket(cause.message.toBadRequestPacket())
                     response.close()
                     break
                 } finally {
@@ -205,10 +205,24 @@ public fun CoroutineScope.startServerConnectionPipeline(
     }
 }
 
-private suspend fun respondBadRequest(actorChannel: Channel<ByteReadChannel>) {
+@OptIn(InternalIoApi::class)
+private fun String?.toBadRequestPacket(): Source {
+    if (this == null) {
+        return BadRequestPacket.buffer.copy()
+    }
+    val bytes = encodeToByteArray()
+    return RequestResponseBuilder().apply {
+        bytes(BadRequestPacketCommon)
+        headerLine("Content-Length", bytes.size.toString())
+        emptyLine()
+        bytes(bytes)
+    }.build()
+}
+
+private suspend fun respondBadRequest(actorChannel: Channel<ByteReadChannel>, message: String?) {
     val bc = ByteChannel()
     if (actorChannel.trySend(bc).isSuccess) {
-        bc.writePacket(BadRequestPacket.copy())
+        bc.writePacket(message.toBadRequestPacket())
         bc.close()
     }
     actorChannel.close()
@@ -234,6 +248,13 @@ private suspend fun pipelineWriterLoop(
         }
     }
 }
+
+@OptIn(InternalIoApi::class)
+private val BadRequestPacketCommon = RequestResponseBuilder().apply {
+    responseLine("HTTP/1.0", HttpStatusCode.BadRequest.value, "Bad Request")
+    headerLine("Connection", "close")
+    headerLine("Content-Type", "text/plain; charset=utf-8")
+}.build().buffer.readByteArray()
 
 private val BadRequestPacket = RequestResponseBuilder().apply {
     responseLine("HTTP/1.0", HttpStatusCode.BadRequest.value, "Bad Request")

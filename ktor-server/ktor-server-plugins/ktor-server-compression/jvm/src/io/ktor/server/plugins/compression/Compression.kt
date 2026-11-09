@@ -155,14 +155,14 @@ public val Compression: RouteScopedPlugin<CompressionConfig> = createRouteScoped
         encode(call, options)
     }
 
-    on(ContentDecoding) { call ->
-        if (!mode.request) return@on
+    onCallReceive { call ->
+        if (!mode.request) return@onCallReceive
         decode(call, options, maxEncodingChainLength, maxDecodedContentLength)
     }
 }
 
 @OptIn(InternalAPI::class)
-private suspend fun ContentDecoding.Context.decode(
+private suspend fun OnCallReceiveContext<CompressionConfig>.decode(
     call: PipelineCall,
     options: CompressionOptions,
     maxEncodingChainLength: Int,

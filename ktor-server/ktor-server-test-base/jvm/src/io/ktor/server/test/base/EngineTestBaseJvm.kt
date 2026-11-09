@@ -249,10 +249,10 @@ actual abstract class EngineTestBase<
         builder: suspend HttpRequestBuilder.() -> Unit,
         block: suspend HttpResponse.(Int) -> Unit
     ) {
-        withUrl("http://127.0.0.1:$port$path", port, builder, block)
+        withHttp1("http://127.0.0.1:$port$path", port, builder, block)
 
         if (enableSsl) {
-            withUrl("https://127.0.0.1:$sslPort$path", sslPort, builder, block)
+            withHttp1("https://127.0.0.1:$sslPort$path", sslPort, builder, block)
         }
 
         if (enableHttp2 && enableSsl) {
@@ -270,7 +270,7 @@ actual abstract class EngineTestBase<
         }
     }
 
-    private suspend fun withUrl(
+    protected suspend fun withHttp1(
         urlString: String,
         port: Int,
         builder: suspend HttpRequestBuilder.() -> Unit,
@@ -284,26 +284,28 @@ actual abstract class EngineTestBase<
         }
     }
 
-    private suspend fun withHttp2(
+    protected suspend fun withHttp2(
         url: String,
         port: Int,
         builder: suspend HttpRequestBuilder.() -> Unit,
         block: suspend HttpResponse.(Int) -> Unit
     ) {
-        HttpClient(Apache) {
-            followRedirects = false
-            expectSuccess = false
-            engine {
-                pipelining = true
-                sslContext = SSLContext.getInstance("SSL").apply {
-                    init(null, trustAllCertificates, SecureRandom())
-                }
-            }
-        }.use { client ->
+        createApacheClient().use { client ->
             client.prepareRequest(url) {
                 builder()
             }.execute { response ->
                 block(response, port)
+            }
+        }
+    }
+
+    protected fun createApacheClient(): HttpClient = HttpClient(Apache) {
+        followRedirects = false
+        expectSuccess = false
+        engine {
+            pipelining = true
+            sslContext = SSLContext.getInstance("SSL").apply {
+                init(null, trustAllCertificates, SecureRandom())
             }
         }
     }

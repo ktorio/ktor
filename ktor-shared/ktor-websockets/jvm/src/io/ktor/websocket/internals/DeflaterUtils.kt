@@ -52,16 +52,38 @@ internal fun Inflater.inflateFully(data: ByteArray, maxOutputSize: Int): ByteArr
     val dataToInflate = data + EMPTY_CHUNK
     setInput(dataToInflate)
 
+    var totalWritten: Long = 0
+
     val packet = buildPacket {
         KtorDefaultPool.useInstance { buffer ->
-            val limit = dataToInflate.size + bytesRead
-            while (bytesRead < limit) {
+            while (true) {
+                if (finished()) break
+
                 buffer.clear()
                 val inflated = inflate(buffer.array(), buffer.position(), buffer.limit())
-                buffer.position(buffer.position() + inflated)
-                buffer.flip()
 
-                writeFully(buffer)
+                if (inflated > 0) {
+                    buffer.position(buffer.position() + inflated)
+                    buffer.flip()
+
+                    totalWritten += buffer.remaining().toLong()
+                    if (totalWritten > maxOutputSize.toLong()) {
+                        throw IOException("Inflated data exceeds limit: $totalWritten > $maxOutputSize")
+                    }
+
+                    writeFully(buffer)
+                    continue
+                }
+
+                if (needsDictionary()) {
+                    throw IOException("Inflater needs a preset dictionary")
+                }
+
+                if (needsInput()) {
+                    break
+                }
+
+                throw IOException("Inflater made no progress; data probably corrupted")
             }
         }
     }

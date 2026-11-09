@@ -84,7 +84,7 @@ internal fun CoroutineScope.launchServer(
                             coroutineContext.cancel()
                             break
                         }
-                        LOGGER.trace(cause) { "Failed to accept connection; retry in $ACCEPT_DELAY_RETRY ms" }
+                        LOGGER.trace("Failed to accept connection; retry in $ACCEPT_DELAY_RETRY ms", cause)
                         delay(ACCEPT_DELAY_RETRY.milliseconds)
                         continue
                     }
