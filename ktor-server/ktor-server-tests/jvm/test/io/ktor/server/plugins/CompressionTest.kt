@@ -7,10 +7,13 @@ package io.ktor.server.plugins
 import com.github.luben.zstd.ZstdInputStream
 import io.ktor.client.call.*
 import io.ktor.client.request.*
+import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.encoding.zstd.Zstd
 import io.ktor.http.*
 import io.ktor.http.content.*
+import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.application.*
 import io.ktor.server.http.*
 import io.ktor.server.http.content.*
 import io.ktor.server.plugins.cachingheaders.*
@@ -18,6 +21,7 @@ import io.ktor.server.plugins.compression.*
 import io.ktor.server.plugins.compression.zstd.zstd
 import io.ktor.server.plugins.compression.zstd.zstdStandard
 import io.ktor.server.plugins.conditionalheaders.*
+import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -35,6 +39,7 @@ import java.time.ZonedDateTime
 import java.util.zip.GZIPInputStream
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
+import kotlinx.serialization.Serializable
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
 
@@ -903,7 +908,7 @@ class CompressionTest {
                 val body = call.receive<ByteArray>()
 
                 assertNull(call.request.headers[HttpHeaders.ContentEncoding])
-                assertContentEquals(compressed, body)
+                assertContentEquals(textToCompressAsBytes, body)
 
                 call.respond(textToCompressAsBytes)
             }
@@ -930,7 +935,7 @@ class CompressionTest {
 
                 assertEquals("gzip", call.request.appliedDecoders.first())
                 assertNull(call.request.headers[HttpHeaders.ContentEncoding])
-                assertContentEquals(compressed, body)
+                assertContentEquals(textToCompressAsBytes, body)
 
                 call.respond(textToCompressAsBytes)
             }

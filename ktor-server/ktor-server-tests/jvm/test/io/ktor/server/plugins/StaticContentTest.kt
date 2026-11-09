@@ -52,9 +52,7 @@ class StaticContentTest {
         }
 
         client.get("static/nested/file-nested.txt") {
-            headers {
-                append(HttpHeaders.AcceptEncoding, "br")
-            }
+            header(HttpHeaders.AcceptEncoding, "br")
         }.let { response ->
             assertEquals(HttpHeaders.AcceptEncoding, response.headers[HttpHeaders.Vary])
         }
