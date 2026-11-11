@@ -9,12 +9,17 @@ import io.ktor.network.util.*
 import io.ktor.util.collections.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.errors.*
-import kotlinx.cinterop.*
-import kotlinx.coroutines.*
+import kotlinx.cinterop.CValue
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.io.IOException
 import platform.posix.*
-import kotlin.coroutines.*
-import kotlin.math.*
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.max
 
 @OptIn(InternalAPI::class)
 internal actual class SelectorHelper {
@@ -123,6 +128,7 @@ internal actual class SelectorHelper {
             }
 
             watchSet.removeAll(completed)
+            watchSet.removeAll { !it.isActive }
             val exception = IOException("Selector closed")
             for (event in watchSet) {
                 if (event.descriptor in closeSet) {
@@ -220,6 +226,7 @@ internal actual class SelectorHelper {
         writeSet: CValue<selection_set>,
         errorSet: CValue<selection_set>
     ) {
+        watchSet.removeAll { !it.isActive }
         for (event in watchSet) {
             if (event.interest == SelectInterest.CLOSE) continue
 
