@@ -108,7 +108,7 @@ public val HttpRedirect: ClientPlugin<HttpRedirectConfig> = createClientPlugin(
                     LOGGER.trace {
                         "Removing credential headers for cross-authority redirect: " +
                             "$previousAuthority -> ${url.buildString()}"
-                    )
+                    }
                 }
             }
 
