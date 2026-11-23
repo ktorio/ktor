@@ -15,6 +15,7 @@ kotlin {
         }
         jvmTest.dependencies {
             api(libs.mockk)
+            implementation(project(":ktor-server:ktor-server-cio"))
         }
     }
 }
