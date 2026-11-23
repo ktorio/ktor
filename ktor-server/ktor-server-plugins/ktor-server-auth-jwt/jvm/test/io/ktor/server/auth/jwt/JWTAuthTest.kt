@@ -18,7 +18,6 @@ import io.ktor.server.testing.*
 import io.mockk.*
 import java.security.*
 import java.security.interfaces.*
-import java.util.concurrent.*
 import kotlin.test.*
 
 class JWTAuthTest {
@@ -214,7 +213,7 @@ class JWTAuthTest {
 
     @Test
     fun testJwkSuccessNoIssuer() = testApplication {
-        configureServerJwkNoIssuer(mock = true)
+        configureServerJwkNoIssuer()
 
         val token = getJwkToken()
 
@@ -222,6 +221,41 @@ class JWTAuthTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertTrue(response.bodyAsText().isNotEmpty())
+    }
+
+    @Test
+    fun `jwk network failure produces a server error`() = testApplication {
+        configureServerJwk(
+            jwkProvider = JwkProvider { throw NetworkException("boom", IOException("refused")) }
+        )
+
+        val response = handleRequestWithToken(getJwkToken())
+
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
+    }
+
+    @Test
+    fun `jwk rate limit failure produces a server error`() = testApplication {
+        configureServerJwk(
+            jwkProvider = JwkProvider { throw RateLimitReachedException(1) }
+        )
+
+        val response = handleRequestWithToken(getJwkToken())
+
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
+    }
+
+    @Test
+    fun `malformed jwk response produces a server error`() = testApplication {
+        configureServerJwk(
+            jwkProvider = JwkProvider {
+                throw SigningKeyNotFoundException("Failed to parse jwk from json", IllegalArgumentException())
+            }
+        )
+
+        val response = handleRequestWithToken(getJwkToken())
+
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
     }
 
     @Test
@@ -392,9 +426,6 @@ class JWTAuthTest {
             every { type } returns "EC"
             every { publicKey } returns ecKeyPair.public
         }
-        val provider = mockk<JwkProvider> {
-            every { this@mockk.get(kid) } returns jwk
-        }
 
         val resolvedAlgorithm = jwk.makeAlgorithm()
         val verifier = JWT.require(resolvedAlgorithm).withIssuer(issuer).build()
@@ -537,15 +568,23 @@ class JWTAuthTest {
         }
     }
 
-    private fun ApplicationTestBuilder.configureServerJwkNoIssuer(mock: Boolean = false) = configureServer {
+    private fun ApplicationTestBuilder.configureServerJwkNoIssuer() = configureServer {
         jwt {
             this@jwt.realm = this@JWTAuthTest.realm
-            if (mock) {
-                verifier(getJwkProviderMock())
-            } else {
-                verifier(issuer)
+            verifier(getJwkProviderMock())
+            validate { credential ->
+                when {
+                    credential.audience.contains(audience) -> JWTPrincipal(credential.payload)
+                    else -> null
+                }
             }
-            verifier(if (mock) getJwkProviderMock() else makeJwkProvider())
+        }
+    }
+
+    private fun ApplicationTestBuilder.configureServerIssuerOnlyJwk(jwksIssuer: String) = configureServer {
+        jwt {
+            this@jwt.realm = this@JWTAuthTest.realm
+            verifier(jwksIssuer)
             validate { credential ->
                 when {
                     credential.audience.contains(audience) -> JWTPrincipal(credential.payload)
@@ -614,11 +653,7 @@ class JWTAuthTest {
     private val issuer = "https://jwt-provider-domain/"
     private val audience = "jwt-audience"
     private val realm = "ktor jwt auth test"
-
-    private fun makeJwkProvider(): JwkProvider = JwkProviderBuilder(issuer)
-        .cached(10, 24, TimeUnit.HOURS)
-        .rateLimited(10, 1, TimeUnit.MINUTES)
-        .build()
+    private val jwksKeys = JwksTestKeys()
 
     private val kid = "NkJCQzIyQzRBMEU4NjhGNUU4MzU4RkY0M0ZDQzkwOUQ0Q0VGNUMwQg"
 
