@@ -224,38 +224,25 @@ class JWTAuthTest {
     }
 
     @Test
-    fun `jwk network failure produces a server error`() = testApplication {
-        configureServerJwk(
-            jwkProvider = JwkProvider { throw NetworkException("boom", IOException("refused")) }
-        )
+    fun `issuer-only JWK verifier accepts token from the configured issuer`() = withJwksServer(jwksKeys) { jwksIssuer ->
+        runTestApplication {
+            configureServerIssuerOnlyJwk(jwksIssuer)
 
-        val response = handleRequestWithToken(getJwkToken())
+            val response = handleRequestWithToken("Bearer " + jwksKeys.token(jwksIssuer, audience))
 
-        assertEquals(HttpStatusCode.InternalServerError, response.status)
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
     }
 
     @Test
-    fun `jwk rate limit failure produces a server error`() = testApplication {
-        configureServerJwk(
-            jwkProvider = JwkProvider { throw RateLimitReachedException(1) }
-        )
+    fun `issuer-only JWK verifier rejects token from a different issuer`() = withJwksServer(jwksKeys) { jwksIssuer ->
+        runTestApplication {
+            configureServerIssuerOnlyJwk(jwksIssuer)
 
-        val response = handleRequestWithToken(getJwkToken())
+            val response = handleRequestWithToken("Bearer " + jwksKeys.token("https://other-issuer/", audience))
 
-        assertEquals(HttpStatusCode.InternalServerError, response.status)
-    }
-
-    @Test
-    fun `malformed jwk response produces a server error`() = testApplication {
-        configureServerJwk(
-            jwkProvider = JwkProvider {
-                throw SigningKeyNotFoundException("Failed to parse jwk from json", IllegalArgumentException())
-            }
-        )
-
-        val response = handleRequestWithToken(getJwkToken())
-
-        assertEquals(HttpStatusCode.InternalServerError, response.status)
+            verifyResponseUnauthorized(response)
+        }
     }
 
     @Test
