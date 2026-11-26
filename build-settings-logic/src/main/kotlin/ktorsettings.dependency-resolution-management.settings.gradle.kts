@@ -44,6 +44,16 @@ private fun RepositoryHandler.configureRepositories(configure: RepositoryHandler
         }
     }
     configure()
+    val privateRepositoryUrl = providers.environmentVariable("KTOR_PRIVATE_REPOSITORY_URL").orNull
+    if (privateRepositoryUrl != null) {
+        maven(privateRepositoryUrl) {
+            name = "KtorPrivate"
+            credentials {
+                username = providers.environmentVariable("KTOR_PRIVATE_REPOSITORY_USER").orNull
+                password = providers.environmentVariable("KTOR_PRIVATE_REPOSITORY_PASSWORD").orNull
+            }
+        }
+    }
     mavenCentral()
     mavenLocal()
 
