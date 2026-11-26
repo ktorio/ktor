@@ -657,7 +657,9 @@ class CompressionTest {
 
     @Test
     fun testDecoding() = testApplication {
-        install(Compression)
+        install(Compression) {
+            maxEncodingChainLength = 3
+        }
         routing {
             post("/identity") {
                 val message = call.receiveText()
