@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.testing.client
@@ -59,7 +59,7 @@ public class TestHttpClientEngine(override val config: TestHttpClientConfig) : H
             val status = response.statusOrNotFound()
             val headers = response.headers.allValues().takeUnless { it.isEmpty() } ?: Headers
                 .build { append(HttpHeaders.ContentLength, "0") }
-            val body = response.writeContentChannel.value ?: ByteReadChannel(response.byteContent ?: byteArrayOf())
+            val body = response.writeContentChannel ?: ByteReadChannel(response.byteContent ?: byteArrayOf())
             val responseBody: Any = data.attributes.getOrNull(ResponseAdapterAttributeKey)
                 ?.adapt(data, status, headers, body, data.body, callContext)
                 ?: body
