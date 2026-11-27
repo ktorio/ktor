@@ -1,21 +1,21 @@
 /*
- * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.testing
 
 import io.ktor.http.*
 import io.ktor.http.content.*
-import io.ktor.network.sockets.SocketTimeoutException
+import io.ktor.network.sockets.*
 import io.ktor.server.engine.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.testing.internal.*
-import io.ktor.util.cio.ChannelWriteException
+import io.ktor.util.cio.*
 import io.ktor.utils.io.*
-import kotlinx.atomicfu.*
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.*
-import kotlin.coroutines.*
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -54,7 +54,9 @@ public class TestApplicationResponse(
 
     private var responseJob: Job? = null
 
-    internal val writeContentChannel = atomic<ByteReadChannel?>(null)
+    @Suppress("ktlint:standard:backing-property-naming")
+    private val _writeContentChannel = atomic<ByteReadChannel?>(null)
+    internal val writeContentChannel: ByteReadChannel? get() = _writeContentChannel.value
 
     /**
      * Get completed when a response channel is assigned.
@@ -151,7 +153,7 @@ public class TestApplicationResponse(
             }
         }
 
-        writeContentChannel.compareAndSet(null, writerJob.channel)
+        _writeContentChannel.compareAndSet(null, writerJob.channel)
     }
 
     /**
