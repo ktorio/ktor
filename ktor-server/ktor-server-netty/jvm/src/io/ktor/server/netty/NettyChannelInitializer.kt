@@ -451,7 +451,12 @@ public class NettyChannelInitializer(
 
     private fun idleStateHandler(http1Handler: NettyHttp1Handler): NettyIdleStateHandler? {
         if (readerIdleTimeout <= 0 && writerIdleTimeout <= 0 && allIdleTimeout <= 0) return null
-        return NettyIdleStateHandler(readerIdleTimeout, writerIdleTimeout, allIdleTimeout, http1Handler::hasActiveCalls)
+        return NettyIdleStateHandler(
+            readerIdleTimeout,
+            writerIdleTimeout,
+            allIdleTimeout,
+            http1Handler::hasActiveCalls
+        )
     }
 
     public companion object {
