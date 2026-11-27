@@ -18,6 +18,7 @@ internal fun RepositoryHandler.addTargetRepositoryIfConfigured() {
 
     maven {
         setUrl(publishingUrl)
+        name = System.getenv("REPOSITORY_NAME") ?: "maven"
         credentials {
             username = System.getenv("PUBLISHING_USER")
             password = System.getenv("PUBLISHING_PASSWORD")
