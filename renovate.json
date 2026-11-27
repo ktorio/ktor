@@ -5,7 +5,7 @@
     ":semanticCommitsDisabled",
     ":label(dependencies)"
   ],
-  "baseBranchPatterns": ["/^release\\/.*/"],
+  "baseBranchPatterns": ["main", "/^release\\/.*/"],
   "dependencyDashboardApproval": true,
   "rebaseWhen": "conflicted",
   "customManagers": [
