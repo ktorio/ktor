@@ -12,6 +12,7 @@ import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import org.eclipse.jetty.http.HttpStatus
+import org.eclipse.jetty.http2.HTTP2Connection
 import org.eclipse.jetty.server.Handler
 import org.eclipse.jetty.server.Request
 import org.eclipse.jetty.server.Response
@@ -79,7 +80,17 @@ internal class JettyKtorHandler(
                 }
             }
 
-            request.addFailureListener { closeSignal.complete(Unit) }
+            val onRequestFailure: () -> Unit = { closeSignal.complete(Unit) }
+            request.addFailureListener { onRequestFailure() }
+            // Jetty skips registration if the failure is already recorded. Check the stream after
+            // registering so an earlier reset is also observed, without reading request content.
+            val connection = request.connectionMetaData.connection
+            if (connection is HTTP2Connection) {
+                request.id.toIntOrNull()?.let { streamId ->
+                    val stream = connection.session.getStream(streamId)
+                    if (stream == null || stream.isResetOrFailed) onRequestFailure()
+                }
+            }
 
             val job = application.launch(handlerContext) {
                 val call = JettyApplicationCall(
@@ -91,6 +102,7 @@ internal class JettyKtorHandler(
                     coroutineContext = currentCoroutineContext(),
                     idleTimeout = configuration.idleTimeout
                 )
+                call.onRequestFailure = onRequestFailure
                 call.attributes.put(HttpRequestCloseSignalKey, closeSignal)
 
                 try {

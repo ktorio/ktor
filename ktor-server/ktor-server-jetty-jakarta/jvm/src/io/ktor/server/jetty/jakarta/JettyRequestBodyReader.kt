@@ -17,7 +17,12 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.time.Duration
 
-internal fun CoroutineScope.bodyReader(request: Request, log: Logger, idleTimeout: Duration?): WriterJob =
+internal fun CoroutineScope.bodyReader(
+    request: Request,
+    log: Logger,
+    idleTimeout: Duration?,
+    onRequestFailure: () -> Unit
+): WriterJob =
     writer(CoroutineName("jetty-request-reader")) {
         val contentLength = if (request.headers.contains(HttpHeaders.ContentLength)) {
             request.headers.get(HttpHeaders.ContentLength)?.toLongOrNull()
@@ -42,6 +47,8 @@ internal fun CoroutineScope.bodyReader(request: Request, log: Logger, idleTimeou
                     with(chunk) {
                         if (failure != null) {
                             if (isLast) {
+                                // Jetty can deliver transport failures to pending reads instead of its failure listener.
+                                onRequestFailure()
                                 throw failure
                             }
                             log.warn("Recoverable error reading request body; continuing", failure)

@@ -7,6 +7,7 @@ package io.ktor.tests.server.jetty.jakarta
 import io.ktor.server.application.*
 import io.ktor.server.http.*
 import io.ktor.server.jetty.jakarta.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.test.base.*
@@ -25,8 +26,11 @@ import org.eclipse.jetty.http2.api.Stream
 import org.eclipse.jetty.http2.client.HTTP2Client
 import org.eclipse.jetty.http2.frames.HeadersFrame
 import org.eclipse.jetty.http2.frames.ResetFrame
+import org.eclipse.jetty.server.Request
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -45,8 +49,12 @@ class JettyClientDisconnectTest :
     override fun configure(configuration: JettyApplicationEngineBase.Configuration) {
         super.configure(configuration)
         configuration.idleTimeout = 30.seconds
+        configuration.httpConfiguration = {
+            addCustomizer { request, _ -> customizeRequest(request) }
+        }
     }
 
+    private var customizeRequest: (Request) -> Request = { it }
     private val handlerStarted = CompletableDeferred<Unit>()
     private val handlerCancelled = CompletableDeferred<Throwable>()
     private val release = CompletableDeferred<Unit>()
@@ -57,6 +65,10 @@ class JettyClientDisconnectTest :
                 this.cancelCallOnClose = cancelCallOnClose
             }
             get("/hold") {
+                awaitClose()
+            }
+            post("/hold") {
+                call.receiveChannel()
                 awaitClose()
             }
             route("/release") {
@@ -134,6 +146,72 @@ class JettyClientDisconnectTest :
 
     @Test
     @OptIn(InternalAPI::class)
+    fun `an HTTP-2 reset before listener registration cancels the call`() = runTest {
+        val customizing = CompletableDeferred<Unit>()
+        val failed = CountDownLatch(1)
+        customizeRequest = { request ->
+            // Observe Jetty's failure while the customizer still holds the request upstream of Ktor.
+            request.addFailureListener { failed.countDown() }
+            customizing.complete(Unit)
+            check(failed.await(5, TimeUnit.SECONDS)) { "Jetty did not report the stream reset" }
+            request
+        }
+        val callCompletion = CompletableDeferred<Throwable?>()
+        startServer(
+            createServer {
+                intercept(ApplicationCallPipeline.Setup) {
+                    call.coroutineContext.job.invokeOnCompletion { callCompletion.complete(it) }
+                }
+                routing {
+                    install(HttpRequestLifecycle) { cancelCallOnClose = true }
+                    get("/hold") {
+                        awaitClose()
+                    }
+                }
+            }
+        )
+
+        withHttp2Session { session ->
+            val held = session.newStream(headers("/hold"), object : Stream.Listener {}).await()
+            withTimeout(5.seconds) { customizing.await() }
+            held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
+
+            val cause = withTimeout(5.seconds) { callCompletion.await() }
+            assertTrue(cause?.rootCause is ConnectionClosedException, "Unexpected cancellation cause: $cause")
+            assertFalse(handlerStarted.isCompleted)
+        }
+    }
+
+    @Test
+    fun `an HTTP-2 reset during a pending request body read cancels the call`() = runTest {
+        val demandRegistered = CompletableDeferred<Unit>()
+        customizeRequest = { request ->
+            object : Request.Wrapper(request) {
+                override fun demand(demandCallback: Runnable) {
+                    super.demand(demandCallback)
+                    demandRegistered.complete(Unit)
+                }
+            }
+        }
+        startServer()
+
+        withHttp2Session { session ->
+            val held = session.newStream(
+                headers("/hold", method = "POST", endStream = false),
+                object : Stream.Listener {}
+            ).await()
+            withTimeout(5.seconds) {
+                handlerStarted.await()
+                demandRegistered.await()
+            }
+            held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
+
+            assertCancelledByClose()
+        }
+    }
+
+    @Test
+    @OptIn(InternalAPI::class)
     fun `an HTTP-2 reset before lifecycle setup cancels the call`() = runTest {
         val closeSignal = CompletableDeferred<Deferred<Unit>>()
         val callCompletion = CompletableDeferred<Throwable?>()
@@ -205,7 +283,14 @@ class JettyClientDisconnectTest :
                 val headers = generateSequence { input.readLine() }.takeWhile { it.isNotEmpty() }.toList()
                 val contentLength = headers.first { it.startsWith("Content-Length:", ignoreCase = true) }
                     .substringAfter(':').trim().toInt()
-                assertEquals("ok", CharArray(contentLength).also { input.read(it) }.concatToString())
+                val body = buildString(contentLength) {
+                    repeat(contentLength) {
+                        val character = input.read()
+                        assertTrue(character >= 0, "Unexpected end of response body")
+                        append(character.toChar())
+                    }
+                }
+                assertEquals("ok", body)
             }
         }
     }
@@ -252,9 +337,9 @@ class JettyClientDisconnectTest :
         }
     }
 
-    private fun headers(path: String) = HeadersFrame(
-        MetaData.Request("GET", HttpURI.from("http://localhost:$port$path"), HttpVersion.HTTP_2, HttpFields.EMPTY),
+    private fun headers(path: String, method: String = "GET", endStream: Boolean = true) = HeadersFrame(
+        MetaData.Request(method, HttpURI.from("http://localhost:$port$path"), HttpVersion.HTTP_2, HttpFields.EMPTY),
         null,
-        true
+        endStream
     )
 }

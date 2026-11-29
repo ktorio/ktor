@@ -55,6 +55,8 @@ public class JettyApplicationCall(
             jettyResponse
         )
 
+    internal var onRequestFailure: () -> Unit = {}
+
     init {
         putResponseAttribute()
     }
@@ -65,7 +67,7 @@ public class JettyApplicationCall(
 
         private val requestBodyChannel: ByteReadChannel by lazy {
             if (upgraded) return@lazy ByteReadChannel.Empty
-            call.bodyReader(request, call.application.log, idleTimeout).channel
+            call.bodyReader(request, call.application.log, idleTimeout, onRequestFailure).channel
         }
 
         override val cookies: RequestCookies = object : RequestCookies(this@JettyApplicationRequest) {
