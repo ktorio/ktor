@@ -532,6 +532,60 @@ class WebSocketHandlerTerminationTest {
         }
         assertTrue(child.isCancelled, "The background child must be cancelled, not finished on its own")
     }
+
+    @Test
+    fun testHandlerCancellationIsDeliveredDespiteChildCleanupWaitingForTheConnection() = testApplication {
+        val childJobDeferred = CompletableDeferred<Job>()
+        val childCleanupFinished = CompletableDeferred<Unit>()
+
+        install(WebSockets)
+
+        routing {
+            webSocket("/ws") {
+                // Codex scenario: the handler leaves a child whose non-cancellable cleanup waits
+                // for the incoming channel to close (e.g. state flushed only once the transport
+                // is gone), and then exits with an uncaught cancellation (an expired `withTimeout`).
+                // The handler job cannot complete until the child finishes, and the child cannot
+                // finish until the connection teardown closes `incoming` — which happens only after
+                // the handler outcome is delivered. Delivering the outcome at the catch breaks that
+                // cycle; waiting for the job completion would deadlock the request and the socket.
+                val child = CoroutineScope(currentCoroutineContext()).launch {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) {
+                            // Drain every buffered frame, then wait for the channel closure.
+                            while (true) {
+                                incoming.receiveCatching().getOrNull() ?: break
+                            }
+                            childCleanupFinished.complete(Unit)
+                        }
+                    }
+                }
+                childJobDeferred.complete(child)
+                withTimeout(100.milliseconds) { awaitCancellation() }
+            }
+        }
+
+        try {
+            withTimeout(10.seconds) {
+                createWebSocketsClient().webSocket("/ws") {
+                    send(Frame.Text("ping"))
+                    for (frame in incoming) {
+                        // Drain until the server ends the session.
+                    }
+                }
+            }
+        } catch (cause: TimeoutCancellationException) {
+            throw AssertionError(
+                "The handler's own cancellation must be delivered even though its job still waits " +
+                    "for a child whose cleanup needs the connection closed",
+                cause
+            )
+        }
+
+        withTimeout(10.seconds) { childCleanupFinished.await() }
+    }
 }
 
 /**

@@ -25,6 +25,7 @@ import kotlinx.coroutines.channels.ChannelIterator
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.SelectClause1
 import kotlin.concurrent.Volatile
@@ -264,6 +265,11 @@ private suspend fun WebSocketServerSession.proceedWebSocket(handler: suspend Def
     val handlerJob = launch {
         try {
             trackedSession.handleServerSession(call, handler)
+            // A handler may cancel its own job before returning (or the watcher may have cancelled
+            // it in a race with the return): publishing a success result for a cancelled job would
+            // swallow that cancellation, so re-check the job first and let the catch below deliver
+            // the real outcome.
+            coroutineContext.ensureActive()
             // The handler returned, so its outcome is known: deliver the success result before
             // waiting for the job to complete, then cancel the children it left behind so the
             // job can complete and the upgraded request reaches the session teardown, which
@@ -273,8 +279,20 @@ private suspend fun WebSocketServerSession.proceedWebSocket(handler: suspend Def
             handlerResult.complete(Unit)
             coroutineContext.cancelChildren()
         } catch (cancelled: CancellationException) {
-            // Rethrow so the job completes as cancelled and the completion handler below decides
-            // whether the cancellation ends the session normally or must reach the caller.
+            // Publish the outcome here instead of waiting for the job to complete: the job cannot
+            // complete until its children finish, and a child left in a non-cancellable cleanup may
+            // wait for the connection, which closes only after the delivered outcome resumes the
+            // request. The decision mirrors the completion handler below: a cancellation of a
+            // session whose close sequence already ran is a normal end; while the session is still
+            // open, the cancellation comes from the handler itself (e.g. an uncaught `withTimeout`)
+            // or from the application shutdown and must reach the caller.
+            if (session.closeReason.isCompleted) {
+                handlerResult.complete(Unit)
+            } else {
+                handlerResult.completeExceptionally(cancelled)
+            }
+            // Rethrow so the job still completes as cancelled and the completion handler below
+            // sees an already delivered outcome.
             throw cancelled
         } catch (cause: Throwable) {
             // A failing handler is not a failure of the routing coroutine: deliver the exception
