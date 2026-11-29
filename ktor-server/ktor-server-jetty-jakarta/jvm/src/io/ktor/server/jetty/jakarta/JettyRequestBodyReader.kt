@@ -54,8 +54,11 @@ internal fun CoroutineScope.bodyReader(
                             log.warn("Recoverable error reading request body; continuing", failure)
                         } else {
                             bytesRead += byteBuffer.remaining()
-                            channel.writeFully(byteBuffer)
-                            release()
+                            try {
+                                channel.writeFully(byteBuffer)
+                            } finally {
+                                release()
+                            }
                             if (contentLength != null && bytesRead > contentLength) {
                                 channel.cancel(IOException("Request body exceeded content length limit"))
                             }

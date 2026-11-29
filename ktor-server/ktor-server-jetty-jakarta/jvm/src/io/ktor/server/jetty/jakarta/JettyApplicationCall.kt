@@ -28,6 +28,7 @@ import org.eclipse.jetty.io.Content
 import org.eclipse.jetty.io.EndPoint
 import org.eclipse.jetty.server.Request
 import org.eclipse.jetty.server.Response
+import org.eclipse.jetty.util.Callback
 import java.nio.ByteBuffer
 import java.util.concurrent.Executor
 import kotlin.coroutines.CoroutineContext
@@ -52,7 +53,24 @@ public class JettyApplicationCall(
     override val response: JettyApplicationResponse =
         JettyApplicationResponse(
             jettyRequest.connectionMetaData.connection.endPoint,
-            jettyResponse
+            object : Response.Wrapper(jettyResponse.request, jettyResponse) {
+                override fun write(last: Boolean, content: ByteBuffer?, callback: Callback) {
+                    super.write(
+                        last,
+                        content,
+                        object : Callback.Nested(callback) {
+                            override fun failed(cause: Throwable?) {
+                                // Jetty may report a transport failure only to the pending write callback.
+                                try {
+                                    onRequestFailure()
+                                } finally {
+                                    super.failed(cause)
+                                }
+                            }
+                        }
+                    )
+                }
+            }
         )
 
     internal var onRequestFailure: () -> Unit = {}

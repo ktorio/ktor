@@ -7,7 +7,8 @@ package io.ktor.server.jetty.jakarta
 import io.ktor.utils.io.*
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.io.IOException
 import org.eclipse.jetty.server.Response
 import org.eclipse.jetty.util.Callback
@@ -15,6 +16,7 @@ import org.eclipse.jetty.util.thread.Invocable
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.suspendCoroutine
 
 internal fun CoroutineScope.bodyWriter(response: Response): ReaderJob =
     reader(CoroutineName("jetty-response-writer")) {
@@ -44,8 +46,8 @@ internal fun CoroutineScope.bodyWriter(response: Response): ReaderJob =
                     0 -> continue
                     else -> count += current
                 }
-                // Suspend till write completes, only 1 write at a time allowed
-                suspendCancellableCoroutine { cont ->
+                // Jetty owns the buffer until the write callback runs, even if the call is cancelled.
+                suspendCoroutine { cont ->
                     continuation = cont
                     response.write(
                         channel.isClosedForRead,
@@ -53,6 +55,7 @@ internal fun CoroutineScope.bodyWriter(response: Response): ReaderJob =
                         callback
                     )
                 }
+                currentCoroutineContext().ensureActive()
                 buffer.compact()
             }
         } catch (cause: Throwable) {

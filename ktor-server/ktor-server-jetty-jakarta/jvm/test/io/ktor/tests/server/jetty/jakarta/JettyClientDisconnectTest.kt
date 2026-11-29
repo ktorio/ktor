@@ -26,9 +26,11 @@ import org.eclipse.jetty.http2.api.Stream
 import org.eclipse.jetty.http2.client.HTTP2Client
 import org.eclipse.jetty.http2.frames.HeadersFrame
 import org.eclipse.jetty.http2.frames.ResetFrame
+import org.eclipse.jetty.io.Content
 import org.eclipse.jetty.server.Request
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -80,6 +82,13 @@ class JettyClientDisconnectTest :
             }
             get("/ok") {
                 call.respondText("ok")
+            }
+            get("/write") {
+                call.respondBytesWriter {
+                    writeByte(1)
+                    flush()
+                    awaitClose()
+                }
             }
         }
     }
@@ -211,6 +220,79 @@ class JettyClientDisconnectTest :
     }
 
     @Test
+    fun `an HTTP-2 reset during a pending response write cancels the call`() = runTest {
+        startServer()
+
+        // Headers are sent immediately, but the client window keeps the body write pending.
+        withHttp2Session(initialStreamWindow = 0) { session ->
+            val responseStarted = CompletableDeferred<Unit>()
+            val held = session.newStream(
+                headers("/write"),
+                object : Stream.Listener {
+                    override fun onHeaders(stream: Stream, frame: HeadersFrame) {
+                        responseStarted.complete(Unit)
+                    }
+                }
+            ).await()
+            withTimeout(5.seconds) {
+                handlerStarted.await()
+                responseStarted.await()
+            }
+            held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
+
+            assertCancelledByClose()
+        }
+    }
+
+    @Test
+    @OptIn(InternalAPI::class)
+    fun `an HTTP-2 reset releases a request chunk blocked by backpressure`() = runTest {
+        val chunkReleased = CompletableDeferred<Unit>()
+        val requestBody = CompletableDeferred<ByteChannel>()
+        customizeRequest = { request ->
+            object : Request.Wrapper(request) {
+                private var firstRead = true
+
+                override fun read(): Content.Chunk? {
+                    if (!firstRead) return super.read()
+                    firstRead = false
+                    // Use one chunk larger than the Ktor channel's capacity to force a suspended flush.
+                    return Content.Chunk.from(
+                        ByteBuffer.allocate(2 * 1024 * 1024),
+                        false,
+                        Runnable {
+                            chunkReleased.complete(Unit)
+                        }
+                    )
+                }
+            }
+        }
+        createAndStartServer {
+            install(HttpRequestLifecycle) { cancelCallOnClose = true }
+            post("/hold") {
+                requestBody.complete(call.receiveChannel() as ByteChannel)
+                awaitClose()
+            }
+        }
+
+        withHttp2Session { session ->
+            val held = session.newStream(
+                headers("/hold", method = "POST", endStream = false),
+                object : Stream.Listener {}
+            ).await()
+            withTimeout(5.seconds) {
+                val body = requestBody.await()
+                while (body.hasFreeSpace) delay(10.milliseconds)
+            }
+            assertFalse(chunkReleased.isCompleted)
+            held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
+
+            assertCancelledByClose()
+            withTimeout(5.seconds) { chunkReleased.await() }
+        }
+    }
+
+    @Test
     @OptIn(InternalAPI::class)
     fun `an HTTP-2 reset before lifecycle setup cancels the call`() = runTest {
         val closeSignal = CompletableDeferred<Deferred<Unit>>()
@@ -326,8 +408,9 @@ class JettyClientDisconnectTest :
         }
     }
 
-    private suspend fun withHttp2Session(block: suspend (Session) -> Unit) {
+    private suspend fun withHttp2Session(initialStreamWindow: Int? = null, block: suspend (Session) -> Unit) {
         val client = HTTP2Client()
+        if (initialStreamWindow != null) client.initialStreamRecvWindow = initialStreamWindow
         client.start()
         try {
             val session = client.connect(InetSocketAddress("localhost", port), object : Session.Listener {}).await()
