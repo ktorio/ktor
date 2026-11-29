@@ -549,7 +549,11 @@ class WebSocketHandlerTerminationTest {
                 // finish until the connection teardown closes `incoming` — which happens only after
                 // the handler outcome is delivered. Delivering the outcome at the catch breaks that
                 // cycle; waiting for the job completion would deadlock the request and the socket.
-                val child = CoroutineScope(currentCoroutineContext()).launch {
+                // UNDISPATCHED guarantees the child enters its try block at creation even on a
+                // loaded dispatcher; otherwise a DEFAULT-start child could still be queued (New
+                // state) when the handler's 100 ms timeout fires, its finally would never run,
+                // and childCleanupFinished would never complete.
+                val child = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         awaitCancellation()
                     } finally {
