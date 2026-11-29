@@ -7,7 +7,6 @@ package io.ktor.tests.server.jetty.jakarta
 import io.ktor.server.application.*
 import io.ktor.server.http.*
 import io.ktor.server.jetty.jakarta.*
-import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.test.base.*
@@ -30,6 +29,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -59,14 +59,12 @@ class JettyClientDisconnectTest :
             get("/hold") {
                 awaitClose()
             }
-            post("/hold") {
-                call.receiveText()
-                awaitClose()
-            }
-            get("/release") {
-                handlerStarted.complete(Unit)
-                release.await()
-                call.respondText("released")
+            route("/release") {
+                handle {
+                    handlerStarted.complete(Unit)
+                    release.await()
+                    call.respondText("released")
+                }
             }
             get("/ok") {
                 call.respondText("ok")
@@ -100,40 +98,81 @@ class JettyClientDisconnectTest :
         "GET $path HTTP/1.1\r\nHost: localhost\r\n" + headers.joinToString("") { "$it\r\n" } + "\r\n"
 
     @Test
-    fun `closing an HTTP-1 connection cancels a suspended handler`() = runTest {
+    fun `an HTTP-1 client can half-close and receive the response`() = runTest {
         startServer()
 
         Socket("localhost", port).use { socket ->
-            socket.send(get("/hold"))
+            socket.soTimeout = 5000
+            socket.send(get("/release", "Connection: close"))
             withTimeout(5.seconds) { handlerStarted.await() }
-        }
+            socket.shutdownOutput()
+            delay(200.milliseconds)
+            release.complete(Unit)
 
-        assertCancelledByClose()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(response.startsWith("HTTP/1.1 200 OK") && response.endsWith("released"), response)
+        }
     }
 
     @Test
-    fun `closing an HTTP-1 connection after the request body cancels a suspended handler`() = runTest {
+    fun `an HTTP-1 client can half-close with an unread request body`() = runTest {
         startServer()
 
         Socket("localhost", port).use { socket ->
-            val body = "payload"
-            socket.send("POST /hold HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${body.length}\r\n\r\n$body")
+            socket.soTimeout = 5000
+            socket.send(
+                "POST /release HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: 7\r\n\r\npayload"
+            )
             withTimeout(5.seconds) { handlerStarted.await() }
-        }
+            socket.shutdownOutput()
+            release.complete(Unit)
 
-        assertCancelledByClose()
+            val response = socket.getInputStream().bufferedReader().readText()
+            assertTrue(response.startsWith("HTTP/1.1 200 OK") && response.endsWith("released"), response)
+        }
+    }
+
+    @Test
+    @OptIn(InternalAPI::class)
+    fun `an HTTP-2 reset before lifecycle setup cancels the call`() = runTest {
+        val closeSignal = CompletableDeferred<Deferred<Unit>>()
+        val callCompletion = CompletableDeferred<Throwable?>()
+        val routeStarted = CompletableDeferred<Unit>()
+        startServer(
+            createServer {
+                intercept(ApplicationCallPipeline.Setup) {
+                    call.coroutineContext.job.invokeOnCompletion { callCompletion.complete(it) }
+                    closeSignal.complete(call.attributes[HttpRequestCloseSignalKey])
+                    release.await()
+                }
+                routing {
+                    install(HttpRequestLifecycle) { cancelCallOnClose = true }
+                    get("/hold") {
+                        routeStarted.complete(Unit)
+                        awaitCancellation()
+                    }
+                }
+            }
+        )
+
+        withHttp2Session { session ->
+            val held = session.newStream(headers("/hold"), object : Stream.Listener {}).await()
+            val signal = withTimeout(5.seconds) { closeSignal.await() }
+            held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
+            withTimeout(5.seconds) { signal.await() }
+            release.complete(Unit)
+
+            val cause = withTimeout(5.seconds) { callCompletion.await() }
+            assertTrue(cause?.rootCause is ConnectionClosedException, "Unexpected cancellation cause: $cause")
+            assertFalse(routeStarted.isCompleted)
+        }
     }
 
     @Test
     fun `resetting an HTTP-2 stream cancels its handler and leaves the connection usable`() = runTest {
         startServer()
 
-        val client = HTTP2Client()
-        client.start()
-        try {
-            val session = client.connect(InetSocketAddress("localhost", port), object : Session.Listener {})
-                .await()
-
+        withHttp2Session { session ->
             val held = session.newStream(headers("/hold"), object : Stream.Listener {}).await()
             withTimeout(5.seconds) { handlerStarted.await() }
             held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
@@ -150,8 +189,6 @@ class JettyClientDisconnectTest :
                 }
             ).await()
             assertEquals(200, withTimeout(5.seconds) { status.await() })
-        } finally {
-            client.stop()
         }
     }
 
@@ -160,6 +197,7 @@ class JettyClientDisconnectTest :
         startServer()
 
         Socket("localhost", port).use { socket ->
+            socket.soTimeout = 5000
             val input = socket.getInputStream().bufferedReader()
             repeat(3) {
                 socket.send(get("/ok"))
@@ -173,35 +211,45 @@ class JettyClientDisconnectTest :
     }
 
     @Test
-    fun `a request pipelined behind a suspended call is served after it`() = runTest {
+    fun `pipelined HTTP-1 requests still get responses after a half-close`() = runTest {
         startServer()
 
         Socket("localhost", port).use { socket ->
+            socket.soTimeout = 5000
             socket.send(get("/release"))
             withTimeout(5.seconds) { handlerStarted.await() }
             socket.send(get("/ok", "Connection: close"))
-            // Lets the watch read the first byte of the pipelined request before the held call completes.
-            delay(200.milliseconds)
+            socket.shutdownOutput()
             release.complete(Unit)
 
             val responses = socket.getInputStream().bufferedReader().readText()
             assertEquals(2, Regex("HTTP/1.1 200 OK").findAll(responses).count(), responses)
             assertTrue(responses.contains("released") && responses.endsWith("ok"), responses)
         }
-        assertTrue(!handlerCancelled.isCompleted)
     }
 
     @Test
-    fun `without cancelCallOnClose a closed connection leaves the handler running`() = runTest {
+    fun `without cancelCallOnClose an HTTP-2 reset leaves the handler running`() = runTest {
         startServer(cancelCallOnClose = false)
 
-        Socket("localhost", port).use { socket ->
-            socket.send(get("/hold"))
+        withHttp2Session { session ->
+            val held = session.newStream(headers("/hold"), object : Stream.Listener {}).await()
             withTimeout(5.seconds) { handlerStarted.await() }
+            held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
+            delay(500.milliseconds)
+            assertFalse(handlerCancelled.isCompleted)
         }
+    }
 
-        delay(500.milliseconds)
-        assertTrue(!handlerCancelled.isCompleted)
+    private suspend fun withHttp2Session(block: suspend (Session) -> Unit) {
+        val client = HTTP2Client()
+        client.start()
+        try {
+            val session = client.connect(InetSocketAddress("localhost", port), object : Session.Listener {}).await()
+            block(session)
+        } finally {
+            client.stop()
+        }
     }
 
     private fun headers(path: String) = HeadersFrame(

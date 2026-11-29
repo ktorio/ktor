@@ -9,7 +9,9 @@ import io.ktor.server.application.hooks.*
 import io.ktor.util.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 
 /**
  * Configuration for the [HttpRequestLifecycle] plugin.
@@ -18,7 +20,7 @@ import kotlinx.coroutines.cancel
  */
 public class HttpRequestLifecycleConfig internal constructor() {
     /**
-     * When `true`, cancels the call coroutine context if the other peer resets the client connection.
+     * When `true`, cancels the call coroutine context when the engine detects a client disconnect or stream reset.
      * When `false` (default), request processing continues even if the connection is closed.
      *
      * **When to use this property: **
@@ -48,6 +50,13 @@ public class HttpRequestLifecycleConfig internal constructor() {
 public val HttpRequestCloseHandlerKey: AttributeKey<() -> Unit> = AttributeKey<() -> Unit>("HttpRequestCloseHandler")
 
 /**
+ * An engine signal that completes when the transport reports a request failure.
+ * It can complete before [HttpRequestLifecycle] registers the call's close handler.
+ */
+@InternalAPI
+public val HttpRequestCloseSignalKey: AttributeKey<Deferred<Unit>> = AttributeKey("HttpRequestCloseSignal")
+
+/**
  * A plugin that manages the HTTP request lifecycle, particularly handling client disconnections.
  *
  * The [HttpRequestLifecycle] plugin allows you to detect and respond to client connection closures
@@ -57,7 +66,12 @@ public val HttpRequestCloseHandlerKey: AttributeKey<() -> Unit> = AttributeKey<(
  *
  * Remember, when the coroutine context is canceled, the next suspension point will throw [CancellationException], but until
  * that moment it doesn't stop any blocking operations, so call `call.coroutineContext.ensureActive` if needed.
- * Plugin only works for CIO, Netty and Jetty Jakarta engines. Other implementations fail on closed connection only when trying to write some response.
+ *
+ * CIO and Netty support disconnect cancellation. Jetty Jakarta cancels calls when Jetty reports a request failure,
+ * including HTTP/2 stream resets. On HTTP/1.x, a client can close its sending side and still wait for the response.
+ * A TCP end-of-stream alone does not cancel the call. Jetty may detect a connection failure only while reading
+ * the request body or writing the response, or when the connection times out. This can leave a suspended handler
+ * running if it has an unread body or if a pipelined request is waiting on the same connection.
  *
  * This is particularly useful for:
  * - Long-running requests where the client may disconnect before completion
@@ -103,12 +117,19 @@ public val HttpRequestLifecycle: RouteScopedPlugin<HttpRequestLifecycleConfig> =
         ) {
             return@on
         }
-        call.attributes.put(HttpRequestCloseHandlerKey) {
+        val closeHandler: () -> Unit = {
             val cause = CancellationException(
                 "Call context was cancelled by `HttpRequestLifecycle` plugin",
                 ConnectionClosedException()
             )
             call.coroutineContext.cancel(cause)
+        }
+        call.attributes.put(HttpRequestCloseHandlerKey, closeHandler)
+        call.attributes.getOrNull(HttpRequestCloseSignalKey)?.let { signal ->
+            signal.invokeOnCompletion { cause ->
+                if (cause == null) closeHandler()
+            }
+            call.coroutineContext.ensureActive()
         }
     }
 }

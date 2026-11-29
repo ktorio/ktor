@@ -17,12 +17,7 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.time.Duration
 
-internal fun CoroutineScope.bodyReader(
-    request: Request,
-    log: Logger,
-    idleTimeout: Duration?,
-    onConsumed: () -> Unit,
-): WriterJob =
+internal fun CoroutineScope.bodyReader(request: Request, log: Logger, idleTimeout: Duration?): WriterJob =
     writer(CoroutineName("jetty-request-reader")) {
         val contentLength = if (request.headers.contains(HttpHeaders.ContentLength)) {
             request.headers.get(HttpHeaders.ContentLength)?.toLongOrNull()
@@ -63,7 +58,6 @@ internal fun CoroutineScope.bodyReader(
                                         EOFException("Expected $contentLength bytes, received only $bytesRead")
                                     )
                                 }
-                                onConsumed()
                                 return@writer
                             }
                         }

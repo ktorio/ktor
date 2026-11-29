@@ -6,6 +6,7 @@ package io.ktor.server.jetty.jakarta
 
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
+import io.ktor.server.http.*
 import io.ktor.util.cio.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
@@ -69,16 +70,16 @@ internal class JettyKtorHandler(
         try {
             val application = applicationProvider()
 
-            val disconnectWatch = JettyDisconnectWatch(request)
+            val closeSignal = CompletableDeferred<Unit>()
             val callbackCompleted = AtomicBoolean(false)
             fun completeCallback(action: () -> Unit) {
                 if (callbackCompleted.compareAndSet(false, true)) {
-                    disconnectWatch.stop()
+                    closeSignal.cancel()
                     action()
                 }
             }
 
-            request.addFailureListener { disconnectWatch.closed() }
+            request.addFailureListener { closeSignal.complete(Unit) }
 
             val job = application.launch(handlerContext) {
                 val call = JettyApplicationCall(
@@ -90,7 +91,7 @@ internal class JettyKtorHandler(
                     coroutineContext = currentCoroutineContext(),
                     idleTimeout = configuration.idleTimeout
                 )
-                disconnectWatch.start(call)
+                call.attributes.put(HttpRequestCloseSignalKey, closeSignal)
 
                 try {
                     pipeline.execute(call)

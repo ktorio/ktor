@@ -55,10 +55,3 @@ class JettyEngineServerPluginsTest :
 
 class JettyEngineHooksTest :
     HooksTestSuite<JettyApplicationEngine, JettyApplicationEngineBase.Configuration>(Jetty)
-
-class JettyEngineHttp2HttpRequestLifecycleTest :
-    HttpRequestLifecycleTest<JettyApplicationEngine, JettyApplicationEngineBase.Configuration>(Jetty) {
-    @Ignore // Jetty handles pipelined requests one at a time, so only the first one starts
-    override fun testPipelinedRequestsCancelledOnDisconnect() {
-    }
-}
