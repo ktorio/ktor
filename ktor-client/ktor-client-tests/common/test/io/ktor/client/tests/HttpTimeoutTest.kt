@@ -504,7 +504,7 @@ class HttpTimeoutTest : ClientLoader(timeout = 30.seconds) {
                 install(HttpTimeout) { socketTimeoutMillis = 500 }
             }.use { clientWithTimeout ->
                 assertFailsWith<IOException> {
-                    clientWithTimeout.get("$TEST_URL/with-stream") { parameter("delay", 1000) }.body<String>()
+                    clientWithTimeout.get("$TEST_URL/with-stream") { parameter("delay", 5000) }.body<String>()
                 }
             }
         }
