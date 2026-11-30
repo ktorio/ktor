@@ -3,8 +3,14 @@
 
 set -euo pipefail
 
+# RELEASE_REQUIRED=false: a milestone without a matching Target release is a warning, not an error.
+RELEASE_REQUIRED="${RELEASE_REQUIRED:-true}"
+
 TARGET_RELEASE=$(jq -rn --arg name "$TARGET_RELEASE" '$name | gsub("^\\s+|\\s+$"; "")')
 if [ -z "$TARGET_RELEASE" ]; then
+    if [ "$RELEASE_REQUIRED" != "true" ]; then
+        exit 0
+    fi
     echo "::error title=Missing PR milestone::This PR has no milestone." \
         "Select a PR milestone or set the missing Target release values in YouTrack."
     exit 1
@@ -42,6 +48,11 @@ while true; do
     fi
     VALUE_COUNT=$(jq length <<<"$VALUES")
     if [ "$VALUE_COUNT" -lt 100 ]; then
+        if [ "$RELEASE_REQUIRED" != "true" ]; then
+            echo "::warning title=Unknown target release::Milestone '$TARGET_RELEASE' has no matching YouTrack" \
+                "Target release. The automation doesn't add it to the issues."
+            exit 0
+        fi
         echo "::error title=Unknown target release::Milestone '$TARGET_RELEASE' has no matching YouTrack Target release." \
             "Select a matching milestone or set the missing Target release values in YouTrack."
         exit 1
