@@ -17,6 +17,7 @@ import okio.Buffer
 import okio.BufferedSource
 import okio.Pipe
 import okio.buffer
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -183,6 +184,32 @@ class OkHttpEngineTests {
             }
             request.start()
             request.join()
+
+            responseBody.closed.await()
+        }
+    }
+
+    @Test
+    fun testRequestFailsWhenOkHttpCancelsCallBeforeOnResponse() = runTest(timeout = 5.seconds) {
+        val responseBody = CloseTrackingResponseBody()
+
+        val client = HttpClient(OkHttp) {
+            engine {
+                preconfigured = OkHttpClient.Builder()
+                    .addResponseInterceptor(responseBody)
+                    // Cancels only the OkHttp call, as OkHttp's call timeout or Dispatcher.cancelAll would.
+                    .eventListener(
+                        object : EventListener() {
+                            override fun callEnd(call: Call) = call.cancel()
+                        }
+                    )
+                    .build()
+            }
+        }
+
+        client.use {
+            val cause = assertFailsWith<IOException> { client.get("http://localhost/") }
+            assertEquals("Canceled", cause.message)
 
             responseBody.closed.await()
         }
