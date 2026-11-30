@@ -62,7 +62,7 @@ public class JettyApplicationCall(
                             override fun failed(cause: Throwable?) {
                                 // Jetty may report a transport failure only to the pending write callback.
                                 try {
-                                    onRequestFailure()
+                                    onRequestFailure(cause)
                                 } finally {
                                     super.failed(cause)
                                 }
@@ -73,7 +73,7 @@ public class JettyApplicationCall(
             }
         )
 
-    internal var onRequestFailure: () -> Unit = {}
+    internal var onRequestFailure: (Throwable?) -> Unit = {}
 
     init {
         putResponseAttribute()

@@ -4,6 +4,7 @@
 
 package io.ktor.tests.server.jetty.jakarta
 
+import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.http.*
 import io.ktor.server.jetty.jakarta.*
@@ -16,11 +17,13 @@ import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
+import org.eclipse.jetty.http.HttpException
 import org.eclipse.jetty.http.HttpFields
 import org.eclipse.jetty.http.HttpURI
 import org.eclipse.jetty.http.HttpVersion
 import org.eclipse.jetty.http.MetaData
 import org.eclipse.jetty.http2.ErrorCode
+import org.eclipse.jetty.http2.HTTP2Session
 import org.eclipse.jetty.http2.api.Session
 import org.eclipse.jetty.http2.api.Stream
 import org.eclipse.jetty.http2.client.HTTP2Client
@@ -28,6 +31,7 @@ import org.eclipse.jetty.http2.frames.HeadersFrame
 import org.eclipse.jetty.http2.frames.ResetFrame
 import org.eclipse.jetty.io.Content
 import org.eclipse.jetty.server.Request
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
@@ -155,14 +159,113 @@ class JettyClientDisconnectTest :
 
     @Test
     @OptIn(InternalAPI::class)
+    fun `a malformed request body reaches the handler as a protocol error`() = runTest {
+        val reading = CompletableDeferred<Unit>()
+        val recovered = CompletableDeferred<Throwable>()
+        createAndStartServer {
+            install(HttpRequestLifecycle) { cancelCallOnClose = true }
+            post("/malformed") {
+                reading.complete(Unit)
+                try {
+                    call.receiveText()
+                } catch (cause: Exception) {
+                    yield()
+                    recovered.complete(cause)
+                }
+            }
+        }
+
+        Socket("localhost", port).use { socket ->
+            socket.send("POST /malformed HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n")
+            withTimeout(5.seconds) { reading.await() }
+            socket.send("invalid\r\n")
+            val cause = withTimeout(5.seconds) { recovered.await() }.rootCause
+            assertTrue(cause is HttpException && cause.code == 400, "Unexpected request error: $cause")
+        }
+    }
+
+    @Test
+    fun `the Jetty failure listener keeps a call active after a protocol error`() = runTest {
+        val jettyRequest = CompletableDeferred<Request>()
+        customizeRequest = { request ->
+            jettyRequest.complete(request)
+            request
+        }
+        val callJob = CompletableDeferred<Job>()
+        createAndStartServer {
+            install(HttpRequestLifecycle) { cancelCallOnClose = true }
+            get("/hold") {
+                callJob.complete(call.coroutineContext.job)
+                awaitClose()
+            }
+        }
+
+        withHttp2Session { session ->
+            session.newStream(headers("/hold"), object : Stream.Listener {}).await()
+            val job = withTimeout(5.seconds) { callJob.await() }
+            val request = withTimeout(5.seconds) { jettyRequest.await() }
+            val listenerCalled = CompletableDeferred<Unit>()
+            request.addFailureListener { listenerCalled.complete(Unit) }
+            request.fail(HttpException.RuntimeException(400, "Malformed request"))
+            withTimeout(5.seconds) { listenerCalled.await() }
+
+            assertTrue(job.isActive)
+        }
+    }
+
+    @Test
+    @OptIn(InternalAPI::class)
+    fun `a response length error leaves the handler free to suspend and recover`() = runTest {
+        val recovered = CompletableDeferred<Throwable>()
+        createAndStartServer {
+            install(HttpRequestLifecycle) { cancelCallOnClose = true }
+            get("/bad-length") {
+                try {
+                    call.respond(object : OutgoingContent.ByteArrayContent() {
+                        override val contentLength: Long = 10
+                        override fun bytes(): ByteArray = byteArrayOf(1)
+                    })
+                } catch (cause: Exception) {
+                    yield()
+                    recovered.complete(cause)
+                }
+            }
+        }
+
+        Socket("localhost", port).use { socket ->
+            socket.send(get("/bad-length"))
+            val cause = withTimeout(5.seconds) { recovered.await() }.rootCause
+            assertTrue(cause is IOException && cause.message.orEmpty().contains("content-length"), "$cause")
+        }
+    }
+
+    @Test
     fun `an HTTP-2 reset before listener registration cancels the call`() = runTest {
+        assertCancelledBeforeListenerRegistration { _, stream ->
+            stream.reset(ResetFrame(stream.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
+        }
+    }
+
+    @Test
+    fun `an HTTP-2 connection loss before listener registration cancels the call`() = runTest {
+        assertCancelledBeforeListenerRegistration { session, _ ->
+            (session as HTTP2Session).endPoint.close()
+        }
+    }
+
+    @OptIn(InternalAPI::class)
+    private suspend fun assertCancelledBeforeListenerRegistration(disconnect: suspend (Session, Stream) -> Unit) {
         val customizing = CompletableDeferred<Unit>()
         val failed = CountDownLatch(1)
+        val callSetup = CountDownLatch(1)
         customizeRequest = { request ->
-            // Observe Jetty's failure while the customizer still holds the request upstream of Ktor.
-            request.addFailureListener { failed.countDown() }
+            // Keep Jetty's failure dispatch in flight until Ktor has checked the stream.
+            request.addFailureListener {
+                failed.countDown()
+                check(callSetup.await(5, TimeUnit.SECONDS)) { "Ktor did not start call setup" }
+            }
             customizing.complete(Unit)
-            check(failed.await(5, TimeUnit.SECONDS)) { "Jetty did not report the stream reset" }
+            check(failed.await(5, TimeUnit.SECONDS)) { "Jetty did not report the disconnect" }
             request
         }
         val callCompletion = CompletableDeferred<Throwable?>()
@@ -170,6 +273,7 @@ class JettyClientDisconnectTest :
             createServer {
                 intercept(ApplicationCallPipeline.Setup) {
                     call.coroutineContext.job.invokeOnCompletion { callCompletion.complete(it) }
+                    callSetup.countDown()
                 }
                 routing {
                     install(HttpRequestLifecycle) { cancelCallOnClose = true }
@@ -183,7 +287,7 @@ class JettyClientDisconnectTest :
         withHttp2Session { session ->
             val held = session.newStream(headers("/hold"), object : Stream.Listener {}).await()
             withTimeout(5.seconds) { customizing.await() }
-            held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
+            disconnect(session, held)
 
             val cause = withTimeout(5.seconds) { callCompletion.await() }
             assertTrue(cause?.rootCause is ConnectionClosedException, "Unexpected cancellation cause: $cause")

@@ -50,7 +50,7 @@ public class HttpRequestLifecycleConfig internal constructor() {
 public val HttpRequestCloseHandlerKey: AttributeKey<() -> Unit> = AttributeKey<() -> Unit>("HttpRequestCloseHandler")
 
 /**
- * An engine signal that completes when the transport reports a request failure.
+ * An engine signal that completes when the engine detects a disconnect or stream reset.
  * It can complete before [HttpRequestLifecycle] registers the call's close handler.
  */
 @InternalAPI
@@ -67,7 +67,7 @@ public val HttpRequestCloseSignalKey: AttributeKey<Deferred<Unit>> = AttributeKe
  * Remember, when the coroutine context is canceled, the next suspension point will throw [CancellationException], but until
  * that moment it doesn't stop any blocking operations, so call `call.coroutineContext.ensureActive` if needed.
  *
- * CIO and Netty support disconnect cancellation. Jetty Jakarta cancels calls when Jetty reports a request failure,
+ * CIO and Netty support disconnect cancellation. Jetty Jakarta cancels calls when Jetty reports a transport disconnect,
  * including HTTP/2 stream resets. On HTTP/1.x, a client can close its sending side and still wait for the response.
  * A TCP end-of-stream alone does not cancel the call. Jetty may detect a connection failure only while reading
  * the request body or writing the response, or when the connection times out. This can leave a suspended handler
