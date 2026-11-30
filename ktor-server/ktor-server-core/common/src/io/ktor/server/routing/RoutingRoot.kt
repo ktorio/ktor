@@ -82,7 +82,12 @@ public class RoutingRoot(
         if (tracers.isEmpty()) {
             val call = context.call
             val fast = try {
-                pathTree.tryResolve(call.request.path(), call.request.httpMethod)
+                val path = call.request.path()
+                if (call.request.isHeadHandledAsGet()) {
+                    pathTree.tryResolve(path, HttpMethod.Head) ?: pathTree.tryResolve(path, HttpMethod.Get)
+                } else {
+                    pathTree.tryResolve(path, call.request.httpMethod)
+                }
             } catch (cause: URLDecodeException) {
                 throw BadRequestException("Url decode failed for ${call.request.uri}", cause)
             }

@@ -214,6 +214,55 @@ class AutoHeadResponseTest {
         }
     }
 
+    @Test
+    fun `explicit head route takes precedence over get route on a static path`() = testHeadApplication {
+        routing {
+            get("/resource") {
+                call.response.header("X-Handler", "get")
+                call.respondText("Hello")
+            }
+            head("/resource") {
+                call.response.header("X-Handler", "head")
+                call.respond(HttpStatusCode.OK)
+            }
+        }
+
+        client.head("/resource").let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("head", response.headers["X-Handler"])
+        }
+        client.get("/resource").let { response ->
+            assertEquals("get", response.headers["X-Handler"])
+        }
+    }
+
+    @Test
+    fun `head request keeps get route priority over method-agnostic routes`() = testHeadApplication {
+        routing {
+            method(HttpMethod.Get) {
+                route("/resource") {
+                    handle {
+                        call.response.header("X-Handler", "get")
+                        call.respondText("Hello")
+                    }
+                }
+            }
+            route("/resource") {
+                handle {
+                    call.response.header("X-Handler", "fallback")
+                    call.respondText("Fallback")
+                }
+            }
+        }
+
+        client.get("/resource").let { response ->
+            assertEquals("get", response.headers["X-Handler"])
+        }
+        client.head("/resource").let { response ->
+            assertEquals("get", response.headers["X-Handler"])
+        }
+    }
+
     private fun testHeadApplication(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         install(AutoHeadResponse)
         block()

@@ -757,23 +757,25 @@ public data class HttpMethodRouteSelector(
 
     override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val request = context.call.request
-        val requestMethod = request.httpMethod
+        if (request.httpMethod == method) {
+            return RouteSelectorEvaluation.Constant
+        }
         // A HEAD request may be handled as GET (for example, by AutoHeadResponse).
         // In this case, an explicit HEAD route should be preferred over the GET one.
-        val isHeadHandledAsGet = requestMethod == HttpMethod.Get && request.local.method == HttpMethod.Head
-        return when {
-            requestMethod == method && isHeadHandledAsGet -> HeadHandledAsGet
-            requestMethod == method -> RouteSelectorEvaluation.Constant
-            method == HttpMethod.Head && isHeadHandledAsGet -> RouteSelectorEvaluation.Constant
-            else -> RouteSelectorEvaluation.FailedMethod
+        if (method == HttpMethod.Head && request.isHeadHandledAsGet()) {
+            return ExplicitHeadForHeadHandledAsGet
         }
+        return RouteSelectorEvaluation.FailedMethod
     }
 
     override fun toString(): String = "(method:${method.value})"
 }
 
-private val HeadHandledAsGet = RouteSelectorEvaluation.Success(
-    quality = RouteSelectorEvaluation.qualityParameterWithPrefixOrSuffix
+internal fun ApplicationRequest.isHeadHandledAsGet(): Boolean =
+    httpMethod == HttpMethod.Get && local.method == HttpMethod.Head
+
+private val ExplicitHeadForHeadHandledAsGet = RouteSelectorEvaluation.Success(
+    quality = RouteSelectorEvaluation.qualityConstant + 0.01
 )
 
 /**
