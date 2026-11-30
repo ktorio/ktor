@@ -52,7 +52,7 @@ jobs:
         env:
           ISSUE_IDS: ${{ steps.issues.outputs.ids }}
           RELEASE_ID: ${{ steps.release.outputs.id }}
-          RELEASE_NAME: ${{ github.event.pull_request.milestone.title }}
+          RELEASE_NAME: ${{ steps.release.outputs.name }}
         run: |
           set -euo pipefail
           FAILED=0
@@ -86,33 +86,65 @@ jobs:
             fi
 
             # A merge adds the PR milestone to Target release. A fixed issue gets the release of a backport this way.
-            RELEASE_FIELD=""
+            # "multi": a multi-value field that doesn't have the release. "single": an empty single-value field.
+            RELEASE_FORM=""
             if [ "$TARGET_STATE" = "Fixed" ] && [ -n "$RELEASE_ID" ]; then
               ISSUE_TYPE=$(jq -r '.customFields[] | select(.name == "Type") | .value.name // empty' <<< "$BODY")
               case "$ISSUE_TYPE" in
                 Bug|Feature|Task|"Security Problem"|Improvement)
-                  # A multi-value field gets the release when the field doesn't have it.
-                  # A single-value field gets the release only when the field is empty (null).
-                  RELEASE_FIELD=$(jq -c --arg release "$RELEASE_ID" '
+                  RELEASE_FORM=$(jq -r --arg release "$RELEASE_ID" '
                     .customFields[] | select(.name == "Target release") | .value
-                    | if . == null then
-                        { "$type": "SingleEnumIssueCustomField", value: { id: $release } }
-                      elif type == "array" and all(.[]; .id != $release) then
-                        { "$type": "MultiEnumIssueCustomField", value: (map({ id }) + [{ id: $release }]) }
-                      else empty end
-                    | .name = "Target release"' <<< "$BODY")
+                    | if . == null then "single"
+                      elif type == "array" and all(.[]; .id != $release) then "multi"
+                      else empty end' <<< "$BODY")
                   ;;
               esac
             fi
 
-            if [ -z "$STATE_TO_SET" ] && [ -z "$RELEASE_FIELD" ]; then
+            if [ -z "$STATE_TO_SET" ] && [ -z "$RELEASE_FORM" ]; then
               echo "$ISSUE_ID is already in state '$STATE', skipping"
+              continue
+            fi
+
+            # The command adds one value in YouTrack. A write of the full list can remove a release
+            # that another run adds at the same time. The release comes first: YouTrack requires
+            # a Target release in a Fixed issue.
+            if [ "$RELEASE_FORM" = "multi" ]; then
+              PAYLOAD=$(jq -n \
+                --arg query "add Target release $RELEASE_NAME" \
+                --arg id "$ISSUE_ID" \
+                '{ query: $query, issues: [{ idReadable: $id }] }')
+
+              RESPONSE=$(curl -s -w "\n%{http_code}" \
+                -X POST \
+                -H "Authorization: Bearer $YOUTRACK_TOKEN" \
+                -H "Content-Type: application/json" \
+                -d "$PAYLOAD" \
+                "$YOUTRACK_URL/api/commands?fields=query")
+
+              HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+              BODY=$(echo "$RESPONSE" | sed '$d')
+
+              if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+                echo "::error::Failed to add Target release '$RELEASE_NAME' to $ISSUE_ID (HTTP $HTTP_CODE): $BODY"
+                FAILED=1
+                continue
+              fi
+
+              echo "Added Target release '$RELEASE_NAME' to $ISSUE_ID ($YOUTRACK_URL/issue/$ISSUE_ID)"
+            fi
+
+            SINGLE_RELEASE_ID=""
+            if [ "$RELEASE_FORM" = "single" ]; then
+              SINGLE_RELEASE_ID="$RELEASE_ID"
+            fi
+            if [ -z "$STATE_TO_SET" ] && [ -z "$SINGLE_RELEASE_ID" ]; then
               continue
             fi
 
             PAYLOAD=$(jq -n \
               --arg state "$STATE_TO_SET" \
-              --argjson release "${RELEASE_FIELD:-null}" \
+              --arg release "$SINGLE_RELEASE_ID" \
               '{
                 customFields: ((if $state == "" then [] else [
                   {
@@ -120,7 +152,13 @@ jobs:
                     "$type": "StateIssueCustomField",
                     value: { name: $state }
                   }
-                ] end) + (if $release == null then [] else [$release] end))
+                ] end) + (if $release == "" then [] else [
+                  {
+                    name: "Target release",
+                    "$type": "SingleEnumIssueCustomField",
+                    value: { id: $release }
+                  }
+                ] end))
               }')
 
             RESPONSE=$(curl -s -w "\n%{http_code}" \
@@ -142,8 +180,8 @@ jobs:
             if [ -n "$STATE_TO_SET" ]; then
               echo "Moved $ISSUE_ID: '$STATE' -> '$TARGET_STATE' ($YOUTRACK_URL/issue/$ISSUE_ID)"
             fi
-            if [ -n "$RELEASE_FIELD" ]; then
-              echo "Added Target release '$RELEASE_NAME' to $ISSUE_ID ($YOUTRACK_URL/issue/$ISSUE_ID)"
+            if [ -n "$SINGLE_RELEASE_ID" ]; then
+              echo "Set Target release '$RELEASE_NAME' in $ISSUE_ID ($YOUTRACK_URL/issue/$ISSUE_ID)"
             fi
           done
 
