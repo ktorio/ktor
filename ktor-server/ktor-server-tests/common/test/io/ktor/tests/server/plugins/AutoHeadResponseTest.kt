@@ -9,6 +9,7 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.content.*
 import io.ktor.server.plugins.autohead.*
+import io.ktor.server.plugins.methodoverride.*
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -289,22 +290,80 @@ class AutoHeadResponseTest {
     }
 
     @Test
-    fun `explicit head route keeps failure status of nested routes`() = testHeadApplication {
+    fun `head request falls back to get route when explicit head route does not match`() = testHeadApplication {
         routing {
             route("/resource", HttpMethod.Head) {
                 param("id") {
                     handle {
+                        call.response.header("X-Handler", "head")
                         call.respond(HttpStatusCode.OK)
+                    }
+                }
+            }
+            get("/resource") {
+                call.response.header("X-Handler", "get")
+                call.respondText("Hello")
+            }
+        }
+
+        client.head("/resource?id=1").let { response ->
+            assertEquals("head", response.headers["X-Handler"])
+        }
+        client.head("/resource").let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("get", response.headers["X-Handler"])
+        }
+    }
+
+    @Test
+    fun `head request without explicit head routes fails as get request`() = testHeadApplication {
+        routing {
+            route("/resource") {
+                contentType(ContentType.Application.Json) {
+                    get {
+                        call.respondText("Hello")
+                    }
+                }
+            }
+            route("/resource") {
+                param("a") {
+                    param("b") {
+                        handle {
+                            call.respondText("Generic")
+                        }
                     }
                 }
             }
         }
 
-        client.head("/resource?id=1").let { response ->
-            assertEquals(HttpStatusCode.OK, response.status)
+        val getStatus = client.get("/resource?a=1") {
+            contentType(ContentType.Text.Plain)
+        }.status
+        val headStatus = client.head("/resource?a=1") {
+            contentType(ContentType.Text.Plain)
+        }.status
+        assertTrue(!getStatus.isSuccess())
+        assertEquals(getStatus, headStatus)
+    }
+
+    @Test
+    fun `explicit method override is respected`() = testHeadApplication {
+        install(XHttpMethodOverride)
+        routing {
+            get("/resource") {
+                call.response.header("X-Handler", "get")
+                call.respondText("Hello")
+            }
+            head("/resource") {
+                call.response.header("X-Handler", "head")
+                call.respond(HttpStatusCode.OK)
+            }
         }
-        client.head("/resource").let { response ->
-            assertEquals(HttpStatusCode.BadRequest, response.status)
+
+        client.head("/resource") {
+            header(HttpHeaders.XHttpMethodOverride, "GET")
+        }.let { response ->
+            assertEquals("get", response.headers["X-Handler"])
         }
     }
 

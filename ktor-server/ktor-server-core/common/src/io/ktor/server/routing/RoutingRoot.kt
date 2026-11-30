@@ -78,69 +78,28 @@ public class RoutingRoot(
 
     @OptIn(InternalAPI::class)
     public suspend fun interceptor(context: PipelineContext<Unit, PipelineCall>) {
-        val call = context.call
-        var explicitHeadFailure: HttpStatusCode? = null
-
-        // A HEAD request may be handled as GET (for example, by AutoHeadResponse).
-        // In this case, an explicit HEAD route takes precedence over the GET one.
-        if (call.request.isHeadHandledAsGet()) {
-            when (val headResult = resolveAsHead(call)) {
-                is RoutingResolveResult.Success -> if (headResult.route.hasHeadMethodSelector()) {
-                    executeResult(context, headResult.route, headResult.parameters)
-                    return
-                }
-
-                is RoutingResolveResult.Failure -> {
-                    // Keep a failure produced by a matched HEAD route (e.g., a missing parameter)
-                    // in case the call cannot be resolved as GET either.
-                    explicitHeadFailure = headResult.errorStatusCode.takeUnless {
-                        it == HttpStatusCode.NotFound || it == HttpStatusCode.MethodNotAllowed
-                    }
-                }
-            }
-        }
-
         // Fast path, if we can resolve the route entirely from the path and there are no tracers
         if (tracers.isEmpty()) {
-            val fast = tryResolveFast(call, call.request.httpMethod)
+            val call = context.call
+            val fast = try {
+                pathTree.tryResolve(call.request.path(), call.request.httpMethod)
+            } catch (cause: URLDecodeException) {
+                throw BadRequestException("Url decode failed for ${call.request.uri}", cause)
+            }
             if (fast != null) {
                 executeResult(context, fast.route, fast.parameters)
                 return
             }
         }
 
-        val resolveContext = RoutingResolveContext(this, call, tracers)
+        val resolveContext = RoutingResolveContext(this, context.call, tracers)
         when (val resolveResult = resolveContext.resolve()) {
             is RoutingResolveResult.Success ->
                 executeResult(context, resolveResult.route, resolveResult.parameters)
 
             is RoutingResolveResult.Failure ->
-                call.attributes.put(RoutingFailureStatusCode, explicitHeadFailure ?: resolveResult.errorStatusCode)
+                context.call.attributes.put(RoutingFailureStatusCode, resolveResult.errorStatusCode)
         }
-    }
-
-    private fun tryResolveFast(call: PipelineCall, method: HttpMethod): RoutingResolveResult.Success? = try {
-        pathTree.tryResolve(call.request.path(), method)
-    } catch (cause: URLDecodeException) {
-        throw BadRequestException("Url decode failed for ${call.request.uri}", cause)
-    }
-
-    private suspend fun resolveAsHead(call: PipelineCall): RoutingResolveResult {
-        if (tracers.isEmpty()) {
-            tryResolveFast(call, HttpMethod.Head)?.let { return it }
-        }
-        return RoutingResolveContext(this, call, tracers)
-            .apply { methodOverride = HttpMethod.Head }
-            .resolve()
-    }
-
-    private fun RoutingNode.hasHeadMethodSelector(): Boolean {
-        var node: RoutingNode? = this
-        while (node != null) {
-            if ((node.selector as? HttpMethodRouteSelector)?.method == HttpMethod.Head) return true
-            node = node.parent
-        }
-        return false
     }
 
     private suspend fun executeResult(

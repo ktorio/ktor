@@ -756,7 +756,7 @@ public data class HttpMethodRouteSelector(
         tryEvaluate(context, segmentIndex)
 
     override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
-        if (context.requestMethod == method) {
+        if (context.call.request.httpMethod == method) {
             return RouteSelectorEvaluation.Constant
         }
         return RouteSelectorEvaluation.FailedMethod
@@ -764,12 +764,6 @@ public data class HttpMethodRouteSelector(
 
     override fun toString(): String = "(method:${method.value})"
 }
-
-/**
- * Checks whether this HEAD request is handled as GET (for example, by AutoHeadResponse).
- */
-internal fun ApplicationRequest.isHeadHandledAsGet(): Boolean =
-    httpMethod == HttpMethod.Get && local.method == HttpMethod.Head
 
 /**
  * Evaluates a route against a header in the request.
