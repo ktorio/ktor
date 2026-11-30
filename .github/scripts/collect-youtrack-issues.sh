@@ -124,7 +124,8 @@ if [ "$TARGET_STATE" = "Fixed" ]; then
         ISSUE_TYPE=$(jq -r '.customFields[] | select(.name == "Type") | .value.name // empty' <<<"$BODY")
         case "$ISSUE_TYPE" in
             Bug|Feature|Task|"Security Problem"|Improvement)
-                if jq -e 'any(.customFields[]; .name == "Target release" and .value == null)' \
+                # An empty Target release is null in a single-value field and [] in a multi-value field.
+                if jq -e 'any(.customFields[]; .name == "Target release" and (.value == null or .value == []))' \
                     <<<"$BODY" > /dev/null; then
                     NEEDS_RELEASE=true
                 fi
