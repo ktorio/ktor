@@ -5,9 +5,9 @@
 package io.ktor.tests.server.jetty.jakarta
 
 import io.ktor.server.jetty.jakarta.bodyWriter
+import io.ktor.utils.io.pool.NoPoolImpl
 import io.ktor.utils.io.writeByteArray
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.eclipse.jetty.server.Response
@@ -16,6 +16,7 @@ import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -44,23 +45,38 @@ class JettyResponseBodyWriterTest {
     }
 
     @Test
-    fun `cancelled writer waits for Jetty to release the pending buffer`() = runTest {
+    fun `cancelled writer finishes while Jetty still owns the pending buffer`() = runTest {
         val callback = CompletableDeferred<Callback>()
-        val writer = bodyWriter(responseProxy { _, writeCallback -> callback.complete(writeCallback) })
+        val recycled = CompletableDeferred<ByteBuffer>()
+        val pool = object : NoPoolImpl<ByteBuffer>() {
+            override fun borrow(): ByteBuffer = ByteBuffer.allocate(32)
+
+            override fun recycle(instance: ByteBuffer) {
+                assertTrue(recycled.complete(instance), "Buffer recycled twice")
+            }
+        }
+        val bufferWritten = CompletableDeferred<ByteBuffer>()
+        val writer = bodyWriter(
+            responseProxy { buffer, writeCallback ->
+                bufferWritten.complete(buffer)
+                callback.complete(writeCallback)
+            },
+            pool
+        )
 
         writer.channel.writeByteArray(byteArrayOf(1))
         writer.channel.flush()
 
         val pendingWrite = callback.await()
         writer.job.cancel()
-        runCurrent()
         try {
-            assertFalse(writer.job.isCompleted)
+            withTimeout(5.seconds) { writer.job.join() }
+            assertFalse(recycled.isCompleted)
         } finally {
             pendingWrite.succeeded()
         }
 
-        withTimeout(5.seconds) { writer.job.join() }
+        assertSame(bufferWritten.await(), withTimeout(5.seconds) { recycled.await() })
     }
 }
 

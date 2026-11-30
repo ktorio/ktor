@@ -11,6 +11,7 @@ import io.ktor.server.jetty.jakarta.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.sse.*
 import io.ktor.server.test.base.*
 import io.ktor.util.*
 import io.ktor.utils.io.*
@@ -31,6 +32,7 @@ import org.eclipse.jetty.http2.frames.HeadersFrame
 import org.eclipse.jetty.http2.frames.ResetFrame
 import org.eclipse.jetty.io.Content
 import org.eclipse.jetty.server.Request
+import org.eclipse.jetty.util.Callback
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -345,6 +347,49 @@ class JettyClientDisconnectTest :
             held.reset(ResetFrame(held.id, ErrorCode.CANCEL_STREAM_ERROR.code)).await()
 
             assertCancelledByClose()
+        }
+    }
+
+    @Test
+    fun `cancelling a backpressured HTTP-2 SSE call aborts its stream`() = runTest {
+        val callJob = CompletableDeferred<Job>()
+        createAndStartServer {
+            install(HttpRequestLifecycle) { cancelCallOnClose = true }
+            get("/events") {
+                callJob.complete(call.coroutineContext.job)
+                call.respond(
+                    SSEServerContent(call) {
+                        send(data = "event")
+                        awaitCancellation()
+                    }
+                )
+            }
+        }
+
+        withHttp2Session(initialStreamWindow = 0) { session ->
+            val responseStarted = CompletableDeferred<Unit>()
+            val resetReceived = CompletableDeferred<Unit>()
+            session.newStream(
+                headers("/events"),
+                object : Stream.Listener {
+                    override fun onHeaders(stream: Stream, frame: HeadersFrame) {
+                        responseStarted.complete(Unit)
+                    }
+
+                    override fun onReset(stream: Stream, frame: ResetFrame, callback: Callback) {
+                        callback.succeeded()
+                        resetReceived.complete(Unit)
+                    }
+                }
+            ).await()
+
+            withTimeout(5.seconds) {
+                responseStarted.await()
+                val job = callJob.await()
+                job.cancel()
+                job.join()
+                resetReceived.await()
+            }
         }
     }
 

@@ -27,6 +27,7 @@ kotlin {
         jvmTest.dependencies {
             implementation(libs.kotlin.test.junit5)
             implementation(projects.ktorServerCore)
+            implementation(projects.ktorServerSse)
             implementation(projects.ktorServerTestBase)
             implementation(projects.ktorServerTestSuites)
             implementation(projects.ktorServerContentNegotiation)

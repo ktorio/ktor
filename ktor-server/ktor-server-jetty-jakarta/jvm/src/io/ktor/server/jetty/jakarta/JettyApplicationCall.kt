@@ -156,8 +156,7 @@ public class JettyApplicationCall(
         }
 
         private val responseBodyJob: Lazy<ReaderJob> = lazy {
-            val writeResponse = responseForWrite()
-            call.bodyWriter(writeResponse, waitForWriteOnCancellation = writeResponse !== response)
+            call.bodyWriter(responseForWrite())
         }
 
         override val headers: ResponseHeaders = object : ResponseHeaders() {
