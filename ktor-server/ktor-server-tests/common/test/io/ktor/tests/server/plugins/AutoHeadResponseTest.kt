@@ -167,6 +167,53 @@ class AutoHeadResponseTest {
         assertTrue(channel.isClosedForWrite)
     }
 
+    @Test
+    fun `explicit head route is used when AutoHeadResponse is installed`() = testHeadApplication {
+        routing {
+            route("/api") {
+                head("/v1") {
+                    call.respond(HttpStatusCode.NoContent)
+                }
+            }
+        }
+
+        client.head("/api/v1").let { response ->
+            assertEquals(HttpStatusCode.NoContent, response.status)
+        }
+    }
+
+    @Test
+    fun `explicit head route takes precedence over get route`() = testHeadApplication {
+        routing {
+            get("/") {
+                call.response.header("X-Handler", "get")
+                call.respondText("Hello")
+            }
+            head("/") {
+                call.response.header("X-Handler", "head")
+                call.respond(HttpStatusCode.OK)
+            }
+            get("/only-get") {
+                call.response.header("X-Handler", "get")
+                call.respondText("Hello")
+            }
+        }
+
+        client.head("/").let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("head", response.headers["X-Handler"])
+        }
+        client.get("/").let { response ->
+            assertEquals("get", response.headers["X-Handler"])
+            assertEquals("Hello", response.bodyAsText())
+        }
+        client.head("/only-get").let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("get", response.headers["X-Handler"])
+            assertEquals("", response.bodyAsText())
+        }
+    }
+
     private fun testHeadApplication(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         install(AutoHeadResponse)
         block()
