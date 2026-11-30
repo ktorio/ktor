@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.io.IOException
 import org.eclipse.jetty.server.Response
 import org.eclipse.jetty.util.Callback
@@ -18,7 +19,10 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 
-internal fun CoroutineScope.bodyWriter(response: Response): ReaderJob =
+internal fun CoroutineScope.bodyWriter(
+    response: Response,
+    waitForWriteOnCancellation: Boolean = true
+): ReaderJob =
     reader(CoroutineName("jetty-response-writer")) {
         var count = 0
         val buffer = bufferPool.borrow()
@@ -46,16 +50,19 @@ internal fun CoroutineScope.bodyWriter(response: Response): ReaderJob =
                     0 -> continue
                     else -> count += current
                 }
-                // Jetty owns the buffer until the write callback runs, even if the call is cancelled.
-                suspendCoroutine { cont ->
-                    continuation = cont
-                    response.write(
-                        channel.isClosedForRead,
-                        buffer.flip(),
-                        callback
-                    )
+                if (waitForWriteOnCancellation) {
+                    // A transport failure can cancel the call while Jetty still owns the buffer.
+                    suspendCoroutine { cont ->
+                        continuation = cont
+                        response.write(channel.isClosedForRead, buffer.flip(), callback)
+                    }
+                    currentCoroutineContext().ensureActive()
+                } else {
+                    suspendCancellableCoroutine { cont ->
+                        continuation = cont
+                        response.write(channel.isClosedForRead, buffer.flip(), callback)
+                    }
                 }
-                currentCoroutineContext().ensureActive()
                 buffer.compact()
             }
         } catch (cause: Throwable) {

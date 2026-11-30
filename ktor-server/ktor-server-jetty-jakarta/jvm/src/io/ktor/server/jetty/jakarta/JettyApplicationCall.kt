@@ -14,6 +14,7 @@ import io.ktor.http.parseQueryString
 import io.ktor.http.withEmptyStringForValuelessKeys
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
+import io.ktor.server.http.*
 import io.ktor.server.jetty.jakarta.JettyWebsocketConnection.Companion.upgradeAndAwait
 import io.ktor.server.request.RequestCookies
 import io.ktor.server.request.encodeParameters
@@ -53,24 +54,7 @@ public class JettyApplicationCall(
     override val response: JettyApplicationResponse =
         JettyApplicationResponse(
             jettyRequest.connectionMetaData.connection.endPoint,
-            object : Response.Wrapper(jettyResponse.request, jettyResponse) {
-                override fun write(last: Boolean, content: ByteBuffer?, callback: Callback) {
-                    super.write(
-                        last,
-                        content,
-                        object : Callback.Nested(callback) {
-                            override fun failed(cause: Throwable?) {
-                                // Jetty may report a transport failure only to the pending write callback.
-                                try {
-                                    onRequestFailure(cause)
-                                } finally {
-                                    super.failed(cause)
-                                }
-                            }
-                        }
-                    )
-                }
-            }
+            jettyResponse
         )
 
     internal var onRequestFailure: (Throwable?) -> Unit = {}
@@ -117,6 +101,30 @@ public class JettyApplicationCall(
         private val response: Response,
     ) : BaseApplicationResponse(this@JettyApplicationCall) {
 
+        private val failureAwareResponse: Response by lazy {
+            object : Response.Wrapper(response.request, response) {
+                override fun write(last: Boolean, content: ByteBuffer?, callback: Callback) {
+                    super.write(
+                        last,
+                        content,
+                        object : Callback.Nested(callback) {
+                            override fun failed(cause: Throwable?) {
+                                // Jetty may report a transport failure only to the pending write callback.
+                                try {
+                                    onRequestFailure(cause)
+                                } finally {
+                                    super.failed(cause)
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        private fun responseForWrite(): Response =
+            if (attributes.contains(HttpRequestCloseHandlerKey)) failureAwareResponse else response
+
         @Volatile
         private var completed: Boolean = false
 
@@ -138,7 +146,7 @@ public class JettyApplicationCall(
                 try {
                     if (!response.isCommitted) {
                         suspendCancellableCoroutine { continuation ->
-                            response.write(true, emptyBuffer, continuation.asCallback())
+                            responseForWrite().write(true, emptyBuffer, continuation.asCallback())
                         }
                     }
                 } catch (cause: Throwable) {
@@ -148,7 +156,8 @@ public class JettyApplicationCall(
         }
 
         private val responseBodyJob: Lazy<ReaderJob> = lazy {
-            call.bodyWriter(response)
+            val writeResponse = responseForWrite()
+            call.bodyWriter(writeResponse, waitForWriteOnCancellation = writeResponse !== response)
         }
 
         override val headers: ResponseHeaders = object : ResponseHeaders() {
@@ -176,7 +185,7 @@ public class JettyApplicationCall(
 
             // 3. Close response output
             suspendCancellableCoroutine { continuation ->
-                response.write(true, emptyBuffer, continuation.asCallback())
+                responseForWrite().write(true, emptyBuffer, continuation.asCallback())
             }
 
             // 4. Redirect socket I/O to jetty connection
@@ -196,7 +205,7 @@ public class JettyApplicationCall(
 
         override suspend fun respondFromBytes(bytes: ByteArray) {
             suspendCancellableCoroutine { continuation ->
-                response.write(true, ByteBuffer.wrap(bytes), continuation.asCallback())
+                responseForWrite().write(true, ByteBuffer.wrap(bytes), continuation.asCallback())
             }
         }
 
@@ -206,14 +215,14 @@ public class JettyApplicationCall(
             // The response is completed by the handler callback then.
             val last = response.headers.contains(HttpHeader.CONTENT_LENGTH)
             suspendCancellableCoroutine { continuation ->
-                response.write(last, emptyBuffer, continuation.asCallback())
+                responseForWrite().write(last, emptyBuffer, continuation.asCallback())
             }
         }
 
         @OptIn(InternalAPI::class)
         override suspend fun respondWriteChannelContent(content: OutgoingContent.WriteChannelContent) {
             when (content) {
-                is OutputStreamContent -> Content.Sink.asOutputStream(response).use { stream ->
+                is OutputStreamContent -> Content.Sink.asOutputStream(responseForWrite()).use { stream ->
                     content.writeTo(stream)
                 }
 
