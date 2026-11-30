@@ -83,13 +83,19 @@ jobs:
             fi
 
             RELEASE_TO_SET=""
+            RELEASE_IS_MULTI=false
             if [ "$TARGET_STATE" = "Fixed" ]; then
               ISSUE_TYPE=$(jq -r '.customFields[] | select(.name == "Type") | .value.name // empty' <<< "$BODY")
               case "$ISSUE_TYPE" in
                 Bug|Feature|Task|"Security Problem"|Improvement)
-                  if jq -e 'any(.customFields[]; .name == "Target release" and .value == null)' \
-                    <<< "$BODY" > /dev/null; then
+                  # An empty Target release is null in a single-value field and [] in a multi-value field.
+                  EMPTY_RELEASE=$(jq -r '.customFields[] | select(.name == "Target release") | .value
+                    | if . == null then "single" elif . == [] then "multi" else empty end' <<< "$BODY")
+                  if [ -n "$EMPTY_RELEASE" ]; then
                     RELEASE_TO_SET="$RELEASE_ID"
+                  fi
+                  if [ "$EMPTY_RELEASE" = "multi" ]; then
+                    RELEASE_IS_MULTI=true
                   fi
                   ;;
               esac
@@ -98,6 +104,7 @@ jobs:
             PAYLOAD=$(jq -n \
               --arg state "$TARGET_STATE" \
               --arg release "$RELEASE_TO_SET" \
+              --argjson multi "$RELEASE_IS_MULTI" \
               '{
                 customFields: ([
                   {
@@ -105,13 +112,19 @@ jobs:
                     "$type": "StateIssueCustomField",
                     value: { name: $state }
                   }
-                ] + (if $release != "" then [
+                ] + (if $release == "" then [] elif $multi then [
+                  {
+                    name: "Target release",
+                    "$type": "MultiEnumIssueCustomField",
+                    value: [{ id: $release }]
+                  }
+                ] else [
                   {
                     name: "Target release",
                     "$type": "SingleEnumIssueCustomField",
                     value: { id: $release }
                   }
-                ] else [] end))
+                ] end))
               }')
 
             RESPONSE=$(curl -s -w "\n%{http_code}" \
