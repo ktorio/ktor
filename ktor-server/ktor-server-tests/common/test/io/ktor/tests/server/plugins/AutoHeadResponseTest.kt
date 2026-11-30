@@ -263,6 +263,51 @@ class AutoHeadResponseTest {
         }
     }
 
+    @Test
+    fun `explicit head route selects nested routes as for a plain head request`() = testHeadApplication {
+        routing {
+            route("/resource", HttpMethod.Head) {
+                handle {
+                    call.response.header("X-Handler", "default")
+                    call.respond(HttpStatusCode.OK)
+                }
+                param("mode") {
+                    handle {
+                        call.response.header("X-Handler", "mode")
+                        call.respond(HttpStatusCode.OK)
+                    }
+                }
+            }
+        }
+
+        client.head("/resource?mode=x").let { response ->
+            assertEquals("mode", response.headers["X-Handler"])
+        }
+        client.head("/resource").let { response ->
+            assertEquals("default", response.headers["X-Handler"])
+        }
+    }
+
+    @Test
+    fun `explicit head route keeps failure status of nested routes`() = testHeadApplication {
+        routing {
+            route("/resource", HttpMethod.Head) {
+                param("id") {
+                    handle {
+                        call.respond(HttpStatusCode.OK)
+                    }
+                }
+            }
+        }
+
+        client.head("/resource?id=1").let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+        client.head("/resource").let { response ->
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+        }
+    }
+
     private fun testHeadApplication(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         install(AutoHeadResponse)
         block()

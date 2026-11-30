@@ -47,6 +47,14 @@ public class RoutingResolveContext(
      */
     public val hasTrailingSlash: Boolean
 
+    /**
+     * The HTTP method to resolve routes against instead of the request's one.
+     */
+    internal var methodOverride: HttpMethod? = null
+
+    internal val requestMethod: HttpMethod
+        get() = methodOverride ?: call.request.httpMethod
+
     private val trace: RoutingResolveTrace?
 
     // Lazily allocated by the DFS slow path. Skipped entirely when the constant-path fast
