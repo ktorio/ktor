@@ -48,9 +48,11 @@ private class OkHttpCallback(
     }
 
     override fun onResponse(call: Call, response: Response) {
-        // Nobody reads the response of a cancelled call, so close it to release the connection.
+        // Release the connection and fail as OkHttp does for an earlier cancellation. OkHttp can cancel the call
+        // on its own (call timeout, Dispatcher.cancelAll), so the coroutine may still be waiting.
         if (call.isCanceled()) {
             runCatching { response.close() }
+            continuation.resumeWithException(IOException("Canceled"))
             return
         }
 
