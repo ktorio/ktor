@@ -367,6 +367,31 @@ class AutoHeadResponseTest {
         }
     }
 
+    @Test
+    fun `explicit head route is resolved after other plugins prepare the call`() = testHeadApplication {
+        install(IgnoreTrailingSlash)
+        routing {
+            get("/resource") {
+                call.response.header("X-Handler", "get")
+                call.respondText("Hello")
+            }
+            head("/resource") {
+                call.response.header("X-Handler", "head")
+                call.respond(HttpStatusCode.OK)
+            }
+            head("/head-only") {
+                call.respond(HttpStatusCode.NoContent)
+            }
+        }
+
+        client.head("/resource/").let { response ->
+            assertEquals("head", response.headers["X-Handler"])
+        }
+        client.head("/head-only/").let { response ->
+            assertEquals(HttpStatusCode.NoContent, response.status)
+        }
+    }
+
     private fun testHeadApplication(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         install(AutoHeadResponse)
         block()
