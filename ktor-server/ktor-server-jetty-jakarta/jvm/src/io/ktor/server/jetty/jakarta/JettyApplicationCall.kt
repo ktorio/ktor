@@ -55,18 +55,16 @@ public class JettyApplicationCall(
 
     override val request: JettyApplicationRequest =
         JettyApplicationRequest(jettyRequest)
-    override val response: JettyApplicationResponse =
-        JettyApplicationResponse(
-            jettyRequest.connectionMetaData.connection.endPoint,
-            jettyResponse
-        )
+    private val endPoint: EndPoint = jettyRequest.connectionMetaData.connection.endPoint
+
+    override val response: JettyApplicationResponse = JettyApplicationResponse(endPoint, jettyResponse)
 
     /**
      * Cancels the call through [HttpRequestCloseHandlerKey] when Jetty reports a transport disconnect.
      * Jetty reports failures to its request failure listener, pending reads, or pending write callbacks.
      */
     internal fun onRequestFailure(cause: Throwable?) {
-        if (cause.isTransportDisconnect()) {
+        if (cause.isTransportDisconnect(endPoint)) {
             attributes.getOrNull(HttpRequestCloseHandlerKey)?.invoke()
         }
     }
@@ -250,9 +248,10 @@ public class JettyApplicationCall(
     }
 }
 
-internal fun Throwable?.isTransportDisconnect(): Boolean = when (this) {
-    // Jetty's HTTP parser can report a protocol error as a subtype of EOFException.
-    is HttpException -> false
+private fun Throwable?.isTransportDisconnect(endPoint: EndPoint): Boolean = when (this) {
+    // Jetty reports an HTTP/1 body cut short by the client and a malformed body with the same early EOF exception.
+    // Only a disconnect shuts down the connection's input.
+    is HttpException -> this is EOFException && endPoint.isInputShutdown
 
     is EOFException, is SocketException, is ClosedChannelException -> true
 

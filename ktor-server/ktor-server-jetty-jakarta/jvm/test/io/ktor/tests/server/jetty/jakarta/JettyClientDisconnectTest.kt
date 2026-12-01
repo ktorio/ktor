@@ -139,6 +139,29 @@ class JettyClientDisconnectTest :
     }
 
     @Test
+    fun `an HTTP-1 client closing during a pending request body read cancels the call`() = runTest {
+        assertHttp1BodyReadDisconnectCancels(reset = false)
+    }
+
+    @Test
+    fun `an HTTP-1 client resetting during a pending request body read cancels the call`() = runTest {
+        assertHttp1BodyReadDisconnectCancels(reset = true)
+    }
+
+    // Jetty reports this as an early EOF, the same exception it uses for a malformed body.
+    private suspend fun assertHttp1BodyReadDisconnectCancels(reset: Boolean) {
+        startServer()
+
+        Socket("localhost", port).use { socket ->
+            socket.send("POST /hold HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\npart")
+            withTimeout(5.seconds) { handlerStarted.await() }
+            if (reset) socket.setSoLinger(true, 0)
+        }
+
+        assertCancelledByClose()
+    }
+
+    @Test
     @OptIn(InternalAPI::class)
     fun `a malformed request body reaches the handler as a protocol error`() = runTest {
         val reading = CompletableDeferred<Unit>()
