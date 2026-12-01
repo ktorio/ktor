@@ -25,17 +25,16 @@ public abstract class NettyApplicationRequest(
 
     @OptIn(InternalAPI::class)
     public final override val queryParameters: Parameters by lazy(LazyThreadSafetyMode.NONE) {
-        val queryStartIndex = uri.indexOf('?').takeIf { it != -1 } ?: return@lazy Parameters.Empty
         try {
-            parseQueryString(uri, startIndex = queryStartIndex + 1).withEmptyStringForValuelessKeys()
+            QueryString(uri, decode = true)
         } catch (cause: URLDecodeException) {
             throw BadRequestException("Url decode failed for query parameters of $uri", cause)
         }
     }
 
+    @OptIn(InternalAPI::class)
     override val rawQueryParameters: Parameters by lazy(LazyThreadSafetyMode.NONE) {
-        val queryStartIndex = uri.indexOf('?').takeIf { it != -1 } ?: return@lazy Parameters.Empty
-        parseQueryString(uri, startIndex = queryStartIndex + 1, decode = false)
+        QueryString(uri, decode = false)
     }
 
     override val cookies: RequestCookies = NettyApplicationRequestCookies(this)
