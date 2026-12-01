@@ -95,6 +95,8 @@ public suspend fun HttpClient.webSocketSession(
 /**
  * Opens a [block] with [DefaultClientWebSocketSession].
  *
+ * The session is closed after [block] and all its child coroutines complete.
+ *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.webSocket)
  */
 public suspend fun HttpClient.webSocket(
@@ -109,18 +111,26 @@ public suspend fun HttpClient.webSocket(
         request()
     }
 
-    session.body<DefaultClientWebSocketSession, Unit> {
+    session.body<DefaultClientWebSocketSession, Unit> { webSocketSession ->
         try {
-            block(it)
+            // wait for block's child coroutines before closing
+            coroutineScope {
+                block(DefaultClientWebSocketSession(webSocketSession.call, webSocketSession, coroutineContext))
+            }
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            // The block canceled its own scope: close the session normally.
         } finally {
-            it.close()
-            it.incoming.cancel()
+            webSocketSession.close()
+            webSocketSession.incoming.cancel()
         }
     }
 }
 
 /**
  * Opens a [block] with [DefaultClientWebSocketSession].
+ *
+ * The session is closed after [block] and all its child coroutines complete.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.webSocket)
  */
@@ -144,6 +154,8 @@ public suspend fun HttpClient.webSocket(
 
 /**
  * Opens a [block] with [DefaultClientWebSocketSession].
+ *
+ * The session is closed after [block] and all its child coroutines complete.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.webSocket)
  */
@@ -171,6 +183,8 @@ public suspend fun HttpClient.webSocket(
 /**
  * Opens a [block] with [DefaultClientWebSocketSession].
  *
+ * The session is closed after [block] and all its child coroutines complete.
+ *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.ws)
  */
 public suspend fun HttpClient.ws(
@@ -185,6 +199,8 @@ public suspend fun HttpClient.ws(
 /**
  * Opens a [block] with [DefaultClientWebSocketSession].
  *
+ * The session is closed after [block] and all its child coroutines complete.
+ *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.ws)
  */
 public suspend fun HttpClient.ws(
@@ -194,6 +210,8 @@ public suspend fun HttpClient.ws(
 
 /**
  * Opens a [block] with [DefaultClientWebSocketSession].
+ *
+ * The session is closed after [block] and all its child coroutines complete.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.ws)
  */
@@ -205,6 +223,8 @@ public suspend fun HttpClient.ws(
 
 /**
  * Opens a [block] with secure [DefaultClientWebSocketSession].
+ *
+ * The session is closed after [block] and all its child coroutines complete.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.wss)
  */
@@ -223,6 +243,8 @@ public suspend fun HttpClient.wss(
 /**
  * Opens a [block] with secure [DefaultClientWebSocketSession].
  *
+ * The session is closed after [block] and all its child coroutines complete.
+ *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.wss)
  */
 public suspend fun HttpClient.wss(
@@ -239,6 +261,8 @@ public suspend fun HttpClient.wss(
 
 /**
  * Opens a [block] with secure [DefaultClientWebSocketSession].
+ *
+ * The session is closed after [block] and all its child coroutines complete.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.wss)
  */

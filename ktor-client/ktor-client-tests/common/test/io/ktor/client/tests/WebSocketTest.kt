@@ -297,6 +297,39 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
     }
 
     @Test
+    fun testWebSocketClosesAfterChildJobsComplete() = clientTests {
+        config {
+            install(WebSockets)
+        }
+
+        test { client ->
+            var echo: String? = null
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
+                launch {
+                    delay(100.milliseconds)
+                    send(Frame.Text("from child"))
+                    echo = (incoming.receive() as Frame.Text).readText()
+                }
+            }
+            assertEquals("from child", echo)
+        }
+    }
+
+    @Test
+    fun testWebSocketCancelFromBlockClosesSession() = clientTests {
+        config {
+            install(WebSockets)
+        }
+
+        test { client ->
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
+                cancel()
+                awaitCancellation()
+            }
+        }
+    }
+
+    @Test
     fun testCancellingScope() = clientTests(except("Curl")) {
         config {
             install(WebSockets)
