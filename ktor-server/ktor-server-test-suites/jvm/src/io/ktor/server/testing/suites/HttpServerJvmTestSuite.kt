@@ -4,6 +4,7 @@
 
 package io.ktor.server.testing.suites
 
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import io.ktor.http.cio.*
 import io.ktor.http.content.*
@@ -464,6 +465,20 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
 
             assertTrue { "Server: BRS" in response }
             assertFalse { "Server: Ktor/debug" in response }
+        }
+    }
+
+    @Test
+    fun testQueryParameters() = io.ktor.test.runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText(call.queryParameters["Foo"] ?: "Missing")
+            }
+        }
+
+        withUrl("/?foo=bar") {
+            assertEquals(200, status.value)
+            assertEquals("bar", bodyAsText())
         }
     }
 
