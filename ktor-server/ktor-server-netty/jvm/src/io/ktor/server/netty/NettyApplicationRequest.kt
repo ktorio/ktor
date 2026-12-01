@@ -11,34 +11,25 @@ import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.request.*
 import io.ktor.utils.io.*
 import io.netty.channel.*
-import io.netty.handler.codec.http.*
 import kotlinx.coroutines.*
-import java.lang.IllegalArgumentException
 import kotlin.coroutines.*
 
 public abstract class NettyApplicationRequest(
     call: PipelineCall,
     override val coroutineContext: CoroutineContext,
     public val context: ChannelHandlerContext,
-    private val requestBodyChannel: ByteReadChannel,
+    requestBodyChannel: ByteReadChannel,
     protected val uri: String,
     internal val keepAlive: Boolean
 ) : BaseApplicationRequest(call), CoroutineScope {
 
-    public final override val queryParameters: Parameters = object : Parameters {
-        private val decoder = QueryStringDecoder(uri, HttpConstants.DEFAULT_CHARSET, true, 1024, true)
-        override val caseInsensitiveName: Boolean get() = true
-        override fun getAll(name: String) = decodeParams()[name]
-        override fun names() = decodeParams().keys
-        override fun entries() = decodeParams().entries
-        override fun isEmpty() = decodeParams().isEmpty()
-
-        private fun decodeParams(): Map<String, List<String>> {
-            try {
-                return decoder.parameters()
-            } catch (cause: IllegalArgumentException) {
-                throw BadRequestException("Unable to decode query parameters", cause = cause)
-            }
+    @OptIn(InternalAPI::class)
+    public final override val queryParameters: Parameters by lazy(LazyThreadSafetyMode.NONE) {
+        val queryStartIndex = uri.indexOf('?').takeIf { it != -1 } ?: return@lazy Parameters.Empty
+        try {
+            parseQueryString(uri, startIndex = queryStartIndex + 1).withEmptyStringForValuelessKeys()
+        } catch (cause: URLDecodeException) {
+            throw BadRequestException("Url decode failed for query parameters of $uri", cause)
         }
     }
 

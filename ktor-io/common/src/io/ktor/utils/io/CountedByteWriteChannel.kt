@@ -33,7 +33,7 @@ public class CountedByteWriteChannel(private val delegate: ByteWriteChannel) : B
     override suspend fun flush() {
         flushedCount += writeBuffer.size
         delegate.flush()
-        initial = writeBuffer.size
+        initial = if (delegate.isClosedForWrite) 0 else writeBuffer.size
     }
 
     override suspend fun flushAndClose() {
