@@ -6,7 +6,6 @@ package io.ktor.server.netty
 
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
-import io.ktor.server.netty.cio.READ_CHUNK_SIZE
 import io.ktor.server.netty.http1.*
 import io.ktor.server.netty.http2.*
 import io.netty.channel.ChannelHandlerContext
@@ -268,13 +267,7 @@ public class NettyChannelInitializer(
                             enabledProtocols = it.toTypedArray()
                         }
                     }
-                    val sslHandler = SslHandler(sslEngine)
-                    if (enableHttp2) {
-                        // Http2WriteCoalescingHandler already gathers writes into contiguous buffers.
-                        // Any wrapDataSize > 0 makes SslHandler coalesce again, which allocates more.
-                        sslHandler.setWrapDataSize(0)
-                    }
-                    addLast("ssl", sslHandler)
+                    addLast("ssl", SslHandler(sslEngine))
 
                     if (enableHttp2 && alpnProvider != null) {
                         addLast(NegotiatedPipelineInitializer())
@@ -306,7 +299,9 @@ public class NettyChannelInitializer(
                     runningLimit
                 )
 
-                if (pipeline.get(SslHandler::class.java) != null) {
+                pipeline.get(SslHandler::class.java)?.let { sslHandler ->
+                    // buffering already takes place in Http2WriteCoalescingHandler
+                    sslHandler.setWrapDataSize(0)
                     pipeline.addLast(Http2WriteCoalescingHandler())
                 }
                 pipeline.addLast(Http2MultiplexCodecBuilder.forServer(handler).build())

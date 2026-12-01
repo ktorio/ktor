@@ -4,6 +4,7 @@
 
 package io.ktor.server.netty
 
+import io.ktor.server.netty.cio.READ_CHUNK_SIZE
 import io.netty.buffer.ByteBuf
 import io.netty.channel.ChannelDuplexHandler
 import io.netty.channel.ChannelHandlerContext
@@ -15,12 +16,12 @@ import io.netty.util.concurrent.PromiseNotifier
  * before they reach the TLS handler, so it never has to merge a composite buffer into a heap array.
  * Must be placed between the SSL handler and the HTTP/2 codec.
  */
-internal class Http2WriteCoalescingHandler(private val capacity: Int = 16384) : ChannelDuplexHandler() {
+internal class Http2WriteCoalescingHandler(private val capacity: Int = READ_CHUNK_SIZE) : ChannelDuplexHandler() {
     private var pending: ByteBuf? = null
     private val promises = ArrayList<ChannelPromise>()
 
     override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
-        if (msg !is ByteBuf || msg.readableBytes() > capacity) {
+        if (msg !is ByteBuf || msg.readableBytes() >= capacity) {
             flushPending(ctx)
             ctx.write(msg, promise)
             return

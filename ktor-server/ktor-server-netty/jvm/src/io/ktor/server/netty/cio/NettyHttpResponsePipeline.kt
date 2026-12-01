@@ -27,15 +27,14 @@ import kotlinx.coroutines.launch
 import kotlinx.io.readAtMostTo
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
-import java.util.concurrent.atomic.AtomicBoolean as JavaAtomicBoolean
 
 private const val UNFLUSHED_LIMIT = 65536
 
 // Matches the default HTTP/2 max frame size, so each write is a single contiguous buffer that fills one frame.
 // Smaller writes get coalesced by Netty into CompositeByteBufs, whose nioBuffer() copies into heap arrays.
 internal const val READ_CHUNK_SIZE = 16384
-private val http2FlushScheduledKey =
-    AttributeKey.valueOf<Http2FlushCoalescer>("ktor.netty.http2.flushScheduled")
+private val http2FlushCoalescerKey =
+    AttributeKey.valueOf<Http2FlushCoalescer>("ktor.netty.http2.flushCoalescer")
 
 /**
  * Contains methods for handling HTTP responses with Netty.
@@ -312,9 +311,13 @@ internal class NettyHttpResponsePipeline(
         val buffer = context.alloc().ioBuffer(size)
         val channel = response.responseChannel
         val start = buffer.writerIndex()
-
-        channel.readFully(buffer.nioBuffer(start, buffer.writableBytes()))
-        buffer.writerIndex(start + size)
+        try {
+            channel.readFully(buffer.nioBuffer(start, buffer.writableBytes()))
+            buffer.writerIndex(start + size)
+        } catch (e: Exception) {
+            buffer.release()
+            throw e
+        }
 
         val future = context.write(call.prepareMessage(buffer, true))
         isDataNotFlushed.compareAndSet(expect = false, update = true)
@@ -388,7 +391,6 @@ internal class NettyHttpResponsePipeline(
                 buf.release()
                 continue
             }
-            buf.writerIndex(idx + rc)
             unflushedBytes += rc
 
             val responseMessage = call.prepareMessage(buf, false)
@@ -418,7 +420,7 @@ private fun ChannelHandlerContext.flushCoalesced() {
     }
 
     val parent = streamChannel.parent()
-    val attribute = parent.attr(http2FlushScheduledKey)
+    val attribute = parent.attr(http2FlushCoalescerKey)
     val coalescer = attribute.get() ?: attribute.setIfAbsent(Http2FlushCoalescer(parent)) ?: attribute.get()!!
     coalescer.flush()
 }
@@ -431,28 +433,18 @@ private fun ChannelHandlerContext.writeAndFlushCoalesced(message: Any): ChannelF
     return future
 }
 
-private class Http2FlushCoalescer(private val parent: Channel) {
-    private val flushScheduled = JavaAtomicBoolean()
-    private val additionalFlushRequested = JavaAtomicBoolean()
-    private val flushTask = Runnable { runFlush() }
+private class Http2FlushCoalescer(private val parent: Channel) : Runnable {
+    private var flushScheduled = false
 
     fun flush() {
-        if (flushScheduled.compareAndSet(false, true)) {
-            parent.eventLoop().execute(flushTask)
-        } else if (!parent.eventLoop().inEventLoop()) {
-            additionalFlushRequested.set(true)
-        }
+        if (flushScheduled) return
+        flushScheduled = true
+        parent.eventLoop().execute(this)
     }
 
-    private fun runFlush() {
-        try {
-            parent.flush()
-        } finally {
-            flushScheduled.set(false)
-            if (additionalFlushRequested.getAndSet(false) && flushScheduled.compareAndSet(false, true)) {
-                parent.eventLoop().execute(flushTask)
-            }
-        }
+    override fun run() {
+        flushScheduled = false
+        parent.flush()
     }
 }
 
