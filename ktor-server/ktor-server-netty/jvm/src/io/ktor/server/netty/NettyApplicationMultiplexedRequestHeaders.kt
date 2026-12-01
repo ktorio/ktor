@@ -20,15 +20,20 @@ internal class NettyApplicationMultiplexedRequestHeaders(
 
     private fun isPseudo(name: CharSequence): Boolean = name.isNotEmpty() && name[0] == ':'
 
-    override fun get(name: String): String? = headers.get(name.normalized())?.toString()
+    override fun get(name: String): String? =
+        if (isPseudo(name)) null else headers.get(name.normalized())?.toString()
 
-    override fun contains(name: String): Boolean = headers.contains(name.normalized())
+    override fun contains(name: String): Boolean = !isPseudo(name) && headers.contains(name.normalized())
 
     override fun contains(name: String, value: String): Boolean =
-        headers.getAll(name.normalized()).any { it.toString().equals(value, ignoreCase = true) }
+        !isPseudo(name) && headers.getAll(name.normalized()).any { it.toString().equals(value, ignoreCase = true) }
 
     override fun getAll(name: String): List<String>? =
-        headers.getAll(name.normalized()).map { it.toString() }.takeIf { it.isNotEmpty() }
+        if (isPseudo(name)) {
+            null
+        } else {
+            headers.getAll(name.normalized()).map { it.toString() }.takeIf { it.isNotEmpty() }
+        }
 
     override fun names(): Set<String> {
         val result = LinkedHashSet<String>()
@@ -38,10 +43,7 @@ internal class NettyApplicationMultiplexedRequestHeaders(
 
     override fun entries(): Set<Map.Entry<String, List<String>>> =
         names().mapTo(LinkedHashSet()) { name ->
-            object : Map.Entry<String, List<String>> {
-                override val key: String get() = name
-                override val value: List<String> get() = headers.getAll(name).map { it.toString() }
-            }
+            java.util.AbstractMap.SimpleImmutableEntry(name, headers.getAll(name).map { it.toString() })
         }
 
     override fun forEach(body: (String, List<String>) -> Unit) {
