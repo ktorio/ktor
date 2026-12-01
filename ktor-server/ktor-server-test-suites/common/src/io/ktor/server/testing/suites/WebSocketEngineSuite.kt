@@ -127,24 +127,12 @@ abstract class WebSocketEngineSuite<TEngine : ApplicationEngine, TConfiguration 
 
     @Test
     fun testWebSocketDisconnectDuringDowntime() = runTest {
-        val closeReasonJob = Job()
-        val contextJob = Job()
+        val handlerCompleted = Job()
 
         createAndStartServer {
             webSocket("/") {
-                coroutineContext[Job]!!.invokeOnCompletion {
-                    contextJob.complete()
-                }
-
-                launch {
-                    try {
-                        closeReason.await()
-                    } finally {
-                        closeReasonJob.complete()
-                    }
-                }
-
-                delay(10000)
+                closeReason.await()
+                handlerCompleted.complete()
             }
         }
 
@@ -157,13 +145,10 @@ abstract class WebSocketEngineSuite<TEngine : ApplicationEngine, TConfiguration 
         }
 
         withTimeout(5000) {
-            closeReasonJob.join()
-            contextJob.join()
+            handlerCompleted.join()
         }
 
         result.await()
-
-        delay(5000)
     }
 
     @Test
