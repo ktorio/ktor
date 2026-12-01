@@ -37,6 +37,8 @@ public val AutoHeadResponse: ApplicationPlugin<Unit> = createApplicationPlugin("
     // Runs after all plugins have prepared the call, so the routing state matches the one used by routing itself
     on(BeforeRouting) { call ->
         if (!call.attributes.contains(HandledAsGetKey) || !hasExplicitHeadRoutes) return@on
+        // Another plugin may have changed the method after the rewrite
+        if (call.request.origin.method != HttpMethod.Get) return@on
         call.mutableOriginConnectionPoint.method = HttpMethod.Head
         if (!call.resolvesToExplicitHeadRoute()) {
             call.mutableOriginConnectionPoint.method = HttpMethod.Get

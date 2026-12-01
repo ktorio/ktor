@@ -8,6 +8,8 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.content.*
+import io.ktor.server.application.*
+import io.ktor.server.plugins.*
 import io.ktor.server.plugins.autohead.*
 import io.ktor.server.plugins.methodoverride.*
 import io.ktor.server.plugins.statuspages.*
@@ -389,6 +391,35 @@ class AutoHeadResponseTest {
         }
         client.head("/head-only/").let { response ->
             assertEquals(HttpStatusCode.NoContent, response.status)
+        }
+    }
+
+    @Test
+    fun `method changes made by plugins installed later are preserved`() = testHeadApplication {
+        install(
+            createApplicationPlugin("RewriteToPost") {
+                onCall { call ->
+                    if (call.request.headers["X-Rewrite"] != null) {
+                        call.mutableOriginConnectionPoint.method = HttpMethod.Post
+                    }
+                }
+            }
+        )
+        routing {
+            post("/resource") {
+                call.response.header("X-Handler", "post")
+                call.respond(HttpStatusCode.OK)
+            }
+            head("/other") {
+                call.respond(HttpStatusCode.OK)
+            }
+        }
+
+        client.head("/resource") {
+            header("X-Rewrite", "true")
+        }.let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("post", response.headers["X-Handler"])
         }
     }
 
