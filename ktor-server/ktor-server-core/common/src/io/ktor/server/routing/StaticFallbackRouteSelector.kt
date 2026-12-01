@@ -4,13 +4,17 @@
 
 package io.ktor.server.routing
 
-import io.ktor.utils.io.InternalAPI
-
 /**
- * Marks a static content route. It consumes no path segments, so it is transparent to routing resolution.
+ * Adds lower priority to a route so that it can be used as a fallback.
+ * Consumes no segments; used by static content routes.
  */
-@OptIn(InternalAPI::class)
-internal object StaticContentSelector : TransparentRouteSelector() {
+internal object StaticContentSelector : RouteSelector() {
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        RouteSelectorEvaluation.Success(quality = RouteSelectorEvaluation.qualityTailcard)
+
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
 
     override fun toString(): String = "(static-content)"
 }

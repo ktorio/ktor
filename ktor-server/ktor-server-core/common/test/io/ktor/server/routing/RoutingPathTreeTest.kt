@@ -58,7 +58,7 @@ class RoutingPathTreeTest {
             val pathTree = RoutingPathTree.build(root)
             assertNotNull(pathTree.tryResolve("/health", HttpMethod.Get))
             assertNotNull(pathTree.tryResolve("/users/1", HttpMethod.Get))
-            assertNotNull(pathTree.tryResolve("/static/a/b.txt", HttpMethod.Get))
+            assertNull(pathTree.tryResolve("/static/a/b.txt", HttpMethod.Get))
         }
     }
 
