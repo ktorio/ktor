@@ -72,6 +72,7 @@ projects {
             +"ktor-server-compression" including {
                 +"ktor-server-compression-zstd"
             }
+            +"ktor-server-concurrency-limit"
             +"ktor-server-conditional-headers"
             +"ktor-server-content-negotiation"
             +"ktor-server-cors"
