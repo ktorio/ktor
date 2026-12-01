@@ -31,18 +31,7 @@ internal class NettyHttp2ApplicationRequest(
     keepAlive = true
 ) {
 
-    override val engineHeaders: Headers by lazy {
-        Headers.build {
-            nettyHeaders.forEach { (name, value) ->
-                if (name.isNotEmpty() && name[0] != ':') {
-                    append(
-                        name.toString(),
-                        value.toString()
-                    )
-                }
-            }
-        }
-    }
+    override val engineHeaders: Headers = NettyApplicationMultiplexedRequestHeaders(nettyHeaders)
 
     @OptIn(ObsoleteCoroutinesApi::class)
     val contentActor = actor(
