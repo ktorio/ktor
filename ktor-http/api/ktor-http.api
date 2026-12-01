@@ -1001,6 +1001,11 @@ public final class io/ktor/http/QueryKt {
 	public static final fun withEmptyStringForValuelessKeys (Lio/ktor/http/Parameters;)Lio/ktor/http/Parameters;
 }
 
+public final class io/ktor/http/QueryStringParametersKt {
+	public static final fun QueryString (Ljava/lang/String;ZI)Lio/ktor/http/Parameters;
+	public static synthetic fun QueryString$default (Ljava/lang/String;ZIILjava/lang/Object;)Lio/ktor/http/Parameters;
+}
+
 public final class io/ktor/http/RangeUnits : java/lang/Enum {
 	public static final field Bytes Lio/ktor/http/RangeUnits;
 	public static final field None Lio/ktor/http/RangeUnits;
