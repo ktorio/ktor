@@ -1744,8 +1744,6 @@ final val io.ktor.server.http.content/isDecompressionSuppressed // io.ktor.serve
     final fun (io.ktor.server.application/ApplicationCall).<get-isDecompressionSuppressed>(): kotlin/Boolean // io.ktor.server.http.content/isDecompressionSuppressed.<get-isDecompressionSuppressed>|<get-isDecompressionSuppressed>@io.ktor.server.application.ApplicationCall(){}[0]
 final val io.ktor.server.http/HttpRequestCloseHandlerKey // io.ktor.server.http/HttpRequestCloseHandlerKey|{}HttpRequestCloseHandlerKey[0]
     final fun <get-HttpRequestCloseHandlerKey>(): io.ktor.util/AttributeKey<kotlin/Function0<kotlin/Unit>> // io.ktor.server.http/HttpRequestCloseHandlerKey.<get-HttpRequestCloseHandlerKey>|<get-HttpRequestCloseHandlerKey>(){}[0]
-final val io.ktor.server.http/HttpRequestCloseSignalKey // io.ktor.server.http/HttpRequestCloseSignalKey|{}HttpRequestCloseSignalKey[0]
-    final fun <get-HttpRequestCloseSignalKey>(): io.ktor.util/AttributeKey<kotlinx.coroutines/Deferred<kotlin/Unit>> // io.ktor.server.http/HttpRequestCloseSignalKey.<get-HttpRequestCloseSignalKey>|<get-HttpRequestCloseSignalKey>(){}[0]
 final val io.ktor.server.http/HttpRequestLifecycle // io.ktor.server.http/HttpRequestLifecycle|{}HttpRequestLifecycle[0]
     final fun <get-HttpRequestLifecycle>(): io.ktor.server.application/RouteScopedPlugin<io.ktor.server.http/HttpRequestLifecycleConfig> // io.ktor.server.http/HttpRequestLifecycle.<get-HttpRequestLifecycle>|<get-HttpRequestLifecycle>(){}[0]
 final val io.ktor.server.logging/mdcProvider // io.ktor.server.logging/mdcProvider|@io.ktor.server.application.Application{}mdcProvider[0]

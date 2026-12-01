@@ -9,9 +9,7 @@ import io.ktor.server.application.hooks.*
 import io.ktor.util.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.ensureActive
 
 /**
  * Configuration for the [HttpRequestLifecycle] plugin.
@@ -48,13 +46,6 @@ public class HttpRequestLifecycleConfig internal constructor() {
  */
 @InternalAPI
 public val HttpRequestCloseHandlerKey: AttributeKey<() -> Unit> = AttributeKey<() -> Unit>("HttpRequestCloseHandler")
-
-/**
- * An engine signal that completes when the engine detects a disconnect or stream reset.
- * It can complete before [HttpRequestLifecycle] registers the call's close handler.
- */
-@InternalAPI
-public val HttpRequestCloseSignalKey: AttributeKey<Deferred<Unit>> = AttributeKey("HttpRequestCloseSignal")
 
 /**
  * A plugin that manages the HTTP request lifecycle, particularly handling client disconnections.
@@ -117,19 +108,12 @@ public val HttpRequestLifecycle: RouteScopedPlugin<HttpRequestLifecycleConfig> =
         ) {
             return@on
         }
-        val closeHandler: () -> Unit = {
+        call.attributes.put(HttpRequestCloseHandlerKey) {
             val cause = CancellationException(
                 "Call context was cancelled by `HttpRequestLifecycle` plugin",
                 ConnectionClosedException()
             )
             call.coroutineContext.cancel(cause)
-        }
-        call.attributes.put(HttpRequestCloseHandlerKey, closeHandler)
-        call.attributes.getOrNull(HttpRequestCloseSignalKey)?.let { signal ->
-            signal.invokeOnCompletion { cause ->
-                if (cause == null) closeHandler()
-            }
-            call.coroutineContext.ensureActive()
         }
     }
 }

@@ -6,6 +6,10 @@ package io.ktor.server.jetty.jakarta
 
 import io.ktor.utils.io.*
 import io.ktor.utils.io.pool.ObjectPool
+import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.getAndUpdate
+import kotlinx.atomicfu.update
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -14,8 +18,6 @@ import org.eclipse.jetty.server.Response
 import org.eclipse.jetty.util.Callback
 import org.eclipse.jetty.util.thread.Invocable
 import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -24,51 +26,19 @@ internal fun CoroutineScope.bodyWriter(
     pool: ObjectPool<ByteBuffer> = bufferPool
 ): ReaderJob =
     reader(CoroutineName("jetty-response-writer")) {
-        var count = 0
-        val responseBuffer = ResponseWriteBuffer(pool)
-        val buffer = responseBuffer.buffer
-        var continuation: Continuation<Unit>? = null
-        val callback = object : Callback {
-            override fun succeeded() {
-                responseBuffer.writeFinished()
-                continuation?.resume(Unit)
-            }
-            override fun failed(x: Throwable?) {
-                responseBuffer.writeFinished()
-                val cause = x ?: IOException("Failed to write body")
-                channel.cancel(cause)
-                // Resume the writer coroutine exceptionally, otherwise it stays suspended
-                // forever when the client aborts mid-write: the reader job never completes,
-                // and structured concurrency then retains the handler job, the application
-                // call, the Jetty exchange and the borrowed buffer for every aborted response.
-                continuation?.resumeWithException(cause)
-            }
-            override fun getInvocationType(): Invocable.InvocationType =
-                Invocable.InvocationType.NON_BLOCKING
-        }
+        val writer = ResponseBufferWriter(response, pool)
         try {
             while (true) {
-                when (val current = channel.readAvailable(buffer)) {
+                when (channel.readAvailable(writer.buffer)) {
                     -1 -> break
                     0 -> continue
-                    else -> count += current
                 }
-                suspendCancellableCoroutine { cont ->
-                    continuation = cont
-                    responseBuffer.writeStarted()
-                    try {
-                        response.write(channel.isClosedForRead, buffer.flip(), callback)
-                    } catch (cause: Throwable) {
-                        responseBuffer.writeFinished()
-                        throw cause
-                    }
-                }
-                buffer.compact()
+                writer.write(last = channel.isClosedForRead)
             }
         } catch (cause: Throwable) {
             channel.cancel(cause)
         } finally {
-            responseBuffer.writerFinished()
+            writer.close()
             runCatching {
                 if (!response.isCommitted) {
                     response.write(true, emptyBuffer, Callback.NOOP)
@@ -77,25 +47,55 @@ internal fun CoroutineScope.bodyWriter(
         }
     }
 
-/** The writer may finish on cancellation before Jetty returns the buffer through the write callback. */
-private class ResponseWriteBuffer(private val pool: ObjectPool<ByteBuffer>) {
+/**
+ * Writes a pooled [buffer] to a Jetty [response], one write at a time.
+ *
+ * The writer may finish on cancellation before Jetty completes a pending write,
+ * so the buffer returns to the pool only once both the writer and Jetty have released it.
+ */
+private class ResponseBufferWriter(
+    private val response: Response,
+    private val pool: ObjectPool<ByteBuffer>,
+) : Callback {
     val buffer: ByteBuffer = pool.borrow()
-    private val owners = AtomicInteger(WRITER)
+    private val owners = atomic(WRITER)
 
-    fun writeStarted() {
-        owners.getAndUpdate { it or JETTY }
+    @Volatile
+    private var continuation: CancellableContinuation<Unit>? = null
+
+    suspend fun write(last: Boolean) {
+        suspendCancellableCoroutine { cont ->
+            continuation = cont
+            owners.update { it or JETTY }
+            try {
+                response.write(last, buffer.flip(), this)
+            } catch (cause: Throwable) {
+                release(JETTY)
+                throw cause
+            }
+        }
+        buffer.compact()
     }
 
-    fun writeFinished() {
-        if (owners.getAndUpdate { it and WRITER } == JETTY) {
-            pool.recycle(buffer)
-        }
+    fun close() = release(WRITER)
+
+    override fun succeeded() {
+        release(JETTY)
+        continuation?.resume(Unit)
     }
 
-    fun writerFinished() {
-        if (owners.getAndUpdate { it and JETTY } == WRITER) {
-            pool.recycle(buffer)
-        }
+    // Resuming on failure lets the writer job complete when the client aborts mid-write,
+    // so it does not retain the handler job, the call, and the Jetty exchange.
+    override fun failed(cause: Throwable?) {
+        release(JETTY)
+        continuation?.resumeWithException(cause ?: IOException("Failed to write body"))
+    }
+
+    override fun getInvocationType(): Invocable.InvocationType =
+        Invocable.InvocationType.NON_BLOCKING
+
+    private fun release(owner: Int) {
+        if (owners.getAndUpdate { it and owner.inv() } == owner) pool.recycle(buffer)
     }
 
     private companion object {

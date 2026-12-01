@@ -24,13 +24,17 @@ import io.ktor.util.cio.ChannelWriteException
 import io.ktor.utils.io.*
 import io.ktor.utils.io.pool.ByteBufferPool
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.eclipse.jetty.http.HttpException
 import org.eclipse.jetty.http.HttpHeader
 import org.eclipse.jetty.io.Content
 import org.eclipse.jetty.io.EndPoint
 import org.eclipse.jetty.server.Request
 import org.eclipse.jetty.server.Response
 import org.eclipse.jetty.util.Callback
+import java.io.EOFException
+import java.net.SocketException
 import java.nio.ByteBuffer
+import java.nio.channels.ClosedChannelException
 import java.util.concurrent.Executor
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
@@ -57,7 +61,15 @@ public class JettyApplicationCall(
             jettyResponse
         )
 
-    internal var onRequestFailure: (Throwable?) -> Unit = {}
+    /**
+     * Cancels the call through [HttpRequestCloseHandlerKey] when Jetty reports a transport disconnect.
+     * Jetty reports failures to its request failure listener, pending reads, or pending write callbacks.
+     */
+    internal fun onRequestFailure(cause: Throwable?) {
+        if (cause.isTransportDisconnect()) {
+            attributes.getOrNull(HttpRequestCloseHandlerKey)?.invoke()
+        }
+    }
 
     init {
         putResponseAttribute()
@@ -69,7 +81,7 @@ public class JettyApplicationCall(
 
         private val requestBodyChannel: ByteReadChannel by lazy {
             if (upgraded) return@lazy ByteReadChannel.Empty
-            call.bodyReader(request, call.application.log, idleTimeout, onRequestFailure).channel
+            call.bodyReader(request, call.application.log, idleTimeout, ::onRequestFailure).channel
         }
 
         override val cookies: RequestCookies = object : RequestCookies(this@JettyApplicationRequest) {
@@ -236,4 +248,13 @@ public class JettyApplicationCall(
             response.status = statusCode.value
         }
     }
+}
+
+internal fun Throwable?.isTransportDisconnect(): Boolean = when (this) {
+    // Jetty's HTTP parser can report a protocol error as a subtype of EOFException.
+    is HttpException -> false
+
+    is EOFException, is SocketException, is ClosedChannelException -> true
+
+    else -> false
 }

@@ -6,21 +6,15 @@ package io.ktor.server.jetty.jakarta
 
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
-import io.ktor.server.http.*
 import io.ktor.util.cio.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
-import org.eclipse.jetty.http.HttpException
 import org.eclipse.jetty.http.HttpStatus
-import org.eclipse.jetty.http2.HTTP2Connection
 import org.eclipse.jetty.server.Handler
 import org.eclipse.jetty.server.Request
 import org.eclipse.jetty.server.Response
 import org.eclipse.jetty.util.Callback
-import java.io.EOFException
-import java.net.SocketException
-import java.nio.channels.ClosedChannelException
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -75,32 +69,10 @@ internal class JettyKtorHandler(
         try {
             val application = applicationProvider()
 
-            val closeSignal = CompletableDeferred<Unit>()
             val callbackCompleted = AtomicBoolean(false)
             fun completeCallback(action: () -> Unit) {
                 if (callbackCompleted.compareAndSet(false, true)) {
-                    closeSignal.cancel()
                     action()
-                }
-            }
-
-            val onRequestFailure: (Throwable?) -> Unit = { cause ->
-                if (cause.isTransportDisconnect()) closeSignal.complete(Unit)
-            }
-            request.addFailureListener(onRequestFailure)
-            // Jetty skips registration if the failure is already recorded. Check the stream after
-            // registering so an earlier reset is also observed, without reading request content.
-            val connection = request.connectionMetaData.connection
-            if (connection is HTTP2Connection) {
-                request.id.toIntOrNull()?.let { streamId ->
-                    val stream = connection.session.getStream(streamId)
-                    val endPoint = connection.endPoint
-                    if (
-                        stream == null || stream.isReset ||
-                        (stream.isResetOrFailed && (endPoint.isInputShutdown || endPoint.isOutputShutdown))
-                    ) {
-                        closeSignal.complete(Unit)
-                    }
                 }
             }
 
@@ -114,8 +86,7 @@ internal class JettyKtorHandler(
                     coroutineContext = currentCoroutineContext(),
                     idleTimeout = configuration.idleTimeout
                 )
-                call.onRequestFailure = onRequestFailure
-                call.attributes.put(HttpRequestCloseSignalKey, closeSignal)
+                request.addFailureListener(call::onRequestFailure)
 
                 try {
                     pipeline.execute(call)
@@ -164,13 +135,4 @@ internal class JettyKtorHandler(
             callback.failed(throwable)
         }
     }
-}
-
-private fun Throwable?.isTransportDisconnect(): Boolean = when (this) {
-    // Jetty's HTTP parser can report a protocol error as a subtype of EOFException.
-    is HttpException -> false
-
-    is EOFException, is SocketException, is ClosedChannelException -> true
-
-    else -> false
 }

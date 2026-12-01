@@ -812,7 +812,6 @@ public final class io/ktor/server/http/HttpRequestLifecycleConfig {
 
 public final class io/ktor/server/http/HttpRequestLifecycleKt {
 	public static final fun getHttpRequestCloseHandlerKey ()Lio/ktor/util/AttributeKey;
-	public static final fun getHttpRequestCloseSignalKey ()Lio/ktor/util/AttributeKey;
 	public static final fun getHttpRequestLifecycle ()Lio/ktor/server/application/RouteScopedPlugin;
 }
 
