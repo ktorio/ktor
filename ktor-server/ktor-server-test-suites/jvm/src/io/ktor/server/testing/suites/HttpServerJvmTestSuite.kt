@@ -469,7 +469,7 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
     }
 
     @Test
-    fun testQueryParameters() = io.ktor.test.runTest {
+    fun testQueryParametersAreCaseInsensitive() = runTest {
         createAndStartServer {
             get("/") {
                 call.respondText(call.queryParameters["Foo"] ?: "Missing")
@@ -486,6 +486,7 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
     fun testMalformedQueryParameterEncodingReturnsBadRequest() = runTest {
         createAndStartServer {
             get("/") {
+                call.request.queryParameters["foo"]
                 call.respond(HttpStatusCode.OK)
             }
         }
