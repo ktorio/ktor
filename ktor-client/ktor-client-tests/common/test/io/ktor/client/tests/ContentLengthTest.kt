@@ -42,13 +42,10 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
         }
     }
 
-    // KTOR-9936: JVM and Native validate representation length against the empty body.
     // KTOR-9937: OkHttp waits for the representation bytes on a keep-alive connection.
     // KTOR-8377: Browser engines remove Content-Length from GET responses.
     @Test
-    fun `304 response ignores representation content length`() = clientTests(
-        except("web.browser:*", "jvm:*", "native:*")
-    ) {
+    fun `304 response ignores representation content length`() = clientTests(except("web.browser:*", "OkHttp")) {
         test { client ->
             client.get("$TEST_SERVER/content/no-body?status=304&length=150")
                 .assertResponse(HttpStatusCode.NotModified, contentLength = 150)
