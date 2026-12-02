@@ -8,6 +8,7 @@ import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.sessions.*
+import io.ktor.utils.io.*
 import kotlin.reflect.*
 
 /**
@@ -27,12 +28,17 @@ public class SessionAuthenticationProvider<T : Any> private constructor(
 ) : AuthenticationProvider(config) {
     public val type: KClass<T> = config.type
 
-    private val sessionName: String? = config.sessionName
+    /**
+     * The name of the session this provider authenticates, or `null` when the session is resolved by its [type].
+     */
+    @InternalAPI
+    public val sessionName: String? = config.sessionName
 
     private val challengeFunction: SessionAuthChallengeFunction<T> = config.challengeFunction
 
     private val validator: AuthenticationFunction<T> = config.validator
 
+    @OptIn(InternalAPI::class)
     override suspend fun onAuthenticate(context: AuthenticationContext) {
         val call = context.call
         val session = if (sessionName == null) {
