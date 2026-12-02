@@ -28,12 +28,7 @@ public class SessionsConfig {
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.sessions.SessionsConfig.register)
      */
     public fun register(provider: SessionProvider<*>) {
-        registered.firstOrNull { it.name == provider.name }?.let { alreadyRegistered ->
-            throw IllegalArgumentException(
-                "There is already registered session provider with " +
-                    "name ${provider.name}: $alreadyRegistered"
-            )
-        }
+        registered.requireNameNotRegistered(provider.name)
 
         registered.firstOrNull { it.type == provider.type }?.let { alreadyRegistered ->
             throw IllegalArgumentException(
@@ -43,5 +38,13 @@ public class SessionsConfig {
         }
 
         registered.add(provider)
+    }
+}
+
+internal fun List<SessionProvider<*>>.requireNameNotRegistered(name: String) {
+    firstOrNull { it.name == name }?.let { alreadyRegistered ->
+        throw IllegalArgumentException(
+            "There is already registered session provider with name $name: $alreadyRegistered"
+        )
     }
 }

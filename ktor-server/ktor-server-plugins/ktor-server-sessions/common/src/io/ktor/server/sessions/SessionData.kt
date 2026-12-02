@@ -82,6 +82,11 @@ public interface CurrentSession {
 internal interface StatefulSession : CurrentSession {
 
     /**
+     * Session providers of the [Sessions] installation that created this session.
+     */
+    val providers: List<SessionProvider<*>>
+
+    /**
      * Iterates over session data items and writes them to the application call.
      * The session cannot be modified after this is called.
      * This is called after the session data is sent to the response.
@@ -194,6 +199,8 @@ internal data class SessionData(
     val providerData: Map<String, SessionProviderData<*>>
 ) : StatefulSession {
 
+    override val providers: List<SessionProvider<*>> = providerData.values.map { it.provider }
+
     private var committed = false
 
     override suspend fun sendSessionData(call: ApplicationCall, onEach: (String) -> Unit) {
@@ -205,7 +212,7 @@ internal data class SessionData(
     }
 
     override fun findName(type: KClass<*>): String {
-        return providerData.values.map { it.provider }.findNameFor(type)
+        return providers.findNameFor(type)
     }
 
     override fun set(name: String, value: Any?) {
@@ -297,7 +304,7 @@ internal data class SessionProviderData<S : Any>(
 
 internal val SessionDataKey = AttributeKey<StatefulSession>("SessionKey")
 
-private fun ApplicationCall.reportMissingSession(): Nothing {
+internal fun ApplicationCall.reportMissingSession(): Nothing {
     application.plugin(Sessions) // ensure the plugin is installed
     throw SessionNotYetConfiguredException()
 }

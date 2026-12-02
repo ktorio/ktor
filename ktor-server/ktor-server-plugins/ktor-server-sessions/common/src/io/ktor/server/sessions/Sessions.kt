@@ -15,6 +15,23 @@ import kotlin.concurrent.Volatile
 @InternalAPI
 public val SessionProvidersKey: AttributeKey<List<SessionProvider<*>>> = AttributeKey("SessionProvidersKey")
 
+/**
+ * Session providers of the [Sessions] installation that serves this call.
+ */
+@InternalAPI
+public val ApplicationCall.sessionProviders: List<SessionProvider<*>>
+    get() = attributes.getOrNull(SessionDataKey)?.providers.orEmpty()
+
+internal val ApplicationCall.requiredSessionProviders: List<SessionProvider<*>>
+    get() = attributes.getOrNull(SessionDataKey)?.providers ?: reportMissingSession()
+
+/**
+ * Session providers of the [Sessions] installation that serves this route.
+ */
+@InternalAPI
+public val Route.sessionProviders: List<SessionProvider<*>>
+    get() = findSessionProviderRegistry()?.providers.orEmpty()
+
 internal val LOGGER = KtorSimpleLogger("io.ktor.server.sessions.Sessions")
 
 internal class SessionProviderRegistry(initial: List<SessionProvider<*>>) {
@@ -23,12 +40,7 @@ internal class SessionProviderRegistry(initial: List<SessionProvider<*>>) {
         private set
 
     fun register(provider: SessionProvider<*>) {
-        providers.firstOrNull { it.name == provider.name }?.let { alreadyRegistered ->
-            throw IllegalArgumentException(
-                "There is already registered session provider with " +
-                    "name ${provider.name}: $alreadyRegistered"
-            )
-        }
+        providers.requireNameNotRegistered(provider.name)
         providers = providers + provider
     }
 }
@@ -38,7 +50,7 @@ private val SessionProviderRegistryKey = AttributeKey<SessionProviderRegistry>("
 @OptIn(InternalAPI::class)
 private fun Application.exposeSessionProviders(providers: List<SessionProvider<*>>) {
     val exposed = attributes.getOrNull(SessionProvidersKey).orEmpty()
-    attributes.put(SessionProvidersKey, exposed + providers.filter { it !in exposed })
+    attributes.put(SessionProvidersKey, exposed + providers)
 }
 
 /**
@@ -61,12 +73,9 @@ public fun Route.installOrExtendSessions(configure: SessionsConfig.() -> Unit) {
 }
 
 private fun Route.findSessionProviderRegistry(): SessionProviderRegistry? {
-    var current: Route? = this
-    while (current != null) {
-        current.attributes.getOrNull(SessionProviderRegistryKey)?.let { return it }
-        current = current.parent
-    }
-    return application.attributes.getOrNull(SessionProviderRegistryKey)
+    return generateSequence(this) { it.parent }
+        .firstNotNullOfOrNull { it.attributes.getOrNull(SessionProviderRegistryKey) }
+        ?: application.attributes.getOrNull(SessionProviderRegistryKey)
 }
 
 /**

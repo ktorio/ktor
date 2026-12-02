@@ -400,7 +400,20 @@ class OAuthFlowTest {
     }
 
     @Test
-    fun `oauth callback rotates session id planted before login`() = testApplication {
+    fun `oauth callback rotates session id planted before login`() = testSessionIdRotation()
+
+    @Test
+    fun `oauth callback rotates session id when a sibling route has a by-value session of the same name`() =
+        testSessionIdRotation(pathPrefix = "/account") {
+            route("/shop") {
+                install(Sessions) { cookie<OAuthSession>("user_session") }
+            }
+        }
+
+    private fun testSessionIdRotation(
+        pathPrefix: String = "",
+        siblingRoutes: Route.() -> Unit = {},
+    ) = testApplication {
         val storage = SessionStorageMemory()
         val testClient = createClient { install(HttpCookies) }
         val oauth = oauth2Session<OAuthPrincipal, OAuthSession>("test-oauth") {
@@ -425,34 +438,38 @@ class OAuthFlowTest {
         mockOAuthServices()
 
         routing {
-            install(oauth)
-            authenticateWith(oauth.session) {
-                get("/protected") { call.respondText(call.principal.token) }
+            siblingRoutes()
+            route(pathPrefix) {
+                install(oauth)
+                authenticateWith(oauth.session) {
+                    get("/protected") { call.respondText(call.principal.token) }
+                }
             }
         }
 
         // The attacker completes a login of their own to get a session ID known to them.
-        val attackerCallback = performOAuthFlow(testClient)
+        val attackerCallback = performOAuthFlow(testClient, "$pathPrefix/login", "$pathPrefix/callback")
         assertEquals(HttpStatusCode.OK, attackerCallback.status)
         val plantedId = attackerCallback.setCookie().first { it.name == "user_session" }.value
 
         // The victim completes a login while the attacker's session ID is planted in their cookies.
         val victim = createClient {}
-        val victimLogin = victim.get("/login")
+        val victimLogin = victim.get("$pathPrefix/login")
         val params = parseQueryString(victimLogin.bodyAsText())
-        val victimCallback = victim.get("/callback?code=${params["code"]!!}&state=${params["state"]!!}") {
-            header(HttpHeaders.Cookie, "user_session=$plantedId")
-        }
+        val victimCallback =
+            victim.get("$pathPrefix/callback?code=${params["code"]!!}&state=${params["state"]!!}") {
+                header(HttpHeaders.Cookie, "user_session=$plantedId")
+            }
         assertEquals(HttpStatusCode.OK, victimCallback.status)
         val rotatedId = victimCallback.setCookie().first { it.name == "user_session" }.value
 
         assertNotEquals(plantedId, rotatedId, "authenticated session must not be stored under a pre-login session ID")
         assertFailsWith<NoSuchElementException>("planted session ID must be invalidated") { storage.read(plantedId) }
 
-        val replay = victim.get("/protected") { header(HttpHeaders.Cookie, "user_session=$plantedId") }
+        val replay = victim.get("$pathPrefix/protected") { header(HttpHeaders.Cookie, "user_session=$plantedId") }
         assertEquals(HttpStatusCode.Unauthorized, replay.status)
 
-        val victimAccess = victim.get("/protected") { header(HttpHeaders.Cookie, "user_session=$rotatedId") }
+        val victimAccess = victim.get("$pathPrefix/protected") { header(HttpHeaders.Cookie, "user_session=$rotatedId") }
         assertEquals(HttpStatusCode.OK, victimAccess.status)
     }
 

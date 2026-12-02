@@ -54,8 +54,7 @@ internal class SessionAuthenticationSchemeExtension<S : Any>(
         }
 
         val sessionType = sessionTypeInfo.type
-        val providers = route.application.attributes.getOrNull(SessionProvidersKey).orEmpty()
-        val provider = providers.firstOrNull { it.name == name && it.type == sessionType }
+        val provider = route.sessionProviders.firstOrNull { it.name == name && it.type == sessionType }
         checkNotNull(provider) {
             "Sessions are installed, but no session provider named `$name` of type `${sessionType.simpleName}` " +
                 "is registered. Install the scheme with Route.install(SessionAuthenticationScheme<*, *>) " +

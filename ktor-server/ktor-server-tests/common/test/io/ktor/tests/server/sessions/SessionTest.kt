@@ -213,6 +213,37 @@ class SessionTest {
     }
 
     @Test
+    fun `session id is resolved within the route serving the call`() = testApplication {
+        routing {
+            route("/a") {
+                install(Sessions) {
+                    cookie<TestUserSession>(cookieName)
+                }
+            }
+
+            route("/b") {
+                install(Sessions) {
+                    cookie<TestUserSession>(cookieName, SessionStorageMemory())
+                }
+                get("/1") {
+                    call.sessions.set(TestUserSession("id1", emptyList()))
+                    call.respondText("ok")
+                }
+                get("/2") {
+                    assertEquals(call.sessionId, call.sessionId<TestUserSession>())
+                    call.respondText(call.sessionId.orEmpty())
+                }
+            }
+        }
+
+        val sessionId = assertNotNull(client.get("/b/1").cookies[cookieName], "No session cookie found").value
+        val response = client.get("/b/2") {
+            header(HttpHeaders.Cookie, "$cookieName=$sessionId")
+        }
+        assertEquals(sessionId, response.bodyAsText())
+    }
+
+    @Test
     fun testRoutesIsolation() = testApplication {
         val sessionA = TestUserSession("id1", listOf("a"))
         val sessionB = TestUserSessionB("id2", listOf("b"))
