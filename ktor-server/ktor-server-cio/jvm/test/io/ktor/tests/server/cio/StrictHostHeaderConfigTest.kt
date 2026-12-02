@@ -10,7 +10,7 @@ import io.ktor.server.config.*
 import io.ktor.server.engine.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import java.net.Socket
 import kotlin.test.*
 
@@ -19,17 +19,17 @@ private const val MISSING_HOST_REQUEST = "GET / HTTP/1.1\r\nConnection: close\r\
 class StrictHostHeaderConfigTest {
 
     @Test
-    fun testStrictHostHeaderIsEnabledByDefault() = runBlocking {
+    fun testStrictHostHeaderIsEnabledByDefault() = runTest {
         assertStatus(configValue = null, request = MISSING_HOST_REQUEST, expectedStatus = 400)
     }
 
     @Test
-    fun testStrictHostHeaderCanBeDisabled() = runBlocking {
+    fun testStrictHostHeaderCanBeDisabled() = runTest {
         assertStatus(configValue = "false", request = MISSING_HOST_REQUEST, expectedStatus = 200)
     }
 
     @Test
-    fun testEmptyHostHeaderIsRejectedForOptionsAsterisk() = runBlocking {
+    fun testEmptyHostHeaderIsRejectedForOptionsAsterisk() = runTest {
         assertStatus(
             configValue = null,
             request = "OPTIONS * HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n",
@@ -38,7 +38,7 @@ class StrictHostHeaderConfigTest {
     }
 
     @Test
-    fun testDuplicateHostHeaderIsRejectedWhenStrictValidationIsDisabled() = runBlocking {
+    fun testDuplicateHostHeaderIsRejectedWhenStrictValidationIsDisabled() = runTest {
         assertStatus(
             configValue = "false",
             request = "GET / HTTP/1.1\r\nHost: first\r\nHost: second\r\nConnection: close\r\n\r\n",

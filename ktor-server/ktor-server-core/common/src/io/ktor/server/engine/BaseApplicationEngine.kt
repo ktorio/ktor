@@ -9,7 +9,6 @@ import io.ktor.http.*
 import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.http.content.*
-import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.util.date.*
@@ -81,72 +80,12 @@ public abstract class BaseApplicationEngine(
     }
 }
 
-private const val STRICT_HOST_HEADER_PROPERTY = "ktor.deployment.strictHostHeader"
-private const val HTTP_1_1 = "HTTP/1.1"
-
-private val HOST_HEADER_FORBIDDEN_CHARACTERS = setOf('/', '?', '#', '@', ',')
-
 private suspend fun PipelineContext<Unit, PipelineCall>.verifyHostHeader(strict: Boolean) {
-    val hostHeaders = call.request.headers.getAll(HttpHeaders.Host)
+    if (call.hasValidHostHeader(strict)) return
 
-    if (hostHeaders != null && hostHeaders.size > 1) {
-        rejectBadRequest()
-        return
-    }
-
-    if (!strict) return
-
-    val host = hostHeaders?.singleOrNull()
-
-    if (host == null) {
-        if (call.request.httpVersion == HTTP_1_1) {
-            rejectBadRequest()
-        }
-        return
-    }
-
-    if (!isValidHostHeader(host)) {
-        rejectBadRequest()
-    }
-}
-
-private suspend fun PipelineContext<Unit, PipelineCall>.rejectBadRequest() {
     call.respond(HttpStatusCode.BadRequest)
     finish()
 }
-
-// Engines validate the Host header with different strictness, so keep the check here
-// to guarantee the same behaviour for every engine.
-private fun isValidHostHeader(value: String): Boolean {
-    if (value.isEmpty()) return false
-
-    val hasInvalidCharacter = value.any {
-        it in HOST_HEADER_FORBIDDEN_CHARACTERS || it.isWhitespace() || it.code < 0x20 || it.code == 0x7f
-    }
-    if (hasInvalidCharacter) return false
-
-    if (value.startsWith("[")) {
-        val closingBracket = value.indexOf(']')
-        if (closingBracket <= 1) return false
-
-        val literal = value.substring(0, closingBracket + 1)
-        if (!hostIsIp(literal)) return false
-
-        val remainder = value.substring(closingBracket + 1)
-        return remainder.isEmpty() || (remainder.startsWith(':') && remainder.substring(1).isValidPort())
-    }
-
-    val colonIndex = value.indexOf(':')
-    if (colonIndex != value.lastIndexOf(':')) return false
-    if (colonIndex == 0) return false
-    if (colonIndex == -1) return true
-
-    val host = value.substring(0, colonIndex)
-    return host.isNotEmpty() && value.substring(colonIndex + 1).isValidPort()
-}
-
-private fun String.isValidPort(): Boolean =
-    isNotEmpty() && all { it in '0'..'9' } && toIntOrNull()?.let { it in 1..65535 } == true
 
 private class StartupInfo {
     var isFirstLoading = true

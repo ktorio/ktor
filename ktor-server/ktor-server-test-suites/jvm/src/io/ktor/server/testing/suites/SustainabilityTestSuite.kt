@@ -510,77 +510,7 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
 
     @Test
     @Http1Only
-    fun testMissingHostHeaderIsRejected() = runTest {
-        createAndStartServer {
-            get("/") {
-                call.respondText("Hello, world!", ContentType.Text.Plain)
-            }
-        }
-
-        socket {
-            assertBadRequestOrClosed("GET / HTTP/1.1\r\nConnection: close\r\n\r\n")
-        }
-    }
-
-    @Test
-    @Http1Only
-    fun testEmptyHostHeaderIsRejected() = runTest {
-        createAndStartServer {
-            get("/") {
-                call.respondText("Hello, world!", ContentType.Text.Plain)
-            }
-        }
-
-        socket {
-            assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n")
-        }
-    }
-
-    @Test
-    @Http1Only
-    fun testCommaSeparatedHostHeaderIsRejected() = runTest {
-        createAndStartServer {
-            get("/") {
-                call.respondText("Hello, world!", ContentType.Text.Plain)
-            }
-        }
-
-        socket {
-            assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost: localhost:$port, evil.com\r\nConnection: close\r\n\r\n")
-        }
-    }
-
-    @Test
-    @Http1Only
-    fun testHostHeaderWithUserInfoIsRejected() = runTest {
-        createAndStartServer {
-            get("/") {
-                call.respondText("Hello, world!", ContentType.Text.Plain)
-            }
-        }
-
-        socket {
-            assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost: user@localhost:$port\r\nConnection: close\r\n\r\n")
-        }
-    }
-
-    @Test
-    @Http1Only
-    fun testHostHeaderWithPathIsRejected() = runTest {
-        createAndStartServer {
-            get("/") {
-                call.respondText("Hello, world!", ContentType.Text.Plain)
-            }
-        }
-
-        socket {
-            assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost: localhost:$port/path\r\nConnection: close\r\n\r\n")
-        }
-    }
-
-    @Test
-    @Http1Only
-    fun testMalformedHostHeaderValuesAreRejected() = runTest {
+    fun testInvalidHostHeadersAreRejected() = runTest {
         createAndStartServer {
             get("/") {
                 call.respondText("Hello, world!", ContentType.Text.Plain)
@@ -588,39 +518,29 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
         }
 
         listOf(
-            "localhost:",
-            "localhost:abc",
-            "localhost:65536",
-            "[::1",
-            "[::gg]",
-            ":8080"
-        ).forEach { host ->
+            "GET / HTTP/1.1\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:$port, evil.com\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: user@localhost:$port\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:$port/path\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: example.com|evil\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:abc\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:65536\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: :8080\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::1\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::gg]\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [:::]\r\nConnection: close\r\n\r\n"
+        ).forEach { request ->
             socket {
-                assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n")
+                assertBadRequestOrClosed(request)
             }
         }
     }
 
     @Test
     @Http1Only
-    fun testMissingHostHeaderIsAllowedForHttp10() = runTest {
-        createAndStartServer {
-            get("/") {
-                call.respondText("Hello, world!", ContentType.Text.Plain)
-            }
-        }
-
-        socket {
-            assertEquals(
-                HttpStatusCode.OK.value,
-                requestStatus("GET / HTTP/1.0\r\nConnection: close\r\n\r\n")
-            )
-        }
-    }
-
-    @Test
-    @Http1Only
-    fun testValidHostHeaderValuesAreAccepted() = runTest {
+    fun testValidHostHeadersAreAccepted() = runTest {
         createAndStartServer {
             get("/") {
                 call.respondText("Hello, world!", ContentType.Text.Plain)
@@ -628,17 +548,18 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
         }
 
         listOf(
-            "localhost:$port",
-            "127.0.0.1:$port",
-            "[::1]:$port",
-            "[::1]",
-            "localhost"
-        ).forEach { host ->
+            "GET / HTTP/1.1\r\nHost: localhost:$port\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::1]\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::1]:$port\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::ffff:192.0.2.1]\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.0\r\nConnection: close\r\n\r\n"
+        ).forEach { request ->
             socket {
                 assertEquals(
                     HttpStatusCode.OK.value,
-                    requestStatus("GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"),
-                    "Unexpected status for Host: $host"
+                    requestStatus(request),
+                    "Unexpected status for ${request.replace("\r\n", " ")}"
                 )
             }
         }
@@ -648,7 +569,8 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
         val status = requestStatusOrNull(request)
         assertTrue(
             status == null || status == HttpStatusCode.BadRequest.value,
-            "Expected 400 Bad Request or a closed connection, but got ${status ?: "no status"}"
+            "Expected 400 Bad Request or a closed connection for ${request.lineSequence().first()}, " +
+                "but got ${status ?: "no status"}"
         )
     }
 
