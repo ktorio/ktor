@@ -592,6 +592,7 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
             "localhost:abc",
             "localhost:65536",
             "[::1",
+            "[::gg]",
             ":8080"
         ).forEach { host ->
             socket {

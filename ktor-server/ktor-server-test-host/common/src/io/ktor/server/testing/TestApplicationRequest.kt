@@ -118,7 +118,7 @@ public class TestApplicationRequest(
 
     internal fun addHeaderIfAbsent(name: String, value: String) {
         val map = headersMap ?: throw Exception("Headers were already acquired for this request")
-        if (map[name].isNullOrEmpty()) {
+        if (map.keys.none { it.equals(name, ignoreCase = true) }) {
             map[name] = mutableListOf(value)
         }
     }

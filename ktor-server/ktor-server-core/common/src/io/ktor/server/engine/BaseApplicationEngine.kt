@@ -129,6 +129,9 @@ private fun isValidHostHeader(value: String): Boolean {
         val closingBracket = value.indexOf(']')
         if (closingBracket <= 1) return false
 
+        val literal = value.substring(0, closingBracket + 1)
+        if (!hostIsIp(literal)) return false
+
         val remainder = value.substring(closingBracket + 1)
         return remainder.isEmpty() || (remainder.startsWith(':') && remainder.substring(1).isValidPort())
     }

@@ -89,6 +89,25 @@ class TestApplicationTest {
         assertEquals("value_1", response.headers["response_header"])
     }
 
+    @Test
+    fun testLowercaseHostHeaderIsNotDuplicated() = testApplication {
+        application {
+            routing {
+                get("/") {
+                    val hostValues = call.request.headers.getAll(HttpHeaders.Host).orEmpty()
+                    call.respondText(hostValues.joinToString(","))
+                }
+            }
+        }
+
+        val response = client.get("/") {
+            header("host", "example.com")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("example.com", response.bodyAsText())
+    }
+
     @Test // KTOR-7682
     fun testApplicationBlockStartBeforeClientCall() = runTest(timeout = 5.seconds) {
         val application = TestApplication {
