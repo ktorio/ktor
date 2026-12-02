@@ -36,6 +36,8 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Proxy
+import java.net.Socket
+import java.net.SocketException
 import java.net.URL
 import java.util.*
 import java.util.concurrent.*
@@ -503,6 +505,172 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
                     skipHttpResponseContent(contentLength)
                 }
             }
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testMissingHostHeaderIsRejected() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        socket {
+            assertBadRequestOrClosed("GET / HTTP/1.1\r\nConnection: close\r\n\r\n")
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testEmptyHostHeaderIsRejected() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        socket {
+            assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n")
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testCommaSeparatedHostHeaderIsRejected() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        socket {
+            assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost: localhost:$port, evil.com\r\nConnection: close\r\n\r\n")
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testHostHeaderWithUserInfoIsRejected() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        socket {
+            assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost: user@localhost:$port\r\nConnection: close\r\n\r\n")
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testHostHeaderWithPathIsRejected() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        socket {
+            assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost: localhost:$port/path\r\nConnection: close\r\n\r\n")
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testMalformedHostHeaderValuesAreRejected() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        listOf(
+            "localhost:",
+            "localhost:abc",
+            "localhost:65536",
+            "[::1",
+            ":8080"
+        ).forEach { host ->
+            socket {
+                assertBadRequestOrClosed("GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n")
+            }
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testMissingHostHeaderIsAllowedForHttp10() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        socket {
+            assertEquals(
+                HttpStatusCode.OK.value,
+                requestStatus("GET / HTTP/1.0\r\nConnection: close\r\n\r\n")
+            )
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testValidHostHeaderValuesAreAccepted() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        listOf(
+            "localhost:$port",
+            "127.0.0.1:$port",
+            "[::1]:$port",
+            "[::1]",
+            "localhost"
+        ).forEach { host ->
+            socket {
+                assertEquals(
+                    HttpStatusCode.OK.value,
+                    requestStatus("GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"),
+                    "Unexpected status for Host: $host"
+                )
+            }
+        }
+    }
+
+    private fun Socket.assertBadRequestOrClosed(request: String) {
+        val status = requestStatusOrNull(request)
+        assertTrue(
+            status == null || status == HttpStatusCode.BadRequest.value,
+            "Expected 400 Bad Request or a closed connection, but got ${status ?: "no status"}"
+        )
+    }
+
+    private fun Socket.requestStatus(request: String): Int? {
+        val status = requestStatusOrNull(request)
+        assertNotNull(status, "Expected a response but the connection was closed")
+        return status
+    }
+
+    private fun Socket.requestStatusOrNull(request: String): Int? {
+        getOutputStream().apply {
+            write(request.toByteArray())
+            flush()
+        }
+
+        return try {
+            getInputStream().bufferedReader().readLine()
+                ?.trim()
+                ?.split(' ')
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+        } catch (_: SocketException) {
+            null
         }
     }
 

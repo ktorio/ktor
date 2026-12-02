@@ -116,6 +116,13 @@ public class TestApplicationRequest(
         map.getOrPut(name) { mutableListOf() }.add(value)
     }
 
+    internal fun addHeaderIfAbsent(name: String, value: String) {
+        val map = headersMap ?: throw Exception("Headers were already acquired for this request")
+        if (map[name].isNullOrEmpty()) {
+            map[name] = mutableListOf(value)
+        }
+    }
+
     override val engineHeaders: Headers by lazy {
         val map = headersMap ?: throw Exception("Headers were already acquired for this request")
         headersMap = null

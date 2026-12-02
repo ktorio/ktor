@@ -249,6 +249,8 @@ public class TestApplicationEngine(
         setup: TestApplicationRequest.() -> Unit
     ): TestApplicationCall = TestApplicationCall(applicationProvider(), readResponse, closeRequest, context).apply {
         setup(request)
+        val host = request.port?.let { "localhost:$it" } ?: "localhost"
+        request.addHeaderIfAbsent(HttpHeaders.Host, host)
     }
 }
 
