@@ -4,494 +4,398 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.auth.*
+import io.ktor.server.auth.saml.SamlTestApp.BASE_URL
+import io.ktor.server.auth.saml.SamlTestApp.IDP_ENTITY_ID
+import io.ktor.server.auth.saml.SamlTestApp.IDP_SLO_URL
+import io.ktor.server.auth.saml.SamlTestApp.IDP_SSO_URL
+import io.ktor.server.auth.saml.SamlTestApp.LOGOUT_URL
+import io.ktor.server.auth.saml.SamlTestApp.PROTECTED_URL
+import io.ktor.server.auth.saml.SamlTestApp.SLO_URL
+import io.ktor.server.auth.saml.SamlTestApp.requestIdOf
+import io.ktor.server.auth.saml.protocol.*
 import io.ktor.server.response.*
-import io.ktor.server.routing.*
-import io.ktor.server.sessions.*
 import io.ktor.server.testing.*
 import org.opensaml.saml.saml2.core.StatusCode
-import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
-import kotlin.time.ExperimentalTime
+import kotlin.test.*
 
-/**
- * Integration tests for SAML Single Logout functionality
- */
-@OptIn(ExperimentalTime::class)
 class SamlLogoutIntegrationTest {
 
-    private fun ApplicationTestBuilder.noRedirectsClient() = createClient { followRedirects = false }
-
     @Test
-    fun `test samlLogout builds redirect with RelayState and updates session`() = testApplication {
-        configureSamlAuth(sloConfigured = true)
+    fun `logout clears the session and sends a LogoutRequest for the user`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn(nameId = "alice@example.com", sessionIndex = "_alice_session")
 
-        val basicResponse = noRedirectsClient().get("/test-logout")
-        assertEquals(HttpStatusCode.Found, basicResponse.status)
+        val response = browser.postLogout(relayState = "/goodbye")
 
-        val location = basicResponse.headers[HttpHeaders.Location]
-        assertNotNull(location, "Should redirect to IdP SLO URL")
+        assertEquals(HttpStatusCode.SeeOther, response.status)
+        val location = assertNotNull(response.headers[HttpHeaders.Location])
         assertTrue(location.startsWith(IDP_SLO_URL), "Should redirect to IdP SLO URL")
-        assertTrue(location.contains("SAMLRequest="), "Redirect URL should contain SAMLRequest")
-
-        val sessionCookie = basicResponse.headers[HttpHeaders.SetCookie]
-        assertNotNull(sessionCookie, "Session should be updated with logoutRequestId")
-
-        // Test logout with RelayState
-        val relayResponse = noRedirectsClient().get("/test-logout-with-relay")
-        assertEquals(HttpStatusCode.Found, relayResponse.status)
-
-        val relayLocation = relayResponse.headers[HttpHeaders.Location]
-        assertNotNull(relayLocation)
-        assertTrue(relayLocation.contains("RelayState="), "Redirect URL should contain RelayState")
+        val url = Url(location)
+        val xml = assertNotNull(url.parameters["SAMLRequest"]).decodeSamlMessage(isDeflated = true)
+        assertContains(xml, "alice@example.com")
+        assertContains(xml, "_alice_session")
+        assertEquals("/goodbye", url.parameters["RelayState"])
+        assertEquals(HttpStatusCode.Unauthorized, browser.get(PROTECTED_URL).status)
     }
 
     @Test
-    fun `test IdP-initiated logout via HTTP-POST with RelayState`() = testApplication {
-        configureSamlAuth(sloConfigured = true)
+    fun `logout requires a login session`() = testApplication {
+        installSamlWithLogout()
 
-        // First request without RelayState
-        val logoutRequestXml1 = SamlTestUtils.createLogoutRequest(
-            issuer = IDP_ENTITY_ID,
-            destination = SLO_URL,
-            nameId = "user@example.com",
-            sessionIndex = "_session123",
-            requestId = "_request_1"
-        )
-        val base64Request1 = SamlTestUtils.encodeForPost(logoutRequestXml1)
-
-        val response = noRedirectsClient().post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("SAMLRequest=${base64Request1.encodeURLParameter()}")
-        }
-
-        assertEquals(HttpStatusCode.Found, response.status)
-        val location = response.headers[HttpHeaders.Location]
-        assertNotNull(location, "Should redirect to IdP with LogoutResponse")
-        assertTrue(location.startsWith(IDP_SLO_URL), "Should redirect to IdP SLO URL")
-        assertTrue(location.contains("SAMLResponse="), "Redirect should contain SAMLResponse")
-
-        // Second request with RelayState (using a different request ID to avoid replay detection)
-        val logoutRequestXml2 = SamlTestUtils.createLogoutRequest(
-            issuer = IDP_ENTITY_ID,
-            destination = SLO_URL,
-            nameId = "user@example.com",
-            sessionIndex = "_session123",
-            requestId = "_request_2"
-        )
-        val base64Request2 = SamlTestUtils.encodeForPost(logoutRequestXml2)
-
-        val relayResponse = noRedirectsClient().post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("SAMLRequest=${base64Request2.encodeURLParameter()}&RelayState=/post-logout")
-        }
-
-        assertEquals(HttpStatusCode.Found, relayResponse.status)
-        val relayLocation = relayResponse.headers[HttpHeaders.Location]
-        assertNotNull(relayLocation)
-        assertTrue(relayLocation.contains("RelayState="), "RelayState should be preserved")
+        assertEquals(HttpStatusCode.Unauthorized, browser().postLogout().status)
     }
 
     @Test
-    fun `test IdP-initiated logout via HTTP-GET`() = testApplication {
-        configureSamlAuth(sloConfigured = true)
+    fun `logout from another site is rejected and keeps the session`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn()
 
-        val logoutRequestXml = SamlTestUtils.createLogoutRequest(
-            issuer = IDP_ENTITY_ID,
-            destination = SLO_URL,
-            nameId = "user@example.com"
-        )
-        val encodedRequest = logoutRequestXml.encodeSamlMessage(deflate = true)
+        val crossSite = browser.postLogout(origin = "https://evil.example.com")
+        assertNotEquals(HttpStatusCode.SeeOther, crossSite.status)
+        assertNull(crossSite.headers[HttpHeaders.Location])
+        val get = browser.get(LOGOUT_URL)
+        assertNotEquals(HttpStatusCode.SeeOther, get.status)
 
-        val response = noRedirectsClient().get(SLO_PATH) {
-            parameter("SAMLRequest", encodedRequest)
-        }
-
-        assertEquals(HttpStatusCode.Found, response.status)
-        val location = response.headers[HttpHeaders.Location]
-        assertNotNull(location)
-        assertTrue(location.contains("SAMLResponse="), "Should respond with SAMLResponse")
+        assertEquals(HttpStatusCode.OK, browser.get(PROTECTED_URL).status)
     }
 
     @Test
-    fun `test LogoutResponse processing with success and failure status`() = testApplication {
-        configureSamlAuth(sloConfigured = true)
+    fun `logout with HTTP-POST binding returns auto-submit form`() = testApplication {
+        installSamlWithLogout(binding = SamlBinding.HttpPost)
+        val browser = browser()
+        browser.logIn()
 
-        val testClient = noRedirectsClient()
-
-        // Initiate SP-initiated logout to populate session with logoutRequestId
-        val initiateResponse = testClient.get("/test-logout")
-        assertEquals(HttpStatusCode.Found, initiateResponse.status)
-        val sessionCookie = initiateResponse.headers[HttpHeaders.SetCookie]
-        assertNotNull(sessionCookie, "Session cookie should be set")
-        val logoutRequestId = initiateResponse.headers["X-Logout-Request-Id"]
-        assertNotNull(logoutRequestId, "LogoutRequest ID should be returned in header")
-
-        // Test SUCCESS case: InResponseTo matches the stored logoutRequestId
-        val successResponseXml = SamlTestUtils.createLogoutResponse(
-            inResponseTo = logoutRequestId,
-            statusCode = StatusCode.SUCCESS,
-            issuer = IDP_ENTITY_ID,
-            destination = SLO_URL
-        )
-        val successBase64 = SamlTestUtils.encodeForPost(successResponseXml)
-
-        val successResponse = testClient.post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            header(HttpHeaders.Cookie, sessionCookie.substringBefore(";"))
-            setBody("SAMLResponse=${successBase64.encodeURLParameter()}")
-        }
-
-        assertEquals(HttpStatusCode.OK, successResponse.status)
-        assertTrue(successResponse.bodyAsText().contains("Logout completed"))
-
-        // Test FAILURE case: InResponseTo does NOT match the stored logoutRequestId
-        // Re-initiate logout to get a fresh session with logoutRequestId
-        val reinitiateResponse = testClient.get("/test-logout")
-        assertEquals(HttpStatusCode.Found, reinitiateResponse.status)
-        val freshSessionCookie = reinitiateResponse.headers[HttpHeaders.SetCookie]
-        assertNotNull(freshSessionCookie)
-
-        val mismatchedResponseXml = SamlTestUtils.createLogoutResponse(
-            inResponseTo = "_different_request_id",
-            statusCode = StatusCode.SUCCESS,
-            issuer = IDP_ENTITY_ID,
-            destination = SLO_URL
-        )
-        val mismatchedBase64 = SamlTestUtils.encodeForPost(mismatchedResponseXml)
-
-        val mismatchedResponse = testClient.post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            header(HttpHeaders.Cookie, freshSessionCookie.substringBefore(";"))
-            setBody("SAMLResponse=${mismatchedBase64.encodeURLParameter()}")
-        }
-
-        // Mismatched InResponseTo should result in BadRequest (InResponseTo mismatch is caught as validation error)
-        assertEquals(HttpStatusCode.BadRequest, mismatchedResponse.status)
-        assertTrue(mismatchedResponse.bodyAsText().contains("Invalid logout response"))
-
-        // Test IdP failure case: InResponseTo matches but IdP reports failure status
-        val reinitiateResponse2 = testClient.get("/test-logout")
-        assertEquals(HttpStatusCode.Found, reinitiateResponse2.status)
-        val freshSessionCookie2 = reinitiateResponse2.headers[HttpHeaders.SetCookie]
-        assertNotNull(freshSessionCookie2)
-        val logoutRequestId2 = reinitiateResponse2.headers["X-Logout-Request-Id"]
-        assertNotNull(logoutRequestId2)
-
-        val failureResponseXml = SamlTestUtils.createLogoutResponse(
-            inResponseTo = logoutRequestId2,
-            statusCode = StatusCode.RESPONDER,
-            statusMessage = "Logout failed at IdP",
-            issuer = IDP_ENTITY_ID,
-            destination = SLO_URL
-        )
-        val failureBase64 = SamlTestUtils.encodeForPost(failureResponseXml)
-
-        val failureResponse = testClient.post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            header(HttpHeaders.Cookie, freshSessionCookie2.substringBefore(";"))
-            setBody("SAMLResponse=${failureBase64.encodeURLParameter()}")
-        }
-
-        // Non-success LogoutResponse should result in BadGateway (IdP failed to complete logout)
-        assertEquals(HttpStatusCode.BadGateway, failureResponse.status)
-        assertTrue(failureResponse.bodyAsText().contains("IdP logout failed"))
-    }
-
-    @Test
-    fun `test LogoutResponse with RelayState redirects`() = testApplication {
-        configureSamlAuth(sloConfigured = true)
-
-        val testClient = noRedirectsClient()
-
-        // Initiate SP-initiated logout to populate session with logoutRequestId
-        val initiateResponse = testClient.get("/test-logout")
-        assertEquals(HttpStatusCode.Found, initiateResponse.status)
-        val sessionCookie = initiateResponse.headers[HttpHeaders.SetCookie]
-        assertNotNull(sessionCookie)
-        val logoutRequestId = initiateResponse.headers["X-Logout-Request-Id"]
-        assertNotNull(logoutRequestId)
-
-        val logoutResponseXml = SamlTestUtils.createLogoutResponse(
-            inResponseTo = logoutRequestId,
-            statusCode = StatusCode.SUCCESS,
-            issuer = IDP_ENTITY_ID,
-            destination = SLO_URL
-        )
-        val base64Response = SamlTestUtils.encodeForPost(logoutResponseXml)
-
-        val response = testClient.post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            header(HttpHeaders.Cookie, sessionCookie.substringBefore(";"))
-            setBody("SAMLResponse=${base64Response.encodeURLParameter()}&RelayState=/post-logout-page")
-        }
-
-        assertEquals(HttpStatusCode.Found, response.status)
-        val location = response.headers[HttpHeaders.Location]
-        assertEquals("/post-logout-page", location)
-    }
-
-    @Test
-    fun `test SLO endpoint disabled when sloUrl is null`() = testApplication {
-        configureSamlAuth(sloConfigured = false)
-
-        val logoutRequestXml = SamlTestUtils.createLogoutRequest(
-            issuer = IDP_ENTITY_ID,
-            destination = SLO_URL,
-            nameId = "user@example.com"
-        )
-        val base64Request = SamlTestUtils.encodeForPost(logoutRequestXml)
-
-        val response = noRedirectsClient().post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("SAMLRequest=${base64Request.encodeURLParameter()}")
-        }
-
-        // When SLO is disabled, the endpoint triggers an auth challenge (redirect to IdP for SSO)
-        assertEquals(HttpStatusCode.Found, response.status)
-        val location = response.headers[HttpHeaders.Location]
-        assertNotNull(location)
-        assertTrue(location.startsWith(IDP_SSO_URL), "Should redirect to IdP SSO URL when SLO is disabled")
-    }
-
-    @Test
-    fun `test SLO rejects invalid requests`() = testApplication {
-        configureSamlAuth(sloConfigured = true)
-
-        // Test unsupported HTTP method
-        val putResponse = client.put(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("SAMLRequest=test")
-        }
-        assertEquals(HttpStatusCode.MethodNotAllowed, putResponse.status)
-
-        // Test missing SAMLRequest and SAMLResponse
-        val missingResponse = client.post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("RelayState=/some-page")
-        }
-        assertEquals(HttpStatusCode.BadRequest, missingResponse.status)
-    }
-
-    @Test
-    fun `test SLO rejects wrong issuer`() = testApplication {
-        configureSamlAuth(sloConfigured = true)
-
-        // Test LogoutRequest with the wrong issuer
-        val badRequestXml = SamlTestUtils.createLogoutRequest(
-            issuer = "https://malicious-idp.example.com",
-            destination = SLO_URL,
-            nameId = "user@example.com"
-        )
-        val badRequestBase64 = SamlTestUtils.encodeForPost(badRequestXml)
-
-        val requestResponse = client.post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("SAMLRequest=${badRequestBase64.encodeURLParameter()}")
-        }
-        assertEquals(HttpStatusCode.BadRequest, requestResponse.status)
-
-        // Test LogoutResponse with the wrong issuer
-        val badResponseXml = SamlTestUtils.createLogoutResponse(
-            inResponseTo = "_test_request",
-            statusCode = StatusCode.SUCCESS,
-            issuer = "https://malicious-idp.example.com",
-            destination = SLO_URL
-        )
-        val badResponseBase64 = SamlTestUtils.encodeForPost(badResponseXml)
-
-        val responseResponse = client.post(SLO_PATH) {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("SAMLResponse=${badResponseBase64.encodeURLParameter()}")
-        }
-        assertEquals(HttpStatusCode.BadRequest, responseResponse.status)
-    }
-
-    @Test
-    fun `test samlLogout with HTTP-POST binding returns auto-submit form`() = testApplication {
-        configureSamlAuth(sloConfigured = true)
-
-        val response = noRedirectsClient().get("/test-logout-post")
+        val response = browser.postLogout()
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(ContentType.Text.Html.withCharset(Charsets.UTF_8), response.contentType())
-
         val body = response.bodyAsText()
-        assertTrue(body.contains("<form method=\"POST\""), "Should contain POST form")
-        assertTrue(
-            body.contains("action=\"${IDP_SLO_URL.replace("&", "&amp;")}\""),
-            "Form action should be IdP SLO URL"
-        )
-        assertTrue(body.contains("name=\"SAMLRequest\""), "Should contain SAMLRequest field")
-        assertTrue(body.contains("onload=\"document.forms[0].submit()\""), "Should auto-submit")
+        assertContains(body, "<form method=\"POST\"")
+        assertContains(body, "action=\"$IDP_SLO_URL\"")
+        assertContains(body, "name=\"SAMLRequest\"")
     }
 
     @Test
-    fun `test IdP-initiated logout with HTTP-POST binding returns auto-submit LogoutResponse form`() =
-        testApplication {
-            configureSamlAuth(sloConfigured = true, logoutBinding = SamlBinding.HttpPost)
-
-            val logoutRequestXml = SamlTestUtils.createLogoutRequest(
-                issuer = IDP_ENTITY_ID,
-                destination = SLO_URL,
-                nameId = "user@example.com",
-                sessionIndex = "_session123",
-                requestId = "_request_post_logout"
+    fun `logout is local when the identity provider has no Single Logout endpoint`() = testApplication {
+        installSamlWithLogout {
+            metadata = SamlIdentityProviderMetadata(
+                entityId = IDP_ENTITY_ID,
+                singleSignOnRedirectUrl = IDP_SSO_URL,
+                signingCredentials = listOf(SamlTestApp.idpCredentials.credential),
             )
-            val base64Request = SamlTestUtils.encodeForPost(logoutRequestXml)
-
-            val response = noRedirectsClient().post(SLO_PATH) {
-                contentType(ContentType.Application.FormUrlEncoded)
-                setBody("SAMLRequest=${base64Request.encodeURLParameter()}")
-            }
-
-            assertEquals(HttpStatusCode.OK, response.status)
-            assertEquals(ContentType.Text.Html.withCharset(Charsets.UTF_8), response.contentType())
-
-            val body = response.bodyAsText()
-            assertTrue(body.contains("<form method=\"POST\""), "Should contain POST form")
-            assertTrue(body.contains("name=\"SAMLResponse\""), "Should contain SAMLResponse field")
-            assertTrue(body.contains("onload=\"document.forms[0].submit()\""), "Should auto-submit")
         }
+        val browser = browser()
+        browser.logIn()
 
-    private fun ApplicationTestBuilder.configureSamlAuth(
-        sloConfigured: Boolean = false,
-        logoutBinding: SamlBinding = SamlBinding.HttpRedirect,
-    ) {
-        install(Sessions) {
-            cookie<SamlSession>("SAML_SESSION")
-        }
+        val response = browser.postLogout()
 
-        val spMetadata = SamlSpMetadata {
-            spEntityId = SP_ENTITY_ID
-            acsUrl = { takeFrom(ACS_URL) }
-            wantAssertionsSigned = false
-
-            if (sloConfigured) {
-                sloUrl = { takeFrom(SLO_URL) }
-                signingCredential = SamlCrypto.loadCredential(
-                    keystorePath = spKeyStoreFile.absolutePath,
-                    keystorePassword = "test-pass",
-                    keyAlias = "sp-key",
-                    keyPassword = "test-pass"
-                )
-            }
-        }
-
-        val testIdpMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(
-            entityId = IDP_ENTITY_ID,
-            ssoUrl = IDP_SSO_URL,
-            sloUrl = IDP_SLO_URL
-        )
-
-        install(Authentication) {
-            saml("saml-auth") {
-                this.sp = spMetadata
-                this.logoutBinding = logoutBinding
-                this.idp = testIdpMetadata
-                allowIdpInitiatedSso = true
-                requireDestination = false
-                requireSignedResponse = false
-                requireSignedLogout = false
-                validate { credential ->
-                    SamlPrincipal(credential.assertion)
-                }
-            }
-        }
-
-        routing {
-            authenticate("saml-auth") {
-                get("/protected") {
-                    val principal = call.principal<SamlPrincipal>()!!
-                    call.respondText("Hello, ${principal.nameId}")
-                }
-                post(ACS_PATH) {
-                    val principal = call.principal<SamlPrincipal>()!!
-                    call.respondText("Hello, ${principal.nameId}")
-                }
-                // SLO endpoint must be under an authenticated block for the provider to handle it
-                get(SLO_PATH) {
-                    call.respondText("SLO not handled")
-                }
-                post(SLO_PATH) {
-                    call.respondText("SLO not handled")
-                }
-            }
-
-            if (sloConfigured) {
-                get("/test-logout") {
-                    // Create a session for the test (normally this would be created during authentication)
-                    call.sessions.set(SamlSession(requestId = "_auth_request_123"))
-                    val result = call.samlLogout(
-                        nameId = "user@example.com",
-                        idpSloUrl = IDP_SLO_URL,
-                        spMetadata = spMetadata,
-                        sessionIndex = "_session123"
-                    )
-                    // Include the messageId in a header for tests to use when constructing LogoutResponse
-                    call.response.header("X-Logout-Request-Id", result.messageId)
-                    respondSamlLogout(result)
-                }
-
-                get("/test-logout-with-relay") {
-                    // Create a session for the test (normally this would be created during authentication)
-                    call.sessions.set(SamlSession(requestId = "_auth_request_123"))
-                    val result = call.samlLogout(
-                        nameId = "user@example.com",
-                        idpSloUrl = IDP_SLO_URL,
-                        spMetadata = spMetadata,
-                        sessionIndex = "_session123",
-                        relayState = "/post-logout-page"
-                    )
-                    respondSamlLogout(result)
-                }
-
-                get("/test-logout-post") {
-                    call.sessions.set(SamlSession(requestId = "_auth_request_123"))
-                    val result = call.samlLogout(
-                        nameId = "user@example.com",
-                        idpSloUrl = IDP_SLO_URL,
-                        spMetadata = spMetadata,
-                        sessionIndex = "_session123",
-                        binding = SamlBinding.HttpPost
-                    )
-                    call.response.header("X-Logout-Request-Id", result.messageId)
-                    respondSamlLogout(result)
-                }
-            }
-        }
+        assertEquals("Logout completed", response.bodyAsText())
+        assertEquals(HttpStatusCode.Unauthorized, browser.get(PROTECTED_URL).status)
     }
 
-    companion object {
-        private const val SP_ENTITY_ID = "https://sp.example.com"
-        private const val IDP_ENTITY_ID = "https://idp.example.com"
-        private const val ACS_PATH = "/saml/acs"
-        private const val ACS_URL = "http://localhost$ACS_PATH"
-        private const val SLO_PATH = "/saml/slo"
-        private const val SLO_URL = "http://localhost$SLO_PATH"
-        private const val IDP_SSO_URL = "https://idp.example.com/sso"
-        private const val IDP_SLO_URL = "https://idp.example.com/slo"
+    @Test
+    fun `LogoutResponse completes the logout started by the same browser`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn()
+        val requestId = browser.startLogout()
 
-        private val spCredentials: SamlTestUtils.TestCredentials by lazy {
-            SamlTestUtils.sharedSpCredentials
+        val otherBrowser = browser().postLogoutResponse(logoutResponse(requestId))
+        assertEquals(HttpStatusCode.BadRequest, otherBrowser.status)
+        assertContains(otherBrowser.bodyAsText(), "No pending logout request")
+
+        val response = browser.postLogoutResponse(logoutResponse(requestId))
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("Logout completed", response.bodyAsText())
+
+        // The pending request is used up.
+        val repeated = browser.postLogoutResponse(logoutResponse(requestId))
+        assertEquals(HttpStatusCode.BadRequest, repeated.status)
+    }
+
+    @Test
+    fun `LogoutResponse to another request invokes the failure handler`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn()
+        browser.startLogout()
+
+        val response = browser.postLogoutResponse(logoutResponse("_different_request_id"))
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertContains(response.bodyAsText(), "Invalid logout response")
+    }
+
+    @Test
+    fun `failure reported by the identity provider invokes the failure handler`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn()
+        val requestId = browser.startLogout()
+
+        val response = browser.postLogoutResponse(
+            logoutResponse(requestId, statusCode = StatusCode.RESPONDER, statusMessage = "Logout failed at IdP")
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertContains(response.bodyAsText(), "IdP logout failed")
+    }
+
+    @Test
+    fun `LogoutRequest of the identity provider clears the session of its user`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn(nameId = "alice@example.com", sessionIndex = "_alice_session")
+
+        val forOtherUser = browser.sendLogoutRequest(nameId = "bob@example.com", sessionIndex = null)
+        assertEquals(HttpStatusCode.Found, forOtherUser.status)
+        assertEquals(HttpStatusCode.OK, browser.get(PROTECTED_URL).status)
+
+        val forOtherSession = browser.sendLogoutRequest(nameId = "alice@example.com", sessionIndex = "_other")
+        assertEquals(HttpStatusCode.Found, forOtherSession.status)
+        assertEquals(HttpStatusCode.OK, browser.get(PROTECTED_URL).status)
+
+        val response = browser.sendLogoutRequest(nameId = "alice@example.com", sessionIndex = "_alice_session")
+        assertEquals(HttpStatusCode.Found, response.status)
+        val location = assertNotNull(response.headers[HttpHeaders.Location])
+        assertTrue(location.startsWith(IDP_SLO_URL), "Should redirect to IdP SLO URL")
+        assertContains(location, "SAMLResponse=")
+        assertEquals(HttpStatusCode.Unauthorized, browser.get(PROTECTED_URL).status)
+    }
+
+    @Test
+    fun `LogoutRequest posted without the session cookie ends the session`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn(nameId = "alice@example.com", sessionIndex = "_alice_session")
+
+        // A cross-site POST arrives without the session cookie, like this request from another client.
+        suspend fun postLogoutRequest(sessionIndex: String) {
+            val xml = SamlTestUtils.createLogoutRequest(
+                issuer = IDP_ENTITY_ID,
+                destination = SLO_URL,
+                nameId = "alice@example.com",
+                sessionIndex = sessionIndex,
+            )
+            val response = browser().post(SLO_URL) {
+                contentType(ContentType.Application.FormUrlEncoded)
+                setBody("SAMLRequest=${SamlTestUtils.encodeForPost(xml).encodeURLParameter()}")
+            }
+            assertEquals(HttpStatusCode.Found, response.status)
         }
 
-        private val spKeyStoreFile: File by lazy {
-            File.createTempFile("sp-keystore", ".jks").also { file ->
-                file.deleteOnExit()
-                spCredentials.saveToKeyStore(
-                    file = file,
-                    storePassword = "test-pass",
-                    keyAlias = "sp-key",
-                    keyPassword = "test-pass"
-                )
+        postLogoutRequest(sessionIndex = "_other_session")
+        assertEquals(HttpStatusCode.OK, browser.get(PROTECTED_URL).status)
+
+        postLogoutRequest(sessionIndex = "_alice_session")
+        assertEquals(HttpStatusCode.Unauthorized, browser.get(PROTECTED_URL).status)
+    }
+
+    @Test
+    fun `LogoutRequest without session index clears the session of the user`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn(nameId = "alice@example.com")
+
+        browser.sendLogoutRequest(nameId = "alice@example.com", sessionIndex = null)
+
+        assertEquals(HttpStatusCode.Unauthorized, browser.get(PROTECTED_URL).status)
+    }
+
+    @Test
+    fun `LogoutRequest via HTTP-POST is answered with a LogoutResponse carrying RelayState`() = testApplication {
+        installSamlWithLogout()
+        val requestXml = SamlTestUtils.createLogoutRequest(
+            issuer = IDP_ENTITY_ID,
+            destination = SLO_URL,
+            nameId = "user@example.com",
+        )
+
+        val response = browser().post(SLO_URL) {
+            contentType(ContentType.Application.FormUrlEncoded)
+            setBody(
+                "SAMLRequest=${SamlTestUtils.encodeForPost(requestXml).encodeURLParameter()}&RelayState=/post-logout"
+            )
+        }
+
+        assertEquals(HttpStatusCode.Found, response.status)
+        val url = Url(assertNotNull(response.headers[HttpHeaders.Location]))
+        assertNotNull(url.parameters["SAMLResponse"])
+        assertEquals("/post-logout", url.parameters["RelayState"])
+    }
+
+    @Test
+    fun `LogoutRequest with HTTP-POST binding is answered with an auto-submit form`() = testApplication {
+        installSamlWithLogout(binding = SamlBinding.HttpPost)
+
+        val response = browser().sendLogoutRequest(nameId = "user@example.com", sessionIndex = null)
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = response.bodyAsText()
+        assertContains(body, "<form method=\"POST\"")
+        assertContains(body, "name=\"SAMLResponse\"")
+    }
+
+    @Test
+    fun `LogoutRequest with HTTP-Redirect binding passes the Destination check`() = testApplication {
+        installSamlWithLogout { requireDestination = true }
+
+        val response = browser().sendLogoutRequest(nameId = "user@example.com", sessionIndex = null)
+
+        assertEquals(HttpStatusCode.Found, response.status)
+    }
+
+    @Test
+    fun `logout request delivery can be customized`() = testApplication {
+        installSamlWithLogout(binding = SamlBinding.HttpPost) {
+            logoutRequest { message -> call.respondText("Custom request to ${message.destinationUrl}") }
+        }
+        val browser = browser()
+        browser.logIn()
+
+        assertEquals("Custom request to $IDP_SLO_URL", browser.postLogout().bodyAsText())
+    }
+
+    @Test
+    fun `logout response delivery can be customized`() = testApplication {
+        installSamlWithLogout(binding = SamlBinding.HttpPost) {
+            logoutResponse { message -> call.respondText("Custom response to ${message.destinationUrl}") }
+        }
+
+        val response = browser().sendLogoutRequest(nameId = "user@example.com", sessionIndex = null)
+
+        assertEquals("Custom response to $IDP_SLO_URL", response.bodyAsText())
+    }
+
+    @Test
+    fun `invalid Single Logout messages are rejected`() = testApplication {
+        installSamlWithLogout()
+        val browser = browser()
+        browser.logIn()
+
+        assertEquals(HttpStatusCode.BadRequest, browser.get(SLO_URL).status)
+        val both = browser.get(SLO_URL) {
+            parameter("SAMLRequest", "request")
+            parameter("SAMLResponse", "response")
+        }
+        assertEquals(HttpStatusCode.BadRequest, both.status)
+        assertEquals(HttpStatusCode.BadRequest, browser.get(SLO_URL) { parameter("SAMLRequest", "garbage") }.status)
+        val wrongIssuer = browser.sendLogoutRequest(
+            nameId = "user@example.com",
+            sessionIndex = null,
+            issuer = "https://evil.example.com",
+        )
+        assertEquals(HttpStatusCode.BadRequest, wrongIssuer.status)
+
+        assertEquals(HttpStatusCode.OK, browser.get(PROTECTED_URL).status)
+    }
+
+    @Test
+    fun `unsigned LogoutRequest is rejected by default`() = testApplication {
+        installSaml { logout() }
+        val browser = browser()
+        browser.logIn()
+
+        val response = browser.sendLogoutRequest(nameId = "user@example.com", sessionIndex = null)
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(HttpStatusCode.OK, browser.get(PROTECTED_URL).status)
+    }
+
+    @Test
+    fun `logout routes are absent unless logout is enabled`() = testApplication {
+        installSaml()
+        val browser = browser()
+        browser.logIn()
+
+        assertEquals(HttpStatusCode.NotFound, browser.get(SLO_URL).status)
+        assertEquals(HttpStatusCode.NotFound, browser.postLogout().status)
+    }
+
+    @Test
+    fun `logout path can be customized`() = testApplication {
+        installSaml { logout(path = "/sign-out") }
+        val browser = browser()
+        browser.logIn()
+
+        val response = browser.post("$BASE_URL/sign-out") {
+            header(HttpHeaders.Host, "localhost")
+            header(HttpHeaders.Origin, BASE_URL)
+        }
+
+        assertEquals(HttpStatusCode.SeeOther, response.status)
+    }
+
+    private fun ApplicationTestBuilder.installSamlWithLogout(
+        binding: SamlBinding = SamlBinding.HttpRedirect,
+        configure: SamlIdentityProviderConfig.() -> Unit = {},
+    ) = installSaml {
+        serviceProvider {
+            entityId = SamlTestApp.SP_ENTITY_ID
+            signingCredential = SamlKey(SamlTestApp.spCredentials.credential)
+            singleLogout(url = "/saml/${SamlTestApp.PROVIDER}/slo") {
+                this.binding = binding
+                requireSigned = false
             }
         }
+        logout(
+            onFailure = { cause ->
+                call.respond(HttpStatusCode.BadRequest, (cause as? AuthenticationFailedCause.Error)?.message.orEmpty())
+            },
+            onSuccess = { call.respondText("Logout completed") },
+        )
+        configure()
+    }
+
+    private suspend fun HttpClient.postLogout(relayState: String? = null, origin: String = BASE_URL): HttpResponse =
+        post(LOGOUT_URL) {
+            header(HttpHeaders.Host, "localhost")
+            header(HttpHeaders.Origin, origin)
+            relayState?.let { parameter("RelayState", it) }
+        }
+
+    /** Starts logout and returns the ID of the LogoutRequest sent to the IdP. */
+    private suspend fun HttpClient.startLogout(): String {
+        val response = postLogout()
+        assertEquals(HttpStatusCode.SeeOther, response.status)
+        return requestIdOf(assertNotNull(response.headers[HttpHeaders.Location]))
+    }
+
+    private fun logoutResponse(
+        inResponseTo: String,
+        statusCode: String = StatusCode.SUCCESS,
+        statusMessage: String? = null,
+    ): String = SamlTestUtils.createLogoutResponse(
+        inResponseTo = inResponseTo,
+        statusCode = statusCode,
+        statusMessage = statusMessage,
+        issuer = IDP_ENTITY_ID,
+        destination = SLO_URL,
+    )
+
+    private suspend fun HttpClient.postLogoutResponse(xml: String): HttpResponse = post(SLO_URL) {
+        contentType(ContentType.Application.FormUrlEncoded)
+        setBody("SAMLResponse=${SamlTestUtils.encodeForPost(xml).encodeURLParameter()}")
+    }
+
+    /** Delivers a LogoutRequest of the IdP with the HTTP-Redirect binding, as a top-level navigation would. */
+    private suspend fun HttpClient.sendLogoutRequest(
+        nameId: String,
+        sessionIndex: String?,
+        issuer: String = IDP_ENTITY_ID,
+    ): HttpResponse {
+        val xml = SamlTestUtils.createLogoutRequest(
+            issuer = issuer,
+            destination = SLO_URL,
+            nameId = nameId,
+            sessionIndex = sessionIndex,
+        )
+        return get(SLO_URL) { parameter("SAMLRequest", xml.encodeSamlMessage(deflate = true)) }
     }
 }
