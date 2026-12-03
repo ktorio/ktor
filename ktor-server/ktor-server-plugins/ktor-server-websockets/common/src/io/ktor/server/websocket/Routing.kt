@@ -18,10 +18,11 @@ import io.ktor.utils.io.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 /**
  * Binds RAW WebSocket at the current route + [path] optionally checking the for WebSocket [protocol] (ignored if `null`)
@@ -222,16 +223,12 @@ private suspend fun DefaultWebSocketSession.handleServerSession(
 ) {
     try {
         LOGGER.trace { "Starting websocket session for ${call.request.uri}" }
-        try {
-            // wait for handler's child coroutines before closing
-            coroutineScope {
-                val handlerScope = this
-                val serverSession = toServerSession(call, handlerScope.coroutineContext)
-                handler(serverSession)
+        // wait for block's child coroutines before closing
+        coroutineScope {
+            // user-provided block runs in a launch so that we can ignore and not rethrow if it cancels itself
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                handler(toServerSession(call, currentCoroutineContext()))
             }
-        } catch (_: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            // The handler canceled its own scope: close the session normally.
         }
         close()
     } catch (cancelled: CancellationException) {

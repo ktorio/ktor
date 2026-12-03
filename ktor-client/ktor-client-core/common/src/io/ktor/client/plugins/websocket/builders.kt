@@ -115,11 +115,16 @@ public suspend fun HttpClient.webSocket(
         try {
             // wait for block's child coroutines before closing
             coroutineScope {
-                block(DefaultClientWebSocketSession(webSocketSession.call, webSocketSession, coroutineContext))
+                // user-provided block runs in a launch so that we can ignore and not rethrow if it cancels itself
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    val scopedSession = DefaultClientWebSocketSession(
+                        call = webSocketSession.call,
+                        delegate = webSocketSession,
+                        coroutineContext = currentCoroutineContext(),
+                    )
+                    block(scopedSession)
+                }
             }
-        } catch (_: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            // The block canceled its own scope: close the session normally.
         } finally {
             webSocketSession.close()
             webSocketSession.incoming.cancel()

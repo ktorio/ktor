@@ -316,16 +316,35 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
     }
 
     @Test
-    fun testWebSocketCancelFromBlockClosesSession() = clientTests {
+    fun testWebSocketCancelFromBlockClosesSessionNormally() = clientTests {
         config {
             install(WebSockets)
         }
 
         test { client ->
+            lateinit var closeReason: Deferred<CloseReason?>
             client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
+                closeReason = this.closeReason
                 cancel()
                 awaitCancellation()
             }
+            assertEquals(CloseReason.Codes.NORMAL, withTimeout(10.seconds) { closeReason.await() }?.knownReason)
+        }
+    }
+
+    @Test
+    fun testWebSocketExceptionFromBlockIsPropagated() = clientTests {
+        config {
+            install(WebSockets)
+        }
+
+        test { client ->
+            val cause = assertFailsWith<IllegalStateException> {
+                client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
+                    error("Block failed")
+                }
+            }
+            assertEquals("Block failed", cause.message)
         }
     }
 
