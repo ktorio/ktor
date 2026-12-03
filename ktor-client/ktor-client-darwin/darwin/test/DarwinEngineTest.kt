@@ -252,13 +252,13 @@ class DarwinEngineTest : ClientEngineTest<DarwinClientEngineConfig>(Darwin) {
         }
 
         test { client ->
-            assertFailsWith<TimeoutCancellationException> {
-                client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
-                    withTimeout(5.seconds) {
-                        for (frame in incoming) {
-                        }
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
+                val closedBeforeTimeout = withTimeoutOrNull(5.seconds) {
+                    for (frame in incoming) {
                     }
+                    true
                 }
+                assertNull(closedBeforeTimeout, "The session must stay open until the timeout")
             }
         }
     }
