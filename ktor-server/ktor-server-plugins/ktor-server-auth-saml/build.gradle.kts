@@ -10,10 +10,19 @@ plugins {
 kotlin {
     jvmToolchain(21)
 
+    compilerOptions {
+        freeCompilerArgs.add("-Xcontext-parameters")
+        optIn.add("io.ktor.utils.io.ExperimentalKtorApi")
+        optIn.add("io.ktor.utils.io.InternalAPI")
+        optIn.add("kotlin.time.ExperimentalTime")
+    }
+
     sourceSets {
         jvmMain.dependencies {
             api(projects.ktorHttp)
             api(projects.ktorServerAuth)
+            api(projects.ktorClientCore)
+            implementation(projects.ktorClientCio)
             api(libs.kotlinx.serialization.core)
 
             api(libs.opensaml.core.api)
@@ -32,6 +41,7 @@ kotlin {
 
         jvmTest.dependencies {
             implementation(projects.ktorNetworkTlsCertificates)
+            implementation(projects.ktorClientMock)
         }
     }
 }

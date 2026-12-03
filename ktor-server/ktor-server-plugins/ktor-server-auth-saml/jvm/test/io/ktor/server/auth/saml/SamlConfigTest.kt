@@ -9,48 +9,50 @@ import io.ktor.network.tls.certificates.*
 import java.security.cert.X509Certificate
 import kotlin.io.encoding.Base64
 import kotlin.test.*
-import kotlin.time.Duration.Companion.seconds
 
 class SamlConfigTest {
     @Test
-    fun `test default SamlSpMetadata values`() {
-        val metadata = SamlSpMetadata {}
+    fun `test default SamlServiceProviderMetadata values`() {
+        val metadata = SamlServiceProviderMetadata {}
 
-        assertEquals(null, metadata.spEntityId)
-        assertEquals("http://localhost/saml/acs", requireAbsoluteHttpUrl(metadata.acsUrl).toString())
-        assertNull(metadata.sloUrl)
+        assertEquals(null, metadata.entityId)
+        assertEquals("/saml/acs", metadata.assertionConsumerServiceUrl)
+        assertNull(metadata.singleLogout)
         assertTrue(metadata.wantAssertionsSigned)
     }
 
     @Test
-    fun `test default SamlConfig values`() {
-        val config = SamlConfig(name = "test", description = null)
-
-        assertEquals(null, config.sp)
-        assertEquals(60.seconds, config.clockSkew)
-        assertNull(config.replayCache)
-        assertTrue(config.requireSignedLogout)
-    }
-
-    @Test
-    fun `test SamlSpMetadata with custom values`() {
-        val metadata = SamlSpMetadata {
-            spEntityId = "https://example.com"
-            acsUrl = { takeFrom("https://example.com/acs") }
-            sloUrl = { takeFrom("https://example.com/slo") }
+    fun `test SamlServiceProviderMetadata with custom values`() {
+        val metadata = SamlServiceProviderMetadata {
+            entityId = "https://example.com"
+            assertionConsumerServiceUrl = "/acs"
+            singleLogoutEnabled = true
+            singleLogout(url = "/slo")
             wantAssertionsSigned = false
         }
 
-        assertEquals("https://example.com", metadata.spEntityId)
-        assertEquals("https://example.com/acs", requireAbsoluteHttpUrl(metadata.acsUrl).toString())
-        assertEquals("https://example.com/slo", requireAbsoluteHttpUrl(checkNotNull(metadata.sloUrl)).toString())
+        assertEquals("https://example.com", metadata.entityId)
+        assertEquals("/acs", metadata.assertionConsumerServiceUrl)
+        assertEquals("/slo", checkNotNull(metadata.singleLogout).url)
         assertFalse(metadata.wantAssertionsSigned)
+    }
+
+    @Test
+    fun `certificate wrapped into lines is parsed`() {
+        val wrapped = TEST_CERTIFICATE_BASE64.chunked(76).joinToString(separator = "\n", prefix = "\n", postfix = "\n")
+        val metadata = parseSamlIdentityProviderMetadata(
+            xml = MINIMAL_IDP_METADATA.replace(TEST_CERTIFICATE_BASE64, wrapped)
+        )
+        assertEquals(
+            TEST_IDP_METADATA.signingCredentials.single().publicKey,
+            metadata.signingCredentials.single().publicKey
+        )
     }
 
     @Test
     fun `test idpMetadata parsing`() {
         assertEquals("https://idp.example.com", TEST_IDP_METADATA.entityId)
-        assertEquals("https://idp.example.com/sso", TEST_IDP_METADATA.ssoUrl)
+        assertEquals("https://idp.example.com/sso", TEST_IDP_METADATA.singleSignOnRedirectUrl)
     }
 
     companion object {
@@ -83,6 +85,6 @@ class SamlConfigTest {
         </EntityDescriptor>
         """.trimIndent()
 
-        private val TEST_IDP_METADATA = parseSamlIdpMetadata(xml = MINIMAL_IDP_METADATA)
+        private val TEST_IDP_METADATA = parseSamlIdentityProviderMetadata(xml = MINIMAL_IDP_METADATA)
     }
 }
