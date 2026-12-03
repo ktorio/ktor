@@ -6,9 +6,6 @@ package io.ktor.server.auth.saml
 
 import kotlin.test.*
 
-/**
- * Unit tests for RelayStateValidator to prevent open redirect attacks.
- */
 class RelayStateValidationTest {
 
     @Test
