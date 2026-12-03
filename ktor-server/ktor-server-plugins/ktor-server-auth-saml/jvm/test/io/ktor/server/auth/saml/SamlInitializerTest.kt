@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.server.auth.saml.protocol.*
 import java.io.*
 import kotlin.test.*
 
