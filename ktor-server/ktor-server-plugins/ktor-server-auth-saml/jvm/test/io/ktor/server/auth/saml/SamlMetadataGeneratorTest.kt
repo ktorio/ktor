@@ -4,7 +4,11 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.client.request.*
 import io.ktor.http.*
+import io.ktor.server.auth.saml.protocol.*
+import io.ktor.server.routing.*
+import io.ktor.server.testing.*
 import kotlin.test.*
 
 class SamlSpMetadataGeneratorTest {
@@ -14,23 +18,33 @@ class SamlSpMetadataGeneratorTest {
         LibSaml.ensureInitialized()
     }
 
+    private fun renderMetadata(sp: SamlServiceProviderMetadata): String {
+        var xml = ""
+        testApplication {
+            routing { get("/metadata") { xml = sp.toXml() } }
+            // Endpoint URLs take the scheme, host, and port of the request.
+            client.get("/metadata") { header(HttpHeaders.Host, "sp.example.com") }
+        }
+        return xml
+    }
+
     @Test
     fun `test generates minimal SP metadata`() {
-        val spMetadata = SamlSpMetadata {
-            spEntityId = "https://sp.example.com"
-            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
-            sloUrl = { takeFrom("https://sp.example.com/saml/slo") }
+        val spMetadata = SamlServiceProviderMetadata {
+            entityId = "https://sp.example.com"
+            assertionConsumerServiceUrl = "/saml/acs"
+            singleLogoutEnabled = true
+            singleLogout(url = "/saml/slo")
             supportedNameIdFormats = emptyList()
         }
-        val metadata = spMetadata.toXml()
+        val metadata = renderMetadata(spMetadata)
 
         val expected = """
             <?xml version="1.0" encoding="UTF-8"?>
             <md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com">
                 <md:SPSSODescriptor AuthnRequestsSigned="false" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-                    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://sp.example.com/saml/slo"/>
-                    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/saml/slo"/>
-                    <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/saml/acs" index="0" isDefault="true"/>
+                    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://sp.example.com/saml/slo"/>
+                    <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://sp.example.com/saml/acs" index="0" isDefault="true"/>
                 </md:SPSSODescriptor>
             </md:EntityDescriptor>
         """.trimIndent()
@@ -43,10 +57,11 @@ class SamlSpMetadataGeneratorTest {
         val credentials = SamlTestUtils.generateTestCredentials()
         val tempKeyStore = SamlTestUtils.createTempKeyStore(credentials)
 
-        val spMetadata = SamlSpMetadata {
-            spEntityId = "https://sp.example.com/saml/metadata"
-            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
-            sloUrl = { takeFrom("https://sp.example.com/saml/slo") }
+        val spMetadata = SamlServiceProviderMetadata {
+            entityId = "https://sp.example.com/saml/metadata"
+            assertionConsumerServiceUrl = "/saml/acs"
+            singleLogoutEnabled = true
+            singleLogout(url = "/saml/slo")
             signingCredential = SamlCrypto.loadCredential(
                 keystorePath = tempKeyStore.absolutePath,
                 keystorePassword = "test-pass",
@@ -74,7 +89,7 @@ class SamlSpMetadataGeneratorTest {
                 emailAddress = "help@example.com"
             }
         }
-        val metadata = spMetadata.toXml()
+        val metadata = renderMetadata(spMetadata)
 
         val expected = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -94,12 +109,11 @@ class SamlSpMetadataGeneratorTest {
                             </ds:X509Data>
                         </ds:KeyInfo>
                     </md:KeyDescriptor>
-                    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://sp.example.com/saml/slo"/>
-                    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/saml/slo"/>
+                    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://sp.example.com/saml/slo"/>
                     <md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</md:NameIDFormat>
                     <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</md:NameIDFormat>
                     <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</md:NameIDFormat>
-                    <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/saml/acs" index="0" isDefault="true"/>
+                    <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://sp.example.com/saml/acs" index="0" isDefault="true"/>
                 </md:SPSSODescriptor>
                 <md:Organization>
                     <md:OrganizationName xml:lang="en">Example Corp</md:OrganizationName>
@@ -125,12 +139,11 @@ class SamlSpMetadataGeneratorTest {
 
     @Test
     fun `test metadata omits SLO when sloUrl is null`() {
-        val spMetadata = SamlSpMetadata {
-            spEntityId = "https://sp.example.com"
-            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
-            sloUrl = null
+        val spMetadata = SamlServiceProviderMetadata {
+            entityId = "https://sp.example.com"
+            assertionConsumerServiceUrl = "/saml/acs"
         }
-        val xml = spMetadata.toXml()
+        val xml = renderMetadata(spMetadata)
 
         assertFalse(xml.contains("SingleLogoutService"))
         assertTrue(xml.contains("AssertionConsumerService"))
@@ -140,15 +153,16 @@ class SamlSpMetadataGeneratorTest {
     fun `metadata generator includes encryption certificate for RSA signing credential`() {
         val rsaCredential = SamlTestUtils.generateRsaTestCredentials().credential
 
-        val spMetadata = SamlSpMetadata {
-            spEntityId = "https://sp.example.com"
-            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
-            sloUrl = { takeFrom("https://sp.example.com/saml/slo") }
-            signingCredential = rsaCredential
+        val spMetadata = SamlServiceProviderMetadata {
+            entityId = "https://sp.example.com"
+            assertionConsumerServiceUrl = "/saml/acs"
+            singleLogoutEnabled = true
+            singleLogout(url = "/saml/slo")
+            signingCredential = SamlKey(rsaCredential)
             // No separate encryption credential - should use signing credential
         }
 
-        val xml = spMetadata.toXml()
+        val xml = renderMetadata(spMetadata)
 
         // Should contain both signing and encryption key descriptors (using the same RSA cert)
         assertTrue(xml.contains("use=\"signing\""), "Metadata should contain signing key descriptor")
@@ -159,15 +173,16 @@ class SamlSpMetadataGeneratorTest {
     fun `metadata generator omits encryption certificate for ECDSA signing without encryption credential`() {
         val ecdsaSigningCredential = SamlTestUtils.generateEcdsaTestCredentials().credential
 
-        val spMetadata = SamlSpMetadata {
-            spEntityId = "https://sp.example.com"
-            acsUrl = { takeFrom("https://sp.example.com/saml/acs") }
-            sloUrl = { takeFrom("https://sp.example.com/saml/slo") }
-            signingCredential = ecdsaSigningCredential
+        val spMetadata = SamlServiceProviderMetadata {
+            entityId = "https://sp.example.com"
+            assertionConsumerServiceUrl = "/saml/acs"
+            singleLogoutEnabled = true
+            singleLogout(url = "/saml/slo")
+            signingCredential = SamlKey(ecdsaSigningCredential)
             // No encryption credential
         }
 
-        val xml = spMetadata.toXml()
+        val xml = renderMetadata(spMetadata)
 
         assertTrue(xml.contains("use=\"signing\""), "Metadata should contain signing key descriptor")
         assertFalse(xml.contains("use=\"encryption\""), "Metadata should not contain encryption key descriptor")
