@@ -9,23 +9,22 @@ import kotlin.test.*
 
 class SamlRequestBuilderTest {
 
+    private val assertionConsumerServiceUrl = "http://localhost:8080/saml/acs"
+    private val singleSignOnUrl = "http://idp.example.com/sso"
+    private val context = SamlTestUtils.createTestContext(
+        spEntityId = "test-sp",
+        idpMetadata = SamlTestUtils.createTestIdPMetadata(ssoUrl = singleSignOnUrl),
+    )
+
     @Test
     fun `test buildAuthnRequestRedirect generates valid request ID and URL`() {
-        val spEntityId = "test-sp"
-        val acsUrl = "http://localhost:8080/saml/acs"
-        val idpSsoUrl = "http://idp.example.com/sso"
-
-        val result = buildAuthnRequestRedirect(
-            spEntityId = spEntityId,
-            acsUrl = acsUrl,
-            idpSsoUrl = idpSsoUrl
-        )
+        val result = context.buildAuthenticationRequestRedirect(assertionConsumerServiceUrl, relayState = null)
 
         assertNotNull(result.messageId)
         assertTrue(result.messageId.startsWith("_"))
-        assertTrue(result.redirectUrl.startsWith(idpSsoUrl))
+        assertTrue(result.redirectUrl.startsWith(singleSignOnUrl))
         assertTrue(result.redirectUrl.contains("SAMLRequest="))
-        assertTrue(result.redirectUrl.startsWith("$idpSsoUrl?"))
+        assertTrue(result.redirectUrl.startsWith("$singleSignOnUrl?"))
 
         assertFalse(result.redirectUrl.contains("Signature="))
         assertFalse(result.redirectUrl.contains("SigAlg="))
@@ -33,17 +32,9 @@ class SamlRequestBuilderTest {
 
     @Test
     fun `test buildAuthnRequestRedirect includes RelayState when provided`() {
-        val spEntityId = "test-sp"
-        val acsUrl = "http://localhost:8080/saml/acs"
-        val idpSsoUrl = "http://idp.example.com/sso"
         val relayState = "/protected/resource"
 
-        val result = buildAuthnRequestRedirect(
-            spEntityId = spEntityId,
-            acsUrl = acsUrl,
-            idpSsoUrl = idpSsoUrl,
-            relayState = relayState
-        )
+        val result = context.buildAuthenticationRequestRedirect(assertionConsumerServiceUrl, relayState = relayState)
 
         assertTrue(result.redirectUrl.contains("RelayState="))
         assertTrue(result.redirectUrl.contains(URLEncoder.encode(relayState, "UTF-8")))
@@ -51,37 +42,22 @@ class SamlRequestBuilderTest {
 
     @Test
     fun `test buildAuthnRequestRedirect generates unique request IDs`() {
-        val spEntityId = "test-sp"
-        val acsUrl = "http://localhost:8080/saml/acs"
-        val idpSsoUrl = "http://idp.example.com/sso"
-
-        val result1 = buildAuthnRequestRedirect(
-            spEntityId = spEntityId,
-            acsUrl = acsUrl,
-            idpSsoUrl = idpSsoUrl
-        )
-
-        val result2 = buildAuthnRequestRedirect(
-            spEntityId = spEntityId,
-            acsUrl = acsUrl,
-            idpSsoUrl = idpSsoUrl
-        )
+        val result1 = context.buildAuthenticationRequestRedirect(assertionConsumerServiceUrl, relayState = null)
+        val result2 = context.buildAuthenticationRequestRedirect(assertionConsumerServiceUrl, relayState = null)
 
         assertNotEquals(result1.messageId, result2.messageId)
     }
 
     @Test
-    fun `test buildAuthnRequestRedirect with forceAuthn`() {
-        val spEntityId = "test-sp"
-        val acsUrl = "http://localhost:8080/saml/acs"
-        val idpSsoUrl = "http://idp.example.com/sso"
-
-        // Test with forceAuthn enabled
-        val result = buildAuthnRequestRedirect(
-            spEntityId = spEntityId,
-            acsUrl = acsUrl,
-            idpSsoUrl = idpSsoUrl,
-            forceAuthn = true
+    fun `test buildAuthnRequestRedirect with forceAuthentication`() {
+        val forceAuthnContext = SamlTestUtils.createTestContext(
+            spEntityId = "test-sp",
+            idpMetadata = SamlTestUtils.createTestIdPMetadata(ssoUrl = singleSignOnUrl),
+            configure = { forceAuthentication = true },
+        )
+        val result = forceAuthnContext.buildAuthenticationRequestRedirect(
+            assertionConsumerServiceUrl,
+            relayState = null
         )
 
         assertNotNull(result.messageId)

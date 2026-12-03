@@ -4,52 +4,39 @@
 
 package io.ktor.server.auth.saml
 
-import io.ktor.network.tls.certificates.buildKeyStore
-import kotlinx.coroutines.runBlocking
+import io.ktor.network.tls.certificates.*
+import io.ktor.server.auth.saml.protocol.*
+import kotlinx.coroutines.test.runTest
 import org.opensaml.saml.saml2.core.StatusCode
 import kotlin.io.encoding.Base64
 import kotlin.test.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.ExperimentalTime
 
-/**
- * Tests for SAML Single Logout (SLO) functionality
- */
-@OptIn(ExperimentalTime::class)
 class SamlLogoutTest {
 
     @Test
     fun `build logout request redirect with and without signing`() {
         val credentials = SamlTestUtils.generateTestCredentials()
 
-        val unsignedResult = buildLogoutRequest(
-            spEntityId = "https://sp.example.com",
-            idpSloUrl = "https://idp.example.com/saml/slo",
+        val unsignedResult = logoutContext().buildLogoutRequest(
             nameId = "user@example.com",
-            nameIdFormat = NameIdFormat.Email,
             sessionIndex = "_session123",
             relayState = "/dashboard",
-            signingCredential = null,
-            binding = SamlBinding.HttpRedirect,
-        ) as SamlLogoutInitiationResult.Redirect
-        assertNotNull(unsignedResult.messageId)
+        )
+        assertIs<SamlOutboundMessage.Redirect>(unsignedResult)
         assertTrue(unsignedResult.messageId.startsWith("_"))
         assertTrue(unsignedResult.redirectUrl.startsWith("https://idp.example.com/saml/slo"))
         assertTrue(unsignedResult.redirectUrl.contains("SAMLRequest="))
         assertTrue(unsignedResult.redirectUrl.contains("RelayState="))
         assertFalse(unsignedResult.redirectUrl.contains("Signature="))
 
-        val signedResult = buildLogoutRequest(
-            spEntityId = "https://sp.example.com",
-            idpSloUrl = "https://idp.example.com/saml/slo",
+        val signedResult = logoutContext(signingCredential = credentials.credential).buildLogoutRequest(
             nameId = "user@example.com",
             sessionIndex = null,
-            signingCredential = credentials.credential,
-            binding = SamlBinding.HttpRedirect,
-        ) as SamlLogoutInitiationResult.Redirect
-        assertNotNull(signedResult.messageId)
+        )
+        assertIs<SamlOutboundMessage.Redirect>(signedResult)
         assertTrue(signedResult.redirectUrl.contains("SAMLRequest="))
         assertTrue(signedResult.redirectUrl.contains("SigAlg="))
         assertTrue(signedResult.redirectUrl.contains("Signature="))
@@ -59,55 +46,55 @@ class SamlLogoutTest {
     fun `build logout request post with and without signing`() {
         val credentials = SamlTestUtils.generateTestCredentials()
 
-        val unsignedResult = buildLogoutRequest(
-            spEntityId = "https://sp.example.com",
-            idpSloUrl = "https://idp.example.com/saml/slo",
+        val unsignedResult = logoutContext(binding = SamlBinding.HttpPost).buildLogoutRequest(
             nameId = "user@example.com",
-            nameIdFormat = NameIdFormat.Email,
             sessionIndex = "_session123",
             relayState = "/dashboard",
-            signingCredential = null,
-            binding = SamlBinding.HttpPost,
-        ) as SamlLogoutInitiationResult.Post
-        assertNotNull(unsignedResult.messageId)
+        )
+        assertIs<SamlOutboundMessage.Post>(unsignedResult)
         assertTrue(unsignedResult.messageId.startsWith("_"))
-        assertEquals("https://idp.example.com/saml/slo", unsignedResult.idpSloUrl)
-        assertTrue(unsignedResult.samlRequest.isNotBlank())
+        assertEquals("https://idp.example.com/saml/slo", unsignedResult.message.destinationUrl)
+        assertEquals("SAMLRequest", unsignedResult.message.parameterName)
+        assertTrue(unsignedResult.message.parameterValue.isNotBlank())
 
-        val html = unsignedResult.toAutoSubmitHtml()
+        val html = unsignedResult.message.toAutoSubmitHtml()
         assertTrue(html.contains("name=\"SAMLRequest\""))
         assertTrue(html.contains("name=\"RelayState\""))
 
-        val signedResult = buildLogoutRequest(
-            spEntityId = "https://sp.example.com",
-            idpSloUrl = "https://idp.example.com/saml/slo",
+        val signedResult = logoutContext(SamlBinding.HttpPost, credentials.credential).buildLogoutRequest(
             nameId = "user@example.com",
-            signingCredential = credentials.credential,
-            binding = SamlBinding.HttpPost,
-        ) as SamlLogoutInitiationResult.Post
-        assertNotNull(signedResult.messageId)
-        assertTrue(signedResult.samlRequest.isNotBlank())
+        )
+        assertIs<SamlOutboundMessage.Post>(signedResult)
+        assertTrue(signedResult.message.parameterValue.isNotBlank())
     }
 
     @Test
     fun `build logout response post`() {
-        val result = buildLogoutResponsePost(
-            spEntityId = "https://sp.example.com",
-            idpSloUrl = "https://idp.example.com/saml/slo",
+        val result = logoutContext(binding = SamlBinding.HttpPost).buildLogoutResponse(
             inResponseTo = "_request123",
             relayState = "/home"
         )
-        assertNotNull(result.messageId)
-        assertTrue(result.messageId.startsWith("_"))
-        assertTrue(result.samlResponse.isNotBlank())
+        assertIs<SamlOutboundMessage.Post>(result)
+        assertEquals("SAMLResponse", result.message.parameterName)
+        assertTrue(result.message.parameterValue.isNotBlank())
 
-        val html = result.toAutoSubmitHtml()
+        val html = result.message.toAutoSubmitHtml()
         assertTrue(html.contains("name=\"SAMLResponse\""))
         assertTrue(html.contains("name=\"RelayState\""))
     }
 
+    private fun logoutContext(
+        binding: SamlBinding = SamlBinding.HttpRedirect,
+        signingCredential: org.opensaml.security.x509.BasicX509Credential? = null,
+    ): SamlContext = SamlTestUtils.createTestContext(
+        spEntityId = "https://sp.example.com",
+        signingCredential = signingCredential,
+        idpMetadata = SamlTestUtils.createTestIdPMetadata(sloUrl = "https://idp.example.com/saml/slo"),
+        serviceProvider = { singleLogout { this.binding = binding } },
+    )
+
     @Test
-    fun `process logout response with different status codes`() {
+    fun `process logout response with different status codes`() = runTest {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
         val processor = createProcessor(idpMetadata)
 
@@ -124,7 +111,6 @@ class SamlLogoutTest {
         )
         assertTrue(successResult.isSuccess)
         assertEquals(StatusCode.SUCCESS, successResult.statusCode)
-        assertEquals("_request123", successResult.inResponseTo)
 
         val failedResponse = SamlTestUtils.createLogoutResponse(
             inResponseTo = "_request456",
@@ -144,7 +130,7 @@ class SamlLogoutTest {
     }
 
     @Test
-    fun `process logout response validation failures`() {
+    fun `process logout response validation failures`() = runTest {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
         val processor = createProcessor(idpMetadata)
 
@@ -179,7 +165,7 @@ class SamlLogoutTest {
 
     @Test
     fun `IdP metadata SLO URL parsing`() {
-        val withSloUrl = parseSamlIdpMetadata(
+        val withSloUrl = parseSamlIdentityProviderMetadata(
             """
             <?xml version="1.0"?>
             <EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
@@ -202,10 +188,11 @@ class SamlLogoutTest {
             validateCertificateExpiration = false
         )
         assertEquals("https://idp.example.com", withSloUrl.entityId)
-        assertEquals("https://idp.example.com/sso", withSloUrl.ssoUrl)
-        assertEquals("https://idp.example.com/slo", withSloUrl.sloUrl)
+        assertEquals("https://idp.example.com/sso", withSloUrl.singleSignOnRedirectUrl)
+        assertEquals("https://idp.example.com/slo", withSloUrl.singleLogoutRedirectUrl)
+        assertEquals("https://idp.example.com/slo-post", withSloUrl.singleLogoutPostUrl)
 
-        val withoutSloUrl = parseSamlIdpMetadata(
+        val withoutSloUrl = parseSamlIdentityProviderMetadata(
             """
             <?xml version="1.0"?>
             <EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
@@ -226,23 +213,22 @@ class SamlLogoutTest {
             validateCertificateExpiration = false
         )
         assertEquals("https://idp.example.com", withoutSloUrl.entityId)
-        assertEquals("https://idp.example.com/sso", withoutSloUrl.ssoUrl)
-        assertNull(withoutSloUrl.sloUrl)
+        assertEquals("https://idp.example.com/sso", withoutSloUrl.singleSignOnRedirectUrl)
+        assertNull(withoutSloUrl.singleLogoutRedirectUrl)
     }
 
     @Test
-    fun `HTTP-Redirect signature verification for requests and responses`() = runBlocking {
+    fun `HTTP-Redirect signature verification for requests and responses`() = runTest {
         val credentials = SamlTestUtils.sharedIdpCredentials
         val idpMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(credentials = credentials)
         val processor = createProcessor(
             idpMetadata = idpMetadata,
-            requireSignedLogoutRequest = true,
-            requireSignedLogoutResponse = true,
+            requireSignedLogout = true,
         )
 
         val signedRequest = SamlTestUtils.createSignedLogoutRequestRedirect(
             credentials = credentials,
-            issuer = idpMetadata.entityId!!,
+            issuer = idpMetadata.entityId,
             destination = "https://sp.example.com/saml/slo",
             nameId = "user@example.com",
             sessionIndex = "_session123"
@@ -251,17 +237,17 @@ class SamlLogoutTest {
             samlRequestBase64 = signedRequest.samlMessageBase64,
             binding = SamlBinding.HttpRedirect,
             queryString = signedRequest.fullQueryString,
-            signatureParam = signedRequest.signatureBase64,
-            signatureAlgorithmParam = signedRequest.signatureAlgorithmUri
+            signature = signedRequest.signatureBase64,
+            signatureAlgorithm = signedRequest.signatureAlgorithmUri
         )
         assertEquals("user@example.com", requestResult.nameId)
-        assertEquals("_session123", requestResult.sessionIndex)
+        assertEquals("_session123", requestResult.sessionIndexes.single())
 
         val signedResponse = SamlTestUtils.createSignedLogoutResponseRedirect(
             credentials = credentials,
             inResponseTo = "_request123",
             statusCode = StatusCode.SUCCESS,
-            issuer = idpMetadata.entityId!!,
+            issuer = idpMetadata.entityId,
             destination = "https://sp.example.com/saml/slo"
         )
         val responseResult = processor.processResponse(
@@ -269,27 +255,25 @@ class SamlLogoutTest {
             expectedRequestId = "_request123",
             binding = SamlBinding.HttpRedirect,
             queryString = signedResponse.fullQueryString,
-            signatureParam = signedResponse.signatureBase64,
-            signatureAlgorithmParam = signedResponse.signatureAlgorithmUri
+            signature = signedResponse.signatureBase64,
+            signatureAlgorithm = signedResponse.signatureAlgorithmUri
         )
         assertTrue(responseResult.isSuccess)
-        assertEquals("_request123", responseResult.inResponseTo)
     }
 
     @Test
-    fun `signature verification failures`(): Unit = runBlocking {
+    fun `signature verification failures`() = runTest {
         val signingCredentials = SamlTestUtils.generateTestCredentials()
         val verificationCredentials = SamlTestUtils.generateTestCredentials()
         val idpMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(credentials = verificationCredentials)
         val processor = createProcessor(
             idpMetadata = idpMetadata,
-            requireSignedLogoutRequest = true,
-            requireSignedLogoutResponse = true,
+            requireSignedLogout = true,
         )
 
         val wrongKey = SamlTestUtils.createSignedLogoutRequestRedirect(
             credentials = signingCredentials,
-            issuer = idpMetadata.entityId!!,
+            issuer = idpMetadata.entityId,
             destination = "https://sp.example.com/saml/slo",
             nameId = "user@example.com"
         )
@@ -305,27 +289,68 @@ class SamlLogoutTest {
         val validMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(credentials = validCredentials)
         val validProcessor = createProcessor(
             idpMetadata = validMetadata,
-            requireSignedLogoutRequest = true,
-            requireSignedLogoutResponse = true,
+            requireSignedLogout = true,
         )
         val signedMessage = SamlTestUtils.createSignedLogoutRequestRedirect(
             credentials = validCredentials,
-            issuer = validMetadata.entityId!!,
+            issuer = validMetadata.entityId,
             destination = "https://sp.example.com/saml/slo",
             nameId = "user@example.com"
         )
-        val tamperedQueryString = signedMessage.fullQueryString.replace("&Signature=", "&extra=param&Signature=")
-        assertFailsWith<SamlValidationException> {
-            validProcessor.processRequest(
-                samlRequestBase64 = signedMessage.samlMessageBase64,
-                binding = SamlBinding.HttpRedirect,
-                queryString = tamperedQueryString
-            )
+        suspend fun process(queryString: String) = validProcessor.processRequest(
+            samlRequestBase64 = signedMessage.samlMessageBase64,
+            binding = SamlBinding.HttpRedirect,
+            queryString = queryString,
+            signature = signedMessage.signatureBase64,
+            signatureAlgorithm = signedMessage.signatureAlgorithmUri
+        )
+
+        val query = signedMessage.fullQueryString
+        val tamperedQueryStrings = listOf(
+            query.replace("&SigAlg=", "&RelayState=%2Fadded&SigAlg="),
+            "$query&SigAlg=other",
+            "SAMLRe%71uest=other&$query",
+            query.replace("&Signature=", "&Signature=AAAA&Signature="),
+        )
+        for (tampered in tamperedQueryStrings) {
+            assertFailsWith<SamlValidationException>(tampered) { process(tampered) }
         }
     }
 
     @Test
-    fun `missing Issuer is rejected`(): Unit = runBlocking {
+    fun `redirect signature is verified in any parameter order`() = runTest {
+        val credentials = SamlTestUtils.sharedIdpCredentials
+        val idpMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(credentials = credentials)
+        val signedMessage = SamlTestUtils.createSignedLogoutRequestRedirect(
+            credentials = credentials,
+            issuer = idpMetadata.entityId,
+            destination = "https://sp.example.com/saml/slo",
+            nameId = "user@example.com",
+            relayState = "/after logout"
+        )
+        val (message, relayState, signatureAlgorithm, signature) = signedMessage.fullQueryString.split('&')
+
+        // Microsoft Entra ID sends Signature before SigAlg; parameters that are not signed are ignored
+        val queryStrings = listOf(
+            "$message&$relayState&$signature&$signatureAlgorithm",
+            "$signature&$signatureAlgorithm&extra=param&$relayState&$message",
+        )
+        for (queryString in queryStrings) {
+            // A new processor for each attempt, because the replay cache remembers the request ID
+            val processor = createProcessor(idpMetadata = idpMetadata, requireSignedLogout = true)
+            val result = processor.processRequest(
+                samlRequestBase64 = signedMessage.samlMessageBase64,
+                binding = SamlBinding.HttpRedirect,
+                queryString = queryString,
+                signature = signedMessage.signatureBase64,
+                signatureAlgorithm = signedMessage.signatureAlgorithmUri
+            )
+            assertEquals("user@example.com", result.nameId, queryString)
+        }
+    }
+
+    @Test
+    fun `missing Issuer is rejected`() = runTest {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
         val processor = createProcessor(idpMetadata)
 
@@ -358,9 +383,9 @@ class SamlLogoutTest {
     }
 
     @Test
-    fun `IssueInstant validation for LogoutRequest`() = runBlocking {
+    fun `IssueInstant validation for LogoutRequest`() = runTest {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
-        val processor = createProcessor(idpMetadata, expectedSloUrl = null)
+        val processor = createProcessor(idpMetadata)
 
         val oldIssueInstant = Clock.System.now() - 10.minutes
         val oldRequest = SamlTestUtils.createLogoutRequest(
@@ -405,9 +430,9 @@ class SamlLogoutTest {
     }
 
     @Test
-    fun `IssueInstant validation for LogoutResponse`() {
+    fun `IssueInstant validation for LogoutResponse`() = runTest {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
-        val processor = createProcessor(idpMetadata, expectedSloUrl = null)
+        val processor = createProcessor(idpMetadata)
 
         val oldIssueInstant = Clock.System.now() - 10.minutes
         val oldResponse = SamlTestUtils.createLogoutResponse(
@@ -443,18 +468,10 @@ class SamlLogoutTest {
     }
 
     @Test
-    fun `replay protection for LogoutRequest`() = runBlocking {
+    fun `replay protection for LogoutRequest`() = runTest {
         val idpMetadata = SamlTestUtils.createTestIdPMetadata()
         val replayCache = InMemorySamlReplayCache()
-        val processor = SamlLogoutProcessor(
-            idpMetadata = idpMetadata,
-            expectedSloUrl = null,
-            requireSignedLogoutRequest = false,
-            requireSignedLogoutResponse = false,
-            signatureVerifier = null,
-            clockSkew = 60.seconds,
-            replayCache = replayCache,
-        )
+        val processor = createProcessor(idpMetadata, replayCache = replayCache)
 
         val firstRequest = SamlTestUtils.createLogoutRequest(
             issuer = idpMetadata.entityId,
@@ -488,24 +505,42 @@ class SamlLogoutTest {
         replayCache.close()
     }
 
+    @Test
+    fun `forged LogoutRequest does not use up the ID of a genuine one`() = runTest {
+        val credentials = SamlTestUtils.sharedIdpCredentials
+        val idpMetadata = SamlTestUtils.createTestIdPMetadataWithSlo(credentials = credentials)
+        val processor = createProcessor(idpMetadata, requireSignedLogout = true)
+
+        suspend fun send(signedWith: SamlTestUtils.TestCredentials): LogoutRequestResult {
+            val message = SamlTestUtils.createSignedLogoutRequestRedirect(
+                credentials = signedWith,
+                issuer = idpMetadata.entityId,
+                requestId = "_shared_request_id",
+            )
+            return processor.processRequest(
+                samlRequestBase64 = message.samlMessageBase64,
+                binding = SamlBinding.HttpRedirect,
+                queryString = message.fullQueryString,
+                signature = message.signatureBase64,
+                signatureAlgorithm = message.signatureAlgorithmUri,
+            )
+        }
+
+        assertFailsWith<SamlValidationException> { send(signedWith = SamlTestUtils.generateTestCredentials()) }
+        assertEquals("user@example.com", send(signedWith = credentials).nameId)
+        assertFailsWith<SamlValidationException> { send(signedWith = credentials) }
+    }
+
     private fun createProcessor(
-        idpMetadata: IdPMetadata,
-        requireSignedLogoutRequest: Boolean = false,
-        requireSignedLogoutResponse: Boolean = false,
-        expectedSloUrl: String? = "https://sp.example.com/saml/slo",
-        clockSkew: kotlin.time.Duration = 60.seconds
+        idpMetadata: SamlIdentityProviderMetadata,
+        requireSignedLogout: Boolean = false,
+        replayCache: SamlReplayCache = InMemorySamlReplayCache(),
     ) = SamlLogoutProcessor(
-        idpMetadata = idpMetadata,
-        expectedSloUrl = expectedSloUrl,
-        requireSignedLogoutRequest = requireSignedLogoutRequest,
-        requireSignedLogoutResponse = requireSignedLogoutResponse,
-        signatureVerifier = if (requireSignedLogoutRequest || requireSignedLogoutResponse) {
-            SamlSignatureVerifier(idpMetadata)
-        } else {
-            null
-        },
-        clockSkew = clockSkew,
-        replayCache = InMemorySamlReplayCache()
+        SamlTestUtils.createTestContext(
+            idpMetadata = idpMetadata,
+            serviceProvider = { singleLogout { requireSigned = requireSignedLogout } },
+            configure = { replayCache(replayCache) },
+        )
     )
 
     companion object {
