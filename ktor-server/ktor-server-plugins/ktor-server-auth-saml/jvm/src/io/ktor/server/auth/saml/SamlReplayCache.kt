@@ -4,12 +4,12 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 /**
@@ -32,31 +32,19 @@ import kotlin.time.Instant
  * @see <a href="https://cheatsheetseries.owasp.org/cheatsheets/SAML_Security_Cheat_Sheet.html">OWASP SAML Security</a>
  * @see InMemorySamlReplayCache
  */
-@OptIn(ExperimentalTime::class)
+@ExperimentalKtorApi
 public interface SamlReplayCache : AutoCloseable {
     /**
-     * Checks if an assertion ID has already been processed.
-     *
-     * @param assertionId The unique assertion ID to check
-     * @return true if this is a replay (ID already seen), false if this is the first time
-     */
-    public suspend fun isReplayed(assertionId: String): Boolean
-
-    /**
-     * Records an assertion ID as processed.
-     *
-     * @param assertionId The unique assertion ID to record
-     * @param expirationTime The expiration time of the assertion (used for cache eviction)
-     */
-    public suspend fun recordAssertion(assertionId: String, expirationTime: Instant)
-
-    /**
      * Atomically checks if an assertion ID has been seen and records it if not.
-     * This method combines [isReplayed] and [recordAssertion] into a single atomic operation.
      *
-     * `@param` assertionId The unique assertion ID to check and record
-     * `@param` expirationTime The expiration time of the assertion (used for cache eviction)
-     * `@return` true if the assertion was not seen before and was recorded; false if replay detected
+     * The check and the record must be one atomic operation: otherwise two concurrent requests with the same
+     * assertion could both be accepted.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlReplayCache.tryRecordAssertion)
+     *
+     * @param assertionId The unique assertion ID to check and record
+     * @param expirationTime The expiration time of the assertion (used for cache eviction)
+     * @return `true` if the assertion was not seen before and was recorded; `false` if a replay is detected
      */
     public suspend fun tryRecordAssertion(assertionId: String, expirationTime: Instant): Boolean
 }
@@ -99,7 +87,7 @@ public interface SamlReplayCache : AutoCloseable {
  *                   When this limit is reached, the oldest entries are evicted.
  * @param parentScope Optional parent scope for cleanup coroutine lifecycle management
  */
-@OptIn(ExperimentalTime::class)
+@ExperimentalKtorApi
 public class InMemorySamlReplayCache(
     private val maxSize: Int = 10_000,
     parentScope: CoroutineScope? = null
@@ -122,17 +110,6 @@ public class InMemorySamlReplayCache(
     }
 
     /**
-     * Removes expired assertion IDs from the cache.
-     */
-    private suspend fun cleanupExpiredEntries() = mutex.withLock {
-        val now = Clock.System.now()
-        val expiredKeys = cache.entries
-            .filter { it.value < now }
-            .map { it.key }
-        expiredKeys.forEach { cache.remove(it) }
-    }
-
-    /**
      * Closes the replay cache and cancels the cleanup coroutine.
      * Should be called when the cache is no longer needed.
      */
@@ -140,42 +117,34 @@ public class InMemorySamlReplayCache(
         cleanupJob.cancel()
     }
 
-    override suspend fun isReplayed(assertionId: String): Boolean =
-        mutex.withLock { isReplayedImpl(assertionId) }
-
-    override suspend fun recordAssertion(assertionId: String, expirationTime: Instant): Unit =
-        mutex.withLock { recordAssertionImpl(assertionId, expirationTime) }
-
     override suspend fun tryRecordAssertion(assertionId: String, expirationTime: Instant): Boolean = mutex.withLock {
-        if (isReplayedImpl(assertionId)) return false
-        recordAssertionImpl(assertionId, expirationTime)
+        val now = Clock.System.now()
+        val recordedExpiration = cache[assertionId]
+        if (recordedExpiration != null && recordedExpiration > now) return false
+
+        if (cache.size >= maxSize) {
+            removeExpiredEntries(now)
+        }
+        if (cache.size >= maxSize) {
+            removeOldestEntries()
+        }
+        cache[assertionId] = expirationTime
         return true
     }
 
-    private fun isReplayedImpl(assertionId: String): Boolean {
-        val cachedExpiration = cache[assertionId] ?: return false
-        return cachedExpiration > Clock.System.now()
+    private suspend fun cleanupExpiredEntries() = mutex.withLock {
+        removeExpiredEntries(Clock.System.now())
     }
 
-    private fun recordAssertionImpl(assertionId: String, expirationTime: Instant) {
-        // Enforce maximum cache size
-        if (cache.size >= maxSize) {
-            // Remove some expired entries first
-            val now = Clock.System.now()
-            val expiredKeys = cache.entries
-                .filter { it.value < now }
-                .map { it.key }
-            expiredKeys.forEach { cache.remove(it) }
+    private fun removeExpiredEntries(now: Instant) {
+        cache.values.removeAll { it < now }
+    }
 
-            // If still too large, remove the oldest entries
-            if (cache.size >= maxSize) {
-                val toRemove = cache.entries
-                    .sortedBy { it.value.toEpochMilliseconds() }
-                    .take((maxSize / 10).coerceAtLeast(1))
-                    .map { it.key }
-                toRemove.forEach { cache.remove(it) }
-            }
-        }
-        cache[assertionId] = expirationTime
+    private fun removeOldestEntries() {
+        val oldest = cache.entries
+            .sortedBy { it.value }
+            .take((maxSize / 10).coerceAtLeast(1))
+            .map { it.key }
+        oldest.forEach { cache.remove(it) }
     }
 }

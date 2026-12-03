@@ -5,6 +5,7 @@
 package io.ktor.server.auth.saml
 
 import io.ktor.http.*
+import io.ktor.utils.io.*
 import java.net.URI
 
 /**
@@ -20,6 +21,7 @@ import java.net.URI
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.RelayStateValidator)
  */
+@ExperimentalKtorApi
 public interface RelayStateValidator {
     /**
      * Validates that the relay state URL is safe for redirect.
@@ -47,7 +49,7 @@ public interface RelayStateValidator {
         override fun validate(url: String): Boolean = when {
             containsDangerousPatterns(url) -> false
             url.startsWith("/") -> normalizeRelativePath(url) != null
-            else -> isAbsoluteUrlSafe(url)
+            else -> safeAbsoluteUrl(url) != null
         }
     }
 
@@ -74,6 +76,9 @@ public interface RelayStateValidator {
             require(allowedUrls.isNotEmpty()) { "AllowList requires at least one allowed URL" }
         }
 
+        private val allowedPaths = allowedUrls.filter { it.startsWith("/") && !it.startsWith("//") }
+        private val allowedAbsoluteUrls = allowedUrls.mapNotNull { runCatching { Url(it) }.getOrNull() }
+
         public constructor(vararg allowedUrls: String) : this(allowedUrls.toList())
 
         override fun validate(url: String): Boolean {
@@ -82,32 +87,16 @@ public interface RelayStateValidator {
             }
             if (url.startsWith("/")) {
                 val normalized = normalizeRelativePath(url) ?: return false
-                val pathPrefixes = allowedUrls.filter { it.startsWith("/") && !it.startsWith("//") }
-                return pathPrefixes.any { prefix ->
+                return allowedPaths.any { prefix ->
                     normalized.startsWith(prefix) && (normalized == prefix || prefix.endsWith("/"))
                 }
             }
-            if (!isAbsoluteUrlSafe(url)) {
-                return false
-            }
-            return allowedUrls.any { prefix -> isAllowedAbsoluteRelayState(url, prefix) }
+            val target = safeAbsoluteUrl(url) ?: return false
+            return allowedAbsoluteUrls.any { allowed -> isAllowedAbsoluteRelayState(target, allowed) }
         }
 
-        /**
-         * Validates an absolute URL against an allowed prefix.
-         * Checks a scheme, host, port, and path with segment boundary validation.
-         */
-        private fun isAllowedAbsoluteRelayState(targetUrl: String, allowedPrefix: String): Boolean {
-            val target = runCatching { Url(targetUrl) }.getOrNull() ?: return false
-            val allowed = runCatching { Url(allowedPrefix) }.getOrNull() ?: return false
-
-            // Reject URLs with userinfo (user:pass@host) - bypass technique
-            if (target.user != null || target.password != null) return false
-
-            // Only allow http and https schemes
-            if (target.protocol.name !in listOf("http", "https")) return false
-            if (allowed.protocol.name !in listOf("http", "https")) return false
-
+        /** Compares scheme, host, port, and the path prefix up to a segment boundary. */
+        private fun isAllowedAbsoluteRelayState(target: Url, allowed: Url): Boolean {
             // Exact protocol match (case-insensitive)
             if (!target.protocol.name.equals(allowed.protocol.name, ignoreCase = true)) return false
 
@@ -133,57 +122,35 @@ public interface RelayStateValidator {
      *
      * **Note:** The custom function is responsible for all validation,
      * including basic safety checks. Consider using [Default] or [AllowList]
-     * for common use cases, or use the helper functions in [RelayStateValidator.Companion]
-     * to implement safety checks.
+     * for common use cases.
      *
      * @param validator Function that returns `true` if the URL is allowed
      */
     public class Custom(private val validator: (String) -> Boolean) : RelayStateValidator {
         override fun validate(url: String): Boolean = validator(url)
     }
+}
 
-    public companion object {
-        /**
-         * Dangerous patterns include:
-         * - Protocol-relative URLs (starting with `//`)
-         * - Backslashes (potential path traversal on Windows)
-         * - Control characters
-         */
-        public fun containsDangerousPatterns(url: String): Boolean {
-            return url.startsWith("//") || url.contains("\\") || url.any { it.isISOControl() }
-        }
+private fun containsDangerousPatterns(url: String): Boolean {
+    return url.startsWith("//") || url.contains("\\") || url.any { it.isISOControl() }
+}
 
-        /**
-         * Validates and normalizes a relative path.
-         *
-         * A valid relative path:
-         * - Starts with `/`
-         * - After normalization, still starts with `/` and doesn't become protocol-relative
-         *
-         * @param url The URL to normalize
-         * @return The normalized path if valid, or `null` if invalid
-         */
-        public fun normalizeRelativePath(url: String): String? {
-            if (!url.startsWith("/")) return null
-            val normalized = URI(url).normalize().toString()
-            return if (normalized.startsWith("/") && !normalized.startsWith("//")) normalized else null
-        }
+/**
+ * Normalizes a relative path that starts with `/`.
+ */
+private fun normalizeRelativePath(url: String): String? {
+    val normalized = runCatching { URI(url).normalize().toString() }.getOrNull() ?: return null
+    return normalized.takeIf { it.startsWith("/") && !it.startsWith("//") }
+}
 
-        private val PROTOCOLS = listOf("http", "https")
+private val SafeProtocols = listOf("http", "https")
 
-        /**
-         * Checks if an absolute URL is safe for redirect.
-         *
-         * A safe absolute URL:
-         * - Uses HTTP or HTTPS scheme
-         * - Has no userinfo (user:pass@host)
-         */
-        public fun isAbsoluteUrlSafe(url: String): Boolean {
-            val parsed = runCatching { Url(url) }.getOrNull() ?: return false
-            // Reject URLs with userinfo
-            if (parsed.user != null || parsed.password != null) return false
-            // Only allow http and https schemes
-            return parsed.protocol.name in PROTOCOLS
-        }
-    }
+/**
+ * Parses an absolute URL. Returns `null` unless it uses the HTTP or HTTPS scheme and has no userinfo
+ * (`user:pass@host`).
+ */
+private fun safeAbsoluteUrl(url: String): Url? {
+    val parsed = runCatching { Url(url) }.getOrNull() ?: return null
+    if (parsed.user != null || parsed.password != null) return null
+    return parsed.takeIf { it.protocol.name in SafeProtocols }
 }

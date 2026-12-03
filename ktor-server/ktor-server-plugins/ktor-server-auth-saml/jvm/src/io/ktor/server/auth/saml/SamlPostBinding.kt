@@ -4,99 +4,68 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import io.ktor.util.*
+import io.ktor.utils.io.*
 
 /**
- * AuthnRequest encoded for HTTP-POST binding.
+ * Handler that delivers a SAML message to the identity provider with the HTTP-POST binding.
+ * It must respond with a page that posts the [SamlPostBindingMessage] to its destination.
  *
- * @property requestId The ID of the AuthnRequest (for correlating the response)
- * @property idpSsoUrl The IdP's SSO URL (form action)
- * @property samlRequest The Base64-encoded SAMLRequest
- * @property relayState Optional RelayState for the IdP to return
- *
- * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlAuthnRequestPostData)
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlPostBindingHandler)
  */
-public class SamlAuthnRequestPostData(
-    public val requestId: String,
-    public val idpSsoUrl: String,
-    public val samlRequest: String,
-    public val relayState: String?,
-) {
-    internal fun toAutoSubmitHtml(): String = renderSamlPostBindingHtml(
-        destinationUrl = idpSsoUrl,
-        parameterName = "SAMLRequest",
-        parameterValue = samlRequest,
-        relayState = relayState,
-        pageTitle = "Redirecting to Identity Provider...",
-        continueButtonText = "Continue to Identity Provider",
-    )
-}
-
-internal fun SamlLogoutInitiationResult.Post.toAutoSubmitHtml(): String = renderSamlPostBindingHtml(
-    destinationUrl = idpSloUrl,
-    parameterName = "SAMLRequest",
-    parameterValue = samlRequest,
-    relayState = relayState,
-    pageTitle = "Logging out...",
-    continueButtonText = "Continue to Identity Provider",
-)
+public typealias SamlPostBindingHandler = suspend RoutingContext.(SamlPostBindingMessage) -> Unit
 
 /**
- * LogoutResponse encoded for HTTP-POST binding.
+ * A SAML message encoded for the HTTP-POST binding. The browser delivers it by posting a form with
+ * the field [parameterName] and, when [relayState] is present, the field `RelayState` to [destinationUrl].
  *
- * @property messageId The ID of the LogoutResponse
- * @property idpSloUrl The IdP's SLO URL (form action)
- * @property samlResponse The Base64-encoded SAMLResponse
- * @property relayState Optional RelayState for post-logout redirect
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlPostBindingMessage)
  *
- * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlLogoutResponsePostData)
+ * @property destinationUrl endpoint of the identity provider that the form is posted to.
+ * @property parameterName name of the form field: `SAMLRequest` or `SAMLResponse`.
+ * @property parameterValue Base64-encoded SAML message.
+ * @property relayState value of the `RelayState` form field, or `null` to omit the field.
  */
-public class SamlLogoutResponsePostData(
-    public val messageId: String,
-    public val idpSloUrl: String,
-    public val samlResponse: String,
+@ExperimentalKtorApi
+public class SamlPostBindingMessage internal constructor(
+    internal val messageId: String,
+    public val destinationUrl: String,
+    public val parameterName: String,
+    public val parameterValue: String,
     public val relayState: String?,
 ) {
-    internal fun toAutoSubmitHtml(): String = renderSamlPostBindingHtml(
-        destinationUrl = idpSloUrl,
-        parameterName = "SAMLResponse",
-        parameterValue = samlResponse,
-        relayState = relayState,
-        pageTitle = "Completing logout...",
-        continueButtonText = "Continue",
-    )
-}
-
-internal fun renderSamlPostBindingHtml(
-    destinationUrl: String,
-    parameterName: String,
-    parameterValue: String,
-    relayState: String?,
-    pageTitle: String,
-    continueButtonText: String,
-): String {
-    val relayStateInput = if (relayState != null) {
-        """<input type="hidden" name="RelayState" value="${relayState.escapeHTML()}"/>"""
-    } else {
-        ""
+    internal fun toAutoSubmitHtml(): String {
+        val relayStateInput = if (relayState != null) {
+            """<input type="hidden" name="RelayState" value="${relayState.escapeHTML()}"/>"""
+        } else {
+            ""
+        }
+        return """
+            |<!DOCTYPE html>
+            |<html>
+            |<head>
+            |    <meta charset="UTF-8">
+            |    <title>Redirecting to Identity Provider...</title>
+            |</head>
+            |<body onload="document.forms[0].submit()">
+            |    <noscript>
+            |        <p>JavaScript is disabled. Please click the button below to continue.</p>
+            |    </noscript>
+            |    <form method="POST" action="${destinationUrl.escapeHTML()}">
+            |        <input type="hidden" name="$parameterName" value="${parameterValue.escapeHTML()}"/>
+            |        $relayStateInput
+            |        <noscript><button type="submit">Continue</button></noscript>
+            |    </form>
+            |</body>
+            |</html>
+        """.trimMargin()
     }
-    return """
-        |<!DOCTYPE html>
-        |<html>
-        |<head>
-        |    <meta charset="UTF-8">
-        |    <title>${pageTitle.escapeHTML()}</title>
-        |</head>
-        |<body onload="document.forms[0].submit()">
-        |    <noscript>
-        |        <p>JavaScript is disabled. Please click the button below to continue.</p>
-        |    </noscript>
-        |    <form method="POST" action="${destinationUrl.escapeHTML()}">
-        |        <input type="hidden" name="$parameterName" value="${parameterValue.escapeHTML()}"/>
-        |        $relayStateInput
-        |        <noscript><button type="submit">${continueButtonText.escapeHTML()}</button></noscript>
-        |    </form>
-        |</body>
-        |</html>
-    """.trimMargin()
+}
+
+/** Responds with an HTML form that submits itself. */
+internal val AutoSubmitPostBindingHandler: SamlPostBindingHandler = { message ->
+    call.respondText(message.toAutoSubmitHtml(), ContentType.Text.Html)
 }

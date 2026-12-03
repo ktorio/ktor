@@ -5,6 +5,7 @@
 package io.ktor.server.auth.saml
 
 import io.ktor.http.auth.*
+import io.ktor.utils.io.*
 import org.opensaml.saml.saml2.core.NameIDType
 
 /**
@@ -16,6 +17,7 @@ import org.opensaml.saml.saml2.core.NameIDType
  * @property uri The URI string representing the NameID format
  */
 @JvmInline
+@ExperimentalKtorApi
 public value class NameIdFormat(
     public val uri: String
 ) {
@@ -59,6 +61,7 @@ public value class NameIdFormat(
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlBinding)
  */
+@ExperimentalKtorApi
 public enum class SamlBinding {
     /**
      * HTTP-Redirect binding.
@@ -83,7 +86,7 @@ public enum class SamlBinding {
  * ## Example Usage
  *
  * ```kotlin
- * saml("saml-auth") {
+ * saml.identityProvider("okta") {
  *     // Use recommended secure algorithms
  *     allowedSignatureAlgorithms = SamlAlgorithms.RECOMMENDED_SIGNATURE_ALGORITHMS
  *     allowedDigestAlgorithms = SamlAlgorithms.RECOMMENDED_DIGEST_ALGORITHMS
@@ -92,6 +95,7 @@ public enum class SamlBinding {
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlAlgorithms)
  */
+@ExperimentalKtorApi
 public object SamlAlgorithms {
     /**
      * Recommended signature algorithms (SHA-256 and above).
@@ -130,19 +134,20 @@ public object SamlAlgorithms {
  * ## Example Usage
  *
  * ```kotlin
- * saml("saml-auth") {
+ * saml.identityProvider("okta") {
  *     // Require multi-factor authentication
- *     requestedAuthnContext = SamlAuthnContext.MultiFactor
+ *     requestedAuthenticationContext = SamlAuthenticationContext.MultiFactor
  *
  *     // Or use a custom context
- *     requestedAuthnContext = SamlAuthnContext("urn:custom:authn:context")
+ *     requestedAuthenticationContext = SamlAuthenticationContext("urn:custom:authn:context")
  * }
  * ```
  *
  * @property uri The URI string representing the AuthnContext class reference
  */
 @JvmInline
-public value class SamlAuthnContext(
+@ExperimentalKtorApi
+public value class SamlAuthenticationContext(
     public val uri: String
 ) {
     public companion object {
@@ -151,8 +156,8 @@ public value class SamlAuthnContext(
          *
          * The user is authenticated with a username and password.
          */
-        public val Password: SamlAuthnContext =
-            SamlAuthnContext("urn:oasis:names:tc:SAML:2.0:ac:classes:Password")
+        public val Password: SamlAuthenticationContext =
+            SamlAuthenticationContext("urn:oasis:names:tc:SAML:2.0:ac:classes:Password")
 
         /**
          * Password with protected transport authentication.
@@ -160,8 +165,8 @@ public value class SamlAuthnContext(
          * The user is authenticated with a username and password over a secure channel (e.g., HTTPS).
          * This is more secure than plain password authentication.
          */
-        public val PasswordProtectedTransport: SamlAuthnContext =
-            SamlAuthnContext("urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport")
+        public val PasswordProtectedTransport: SamlAuthenticationContext =
+            SamlAuthenticationContext("urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport")
 
         /**
          * Multifactor authentication.
@@ -169,23 +174,23 @@ public value class SamlAuthnContext(
          * The user is authenticated using multiple factors (e.g., password + OTP, password and biometric).
          * This provides stronger security than single-factor authentication.
          */
-        public val MultiFactor: SamlAuthnContext =
-            SamlAuthnContext("urn:oasis:names:tc:SAML:2.0:ac:classes:MultiFactor")
+        public val MultiFactor: SamlAuthenticationContext =
+            SamlAuthenticationContext("urn:oasis:names:tc:SAML:2.0:ac:classes:MultiFactor")
 
         /**
          * Kerberos authentication.
          *
          * The user is authenticated using Kerberos protocol.
          */
-        public val Kerberos: SamlAuthnContext =
-            SamlAuthnContext("urn:oasis:names:tc:SAML:2.0:ac:classes:Kerberos")
+        public val Kerberos: SamlAuthenticationContext =
+            SamlAuthenticationContext("urn:oasis:names:tc:SAML:2.0:ac:classes:Kerberos")
 
         /**
          * X.509 certificate authentication.
          *
          * The user authenticated using an X.509 client certificate.
          */
-        public val X509: SamlAuthnContext =
-            SamlAuthnContext("urn:oasis:names:tc:SAML:2.0:ac:classes:X509")
+        public val X509: SamlAuthenticationContext =
+            SamlAuthenticationContext("urn:oasis:names:tc:SAML:2.0:ac:classes:X509")
     }
 }
