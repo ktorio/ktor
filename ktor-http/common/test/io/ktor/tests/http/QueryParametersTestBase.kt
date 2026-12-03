@@ -5,6 +5,7 @@
 package io.ktor.tests.http
 
 import io.ktor.http.*
+import io.ktor.utils.io.InternalAPI
 import kotlin.test.*
 
 /**
@@ -196,5 +197,31 @@ abstract class QueryParametersTestBase {
         assertTrue(parse("").isEmpty())
         assertTrue(parse("&&").isEmpty())
         assertFalse(parse("a=1").isEmpty())
+    }
+
+    @Test
+    fun `names and entries merge case variants`() {
+        val q = parse("Foo=1&foo=2&Foo=3&bar=4")
+        assertEquals(setOf("Foo", "bar"), q.names())
+        assertEquals(listOf("1", "2", "3"), q.entries().first { it.key == "Foo" }.value)
+        assertEquals(2, q.entries().size)
+        assertEquals(listOf("1", "2", "3"), q.getAll("foo"))
+    }
+
+    @OptIn(InternalAPI::class)
+    @Test
+    fun `long query decodes plus in name`() {
+        val padding = "x".repeat(200)
+        val q = QueryString("/?first+name=Alice&pad=$padding")
+        assertEquals("Alice", q["first name"])
+        assertEquals(padding, q["pad"])
+        assertEquals("first+name", QueryString("/?first+name=Alice&pad=$padding", decode = false).names().first())
+    }
+
+    @OptIn(InternalAPI::class)
+    @Test
+    fun `long query keeps order of differently encoded names`() {
+        val q = QueryString("/?a=1&%61=2&a=3&pad=${"x".repeat(200)}")
+        assertEquals(listOf("1", "2", "3"), q.getAll("a"))
     }
 }

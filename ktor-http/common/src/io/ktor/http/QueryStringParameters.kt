@@ -20,12 +20,12 @@ public fun QueryString(
     return if (uri.length - queryStartIndex - 1 < SMALL_QUERY_LIMIT) {
         QueryStringParameters(uri.substring(queryStartIndex + 1), decode, limit)
     } else {
-        parseQueryString(
-            uri,
-            startIndex = queryStartIndex + 1,
-            limit = limit,
-            decode = decode
-        ).withEmptyStringForValuelessKeys()
+        val pairs = QueryStringParameters(uri.substring(queryStartIndex + 1), decode, limit)
+        Parameters.build {
+            pairs.forEachPair { name, value ->
+                if (value == null) appendAll(name, emptyList()) else append(name, value)
+            }
+        }.withEmptyStringForValuelessKeys()
     }
 }
 
@@ -80,19 +80,22 @@ internal class QueryStringParameters(
         return result
     }
 
-    override fun names(): Set<String> {
-        val result = LinkedHashSet<String>()
-        forEachParameter { name, _ -> result.add(name) }
-        return result
-    }
+    override fun names(): Set<String> = grouped().keys
 
-    override fun entries(): Set<Map.Entry<String, List<String>>> {
+    override fun entries(): Set<Map.Entry<String, List<String>>> = grouped().entries
+
+    /**
+     * Groups values by name, merging names that differ only in case (the first spelling is kept).
+     */
+    private fun grouped(): Map<String, List<String>> {
+        val firstSpelling = HashMap<String, String>()
         val result = LinkedHashMap<String, MutableList<String>>()
         forEachParameter { name, value ->
-            val list = result.getOrPut(name) { ArrayList(2) }
+            val key = firstSpelling.getOrPut(name.lowercase()) { name }
+            val list = result.getOrPut(key) { ArrayList(2) }
             if (value != null) list.add(value)
         }
-        return result.entries
+        return result
     }
 
     override fun isEmpty(): Boolean {
@@ -104,6 +107,8 @@ internal class QueryStringParameters(
      * Calls [action] for every non-blank-named `&`-separated pair (up to [limit] pairs, blank ones included).
      * The value is `null` for pairs without `=`.
      */
+    internal inline fun forEachPair(action: (name: String, value: String?) -> Unit) = forEachParameter(action)
+
     private inline fun forEachParameter(action: (name: String, value: String?) -> Unit) {
         val text = query.toString()
         var start = 0
@@ -125,7 +130,7 @@ internal class QueryStringParameters(
         val nameEnd = trimWhitespaceEnd(text, nameStart, equalIndex)
         if (nameEnd == nameStart) return
 
-        val name = component(text, nameStart, nameEnd, plusIsSpace = false)
+        val name = component(text, nameStart, nameEnd, plusIsSpace = true)
         if (!hasValue) return action(name, null)
 
         val valueStart = skipWhitespace(text, equalIndex + 1, end)
