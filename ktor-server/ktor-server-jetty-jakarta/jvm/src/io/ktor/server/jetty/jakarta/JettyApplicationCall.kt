@@ -59,6 +59,10 @@ public class JettyApplicationCall(
 
     override val response: JettyApplicationResponse = JettyApplicationResponse(endPoint, jettyResponse)
 
+    init {
+        putResponseAttribute()
+    }
+
     /**
      * Cancels the call through [HttpRequestCloseHandlerKey] when Jetty reports a transport disconnect.
      * Jetty reports failures to its request failure listener, pending reads, or pending write callbacks.
@@ -67,10 +71,6 @@ public class JettyApplicationCall(
         if (cause.isTransportDisconnect(endPoint)) {
             attributes.getOrNull(HttpRequestCloseHandlerKey)?.invoke()
         }
-    }
-
-    init {
-        putResponseAttribute()
     }
 
     @InternalAPI

@@ -34,6 +34,7 @@ internal fun CoroutineScope.bodyWriter(
                     0 -> continue
                 }
                 writer.write(last = channel.isClosedForRead)
+                writer.buffer.compact()
             }
         } catch (cause: Throwable) {
             channel.cancel(cause)
@@ -63,18 +64,16 @@ private class ResponseBufferWriter(
     @Volatile
     private var continuation: CancellableContinuation<Unit>? = null
 
-    suspend fun write(last: Boolean) {
-        suspendCancellableCoroutine { cont ->
-            continuation = cont
-            owners.update { it or JETTY }
-            try {
-                response.write(last, buffer.flip(), this)
-            } catch (cause: Throwable) {
-                release(JETTY)
-                throw cause
-            }
+    // A single expression keeps this a tail call, so no extra continuation is allocated per write.
+    suspend fun write(last: Boolean): Unit = suspendCancellableCoroutine { cont ->
+        continuation = cont
+        owners.update { it or JETTY }
+        try {
+            response.write(last, buffer.flip(), this)
+        } catch (cause: Throwable) {
+            release(JETTY)
+            throw cause
         }
-        buffer.compact()
     }
 
     fun close() = release(WRITER)
