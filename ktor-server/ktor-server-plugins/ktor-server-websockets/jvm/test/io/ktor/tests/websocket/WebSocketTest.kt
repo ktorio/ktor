@@ -19,7 +19,6 @@ import io.ktor.utils.io.core.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
-import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.debug.junit5.CoroutinesTimeout
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.readByteArray
@@ -550,50 +549,31 @@ class WebSocketTest {
 
     @Test
     fun `WebSocket allows processing incoming by child jobs after close`() = testApplication {
-        install(WebSockets) {
-            channels { outgoing = bounded(0) }
-        }
-        val messages = mutableListOf<String>()
-        val allMessages = CompletableDeferred<Unit>()
-        val messagesSent = CompletableDeferred<Unit>()
+        install(WebSockets)
+        val messages = CompletableDeferred<List<String>>()
         routing {
             webSocket("/ws") {
                 launch {
-                    suspend fun saveMessageToDb(message: Frame.Text) {
-                        currentCoroutineContext().ensureActive()
-                        try {
-                            // outgoing capacity is 0, and we have no readers, so we'll always suspend until exception
-                            outgoing.send(Frame.Text(""))
-                        } catch (_: CancellationException) {
-                        } catch (_: ClosedSendChannelException) {
-                        }
-                        delay(200.milliseconds)
-                        currentCoroutineContext().ensureActive()
-                        messages += message.readText()
-                        if (messages.size == 2) {
-                            allMessages.complete(Unit)
-                        }
-                    }
-
+                    closeReason.await()
+                    // wait to check that connection closing didn't cancel the job
+                    delay(100.milliseconds)
+                    val received = mutableListOf<String>()
                     for (message in incoming) {
-                        saveMessageToDb(message as Frame.Text)
+                        received += (message as Frame.Text).readText()
                     }
+                    messages.complete(received)
+                }.invokeOnCompletion { cause ->
+                    if (cause != null) messages.completeExceptionally(cause)
                 }
-                messagesSent.await()
             }
         }
 
         createWebSocketsClient().webSocket("/ws") {
             send("Hello")
             send("World")
-            messagesSent.complete(Unit)
             close()
         }
-        try {
-            withTimeout(10.seconds) { allMessages.await() }
-        } catch (e: TimeoutCancellationException) {
-            throw IllegalStateException("Failed to receive messages (${messages.size} out of 2)", e)
-        }
+        assertEquals(listOf("Hello", "World"), withTimeout(10.seconds) { messages.await() })
     }
 
     @Test
