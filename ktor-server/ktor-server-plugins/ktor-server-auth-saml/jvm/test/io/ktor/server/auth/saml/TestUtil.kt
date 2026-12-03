@@ -4,11 +4,14 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.*
 import io.ktor.http.auth.SignatureAlgorithm
 import io.ktor.network.tls.certificates.*
+import io.ktor.server.auth.saml.protocol.*
 import org.opensaml.core.xml.config.XMLObjectProviderRegistrySupport
 import org.opensaml.core.xml.io.MarshallingException
 import org.opensaml.core.xml.schema.XSString
+import org.opensaml.core.xml.schema.impl.XSStringBuilder
 import org.opensaml.saml.common.SAMLVersion
 import org.opensaml.saml.saml2.core.*
 import org.opensaml.saml.saml2.encryption.Encrypter
@@ -28,7 +31,6 @@ import java.security.cert.X509Certificate
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlin.time.toJavaInstant
 import kotlin.uuid.ExperimentalUuidApi
@@ -37,7 +39,7 @@ import kotlin.uuid.Uuid
 /**
  * Test utilities for SAML tests.
  */
-@OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
+@OptIn(ExperimentalUuidApi::class)
 object SamlTestUtils {
 
     /**
@@ -124,7 +126,11 @@ object SamlTestUtils {
     /**
      * Signs a SAML assertion using the provided credential.
      */
-    fun signAssertion(assertion: Assertion, credential: Credential) {
+    fun signAssertion(
+        assertion: Assertion,
+        credential: Credential,
+        algorithm: String = SignatureConstants.ALGO_ID_SIGNATURE_RSA_SHA256,
+    ) {
         val builderFactory = XMLObjectProviderRegistrySupport.getBuilderFactory()
 
         val keyInfoGeneratorFactory = X509KeyInfoGeneratorFactory()
@@ -133,7 +139,7 @@ object SamlTestUtils {
 
         val signature = builderFactory.buildXmlObject<Signature>(Signature.DEFAULT_ELEMENT_NAME) {
             signingCredential = credential
-            signatureAlgorithm = SignatureConstants.ALGO_ID_SIGNATURE_RSA_SHA256
+            signatureAlgorithm = algorithm
             canonicalizationAlgorithm = SignatureConstants.ALGO_ID_C14N_EXCL_OMIT_COMMENTS
             keyInfo = keyInfoGenerator.generate(credential)
         }
@@ -280,9 +286,9 @@ object SamlTestUtils {
                         this.name = name
                     }
                     values.forEach { value ->
-                        val v = builderFactory.buildXmlObject<XSString>(AttributeValue.DEFAULT_ELEMENT_NAME) {
-                            this.value = value
-                        }
+                        val stringBuilder = builderFactory.getBuilder(XSString.TYPE_NAME) as XSStringBuilder
+                        val v = stringBuilder.buildObject(AttributeValue.DEFAULT_ELEMENT_NAME, XSString.TYPE_NAME)
+                        v.value = value
                         attribute.attributeValues.add(v)
                     }
                     this.attributes.add(attribute)
@@ -383,14 +389,44 @@ object SamlTestUtils {
         entityId: String = "https://idp.example.com",
         ssoUrl: String = "https://idp.example.com/sso",
         sloUrl: String? = "https://idp.example.com/slo"
-    ): IdPMetadata {
+    ): SamlIdentityProviderMetadata {
         val credentials = generateTestCredentials()
-        return IdPMetadata {
-            this.entityId = entityId
-            this.ssoUrl = ssoUrl
-            this.sloUrl = sloUrl
-            this.signingCredentials = listOf(credentials.credential)
+        return SamlIdentityProviderMetadata(
+            entityId = entityId,
+            singleSignOnRedirectUrl = ssoUrl,
+            singleSignOnPostUrl = ssoUrl,
+            singleLogoutRedirectUrl = sloUrl,
+            singleLogoutPostUrl = sloUrl,
+            signingCredentials = listOf(credentials.credential),
+        )
+    }
+
+    /**
+     * Builds a [SamlContext] for builder/processor unit tests. `Destination` is not required unless [configure]
+     * says otherwise.
+     */
+    internal fun createTestContext(
+        spEntityId: String = "test-sp",
+        idpMetadata: SamlIdentityProviderMetadata = createTestIdPMetadata(),
+        signingCredential: BasicX509Credential? = null,
+        serviceProvider: SamlServiceProviderMetadata.() -> Unit = {},
+        configure: SamlIdentityProviderConfig.() -> Unit = {},
+    ): SamlContext {
+        val config = SamlIdentityProviderConfig("test").apply {
+            requireDestination = false
+            configure()
         }
+        return SamlContext(
+            config = config,
+            serviceProvider = SamlServiceProviderMetadata {
+                this.entityId = spEntityId
+                this.signingCredential = signingCredential?.let { SamlKey(it) }
+                singleLogoutEnabled = true
+                singleLogout(url = "/saml/slo")
+                serviceProvider()
+            },
+            trustedMetadata = SamlTrustedMetadata(config, idpMetadata),
+        )
     }
 
     /**
@@ -503,13 +539,15 @@ object SamlTestUtils {
         ssoUrl: String = "https://idp.example.com/sso",
         sloUrl: String = "https://idp.example.com/slo",
         credentials: TestCredentials = sharedIdpCredentials
-    ): IdPMetadata {
-        return IdPMetadata {
-            this.entityId = entityId
-            this.ssoUrl = ssoUrl
-            this.sloUrl = sloUrl
-            this.signingCredentials = listOf(credentials.credential)
-        }
+    ): SamlIdentityProviderMetadata {
+        return SamlIdentityProviderMetadata(
+            entityId = entityId,
+            singleSignOnRedirectUrl = ssoUrl,
+            singleSignOnPostUrl = ssoUrl,
+            singleLogoutRedirectUrl = sloUrl,
+            singleLogoutPostUrl = sloUrl,
+            signingCredentials = listOf(credentials.credential),
+        )
     }
 
     /**
@@ -563,7 +601,8 @@ object SamlTestUtils {
         nameId: String = "user@example.com",
         sessionIndex: String? = "_session123",
         relayState: String? = null,
-        signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256
+        signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256,
+        requestId: String = generateSecureSamlId(),
     ): SignedRedirectMessage {
         LibSaml.ensureInitialized()
 
@@ -571,7 +610,8 @@ object SamlTestUtils {
             issuer = issuer,
             destination = destination,
             nameId = nameId,
-            sessionIndex = sessionIndex
+            sessionIndex = sessionIndex,
+            requestId = requestId,
         )
 
         // Deflate and Base64 encode for HTTP-Redirect binding
@@ -654,6 +694,12 @@ object SamlTestUtils {
         )
     }
 
+    /** The SP ACS URL used across processor unit tests. */
+    const val TEST_ACS_URL: String = "https://sp.example.com/saml/acs"
+
+    /** The SP SLO URL used across logout processor unit tests. */
+    const val TEST_SLO_URL: String = "https://sp.example.com/saml/slo"
+
     /**
      * Deflates and Base64 encodes bytes for HTTP-Redirect binding.
      */
@@ -673,3 +719,52 @@ object SamlTestUtils {
         return Base64.encode(source = outputStream.toByteArray())
     }
 }
+
+/**
+ * Test-only overload that supplies the request-resolved ACS URL used by [SamlResponseProcessor.processResponse].
+ */
+internal suspend fun SamlResponseProcessor.processResponse(
+    samlResponseBase64: String,
+    expectedRequestId: String?,
+): SamlCredential = processResponse(samlResponseBase64, expectedRequestId, SamlTestUtils.TEST_ACS_URL)
+
+/**
+ * Test-only overload that supplies the request-resolved SLO URL used by [SamlLogoutProcessor.processRequest].
+ */
+internal suspend fun SamlLogoutProcessor.processRequest(
+    samlRequestBase64: String,
+    binding: SamlBinding,
+    queryString: String? = null,
+    signature: String? = null,
+    signatureAlgorithm: String? = null,
+): LogoutRequestResult = processRequest(
+    message = SamlInboundMessage(samlRequestBase64, binding, queryString, signature, signatureAlgorithm),
+    expectedDestination = SamlTestUtils.TEST_SLO_URL,
+)
+
+/**
+ * Test-only overload that supplies the request-resolved SLO URL used by [SamlLogoutProcessor.processResponse].
+ */
+internal suspend fun SamlLogoutProcessor.processResponse(
+    samlResponseBase64: String,
+    expectedRequestId: String?,
+    binding: SamlBinding,
+    queryString: String? = null,
+    signature: String? = null,
+    signatureAlgorithm: String? = null,
+): LogoutResult = processResponse(
+    message = SamlInboundMessage(samlResponseBase64, binding, queryString, signature, signatureAlgorithm),
+    expectedRequestId = expectedRequestId,
+    expectedDestination = SamlTestUtils.TEST_SLO_URL,
+)
+
+/** Builds an AuthnRequest for the HTTP-Redirect binding, which is the default of the test context. */
+internal fun SamlContext.buildAuthenticationRequestRedirect(
+    assertionConsumerServiceUrl: String,
+    relayState: String?,
+): SamlOutboundMessage.Redirect =
+    buildAuthenticationRequest(assertionConsumerServiceUrl, relayState) as SamlOutboundMessage.Redirect
+
+internal fun SamlServiceProviderMetadata(
+    configure: SamlServiceProviderMetadata.() -> Unit
+): SamlServiceProviderMetadata = SamlServiceProviderMetadata().apply(configure)
