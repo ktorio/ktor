@@ -4,120 +4,133 @@
 
 package io.ktor.server.auth.saml
 
-import io.ktor.http.*
-import io.ktor.server.application.*
-import io.ktor.server.util.*
+import io.ktor.server.auth.saml.routing.*
 import io.ktor.utils.io.*
-import org.opensaml.saml.common.xml.SAMLConstants
-import org.opensaml.saml.saml2.metadata.EntityDescriptor
-import org.opensaml.saml.saml2.metadata.IDPSSODescriptor
 import org.opensaml.security.credential.Credential
-import org.opensaml.security.credential.UsageType
-import org.opensaml.security.x509.BasicX509Credential
-import org.opensaml.xmlsec.signature.KeyInfo
-import org.slf4j.Logger
-import org.slf4j.LoggerFactory
-import org.w3c.dom.Document
-import java.io.ByteArrayInputStream
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
-import kotlin.io.encoding.Base64
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
-import kotlin.time.ExperimentalTime
-import kotlin.time.toKotlinInstant
 
 /**
- * Creates a new SAML Service Provider metadata configuration.
+ * Single Logout endpoint of the service provider.
  *
- * This factory function allows creating a standalone [SamlSpMetadata] instance that can be
- * shared across different SAML configurations and operations (authentication, logout, metadata generation).
- *
- * ## Example Usage
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SingleLogoutOptions)
+ */
+@KtorDsl
+@ExperimentalKtorApi
+public class SingleLogoutOptions internal constructor() {
+    internal var url: String = "/saml/slo"
+
+    /**
+     * Binding used to send logout requests and logout responses to the identity provider.
+     * Default is [SamlBinding.HttpRedirect].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SingleLogoutOptions.binding)
+     */
+    public var binding: SamlBinding = SamlBinding.HttpRedirect
+
+    /**
+     * Whether logout messages of the identity provider must be signed. Default is `true`.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SingleLogoutOptions.requireSigned)
+     */
+    public var requireSigned: Boolean = true
+}
+
+/**
+ * Configuration of the service provider, which is this application. Configure it with
+ * [SamlPluginConfig.serviceProvider] for all identity providers and with
+ * [SamlIdentityProviderConfig.serviceProvider] for one of them.
  *
  * ```kotlin
- * val sp = SamlSpMetadata {
- *     spEntityId = "https://myapp.example.com/saml/metadata"
- *     acsUrl = { path("saml", "acs") }
- *     sloUrl = { path("saml", "slo") }
- *
+ * serviceProvider {
+ *     entityId = "https://myapp.example.com/saml/okta"
  *     signingCredential = SamlCrypto.loadCredential(
  *         keystorePath = "/path/to/keystore.jks",
  *         keystorePassword = "password",
  *         keyAlias = "sp-key",
  *         keyPassword = "password"
  *     )
- *
+ *     singleLogout { binding = SamlBinding.HttpPost }
  *     organizationName = "Example Corp"
- *     technicalContact {
- *         givenName = "John"
- *         emailAddress = "john@example.com"
- *     }
  * }
- *
- * // Use in authentication
- * install(Authentication) {
- *     saml("saml-auth") {
- *         sp = sp
- *         idp = parseSamlIdpMetadata(xmlString)
- *         validate { credential -> SamlPrincipal(credential.assertion) }
- *     }
- * }
- *
- * // Use for metadata generation
- * val metadataXml = sp.toXml()
  * ```
  *
- * @param configure Configuration block for SP metadata settings
- * @return A configured [SamlSpMetadata] instance
- *
- * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlSpMetadata)
- */
-public fun SamlSpMetadata(configure: SamlSpMetadata.() -> Unit): SamlSpMetadata =
-    SamlSpMetadata().apply(configure)
-
-/**
- * Configuration for SAML Service Provider metadata.
- *
- * This class holds the SP metadata configuration that can be shared across
- * different SAML operations (authentication, logout, metadata generation).
- *
- * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlSpMetadata)
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlServiceProviderMetadata)
  */
 @KtorDsl
-public class SamlSpMetadata internal constructor() {
+@ExperimentalKtorApi
+public class SamlServiceProviderMetadata internal constructor() {
 
     /**
      * The Service Provider (SP) entity ID.
      * This is a unique identifier for your application in the SAML federation.
      * Typically, a URL, but can be any unique string.
      */
-    public var spEntityId: String? = null
+    public var entityId: String? = null
 
     /**
-     * The Assertion Consumer Service (ACS) URL path configuration.
+     * The Assertion Consumer Service (ACS) endpoint, which receives the responses of the identity provider:
+     * a path such as `/saml/okta/acs`, or an absolute URL such as `https://myapp.example.com/saml/okta/acs`.
      *
-     * At runtime, the URL is resolved from the incoming request using [ApplicationCall.url].
-     * When generating SP metadata via [SamlSpMetadata.toXml], the URL is resolved relative to
-     * [spEntityId] when it is an absolute HTTP(S) URL.
+     * With a path, the URL of the endpoint follows the scheme, host, and port of each request, so the same
+     * configuration works for every address the application is reached at. Behind a reverse proxy, install
+     * the `XForwardedHeaders` or `ForwardedHeaders` plugin, so requests carry the public address.
+     * With an absolute URL, that URL is always used, and its path is the path of the route.
      *
-     * Default: `{ path("saml", "acs") }`
+     * The URL is sent to the identity provider in authentication requests, published in the service provider
+     * metadata document, and compared with `Recipient` and `Destination` of the responses.
+     *
+     * Default: `/saml/{name}/acs`, where `name` is the provider name.
      */
-    public var acsUrl: URLBuilder.() -> Unit = { path("saml", "acs") }
+    public var assertionConsumerServiceUrl: String = "/saml/acs"
+
+    /** The application root path, set when the provider is registered. */
+    internal var rootPath: String = ""
+
+    internal val assertionConsumerService: SamlEndpoint by lazy {
+        SamlEndpoint.parse(assertionConsumerServiceUrl, rootPath)
+    }
+
+    internal val singleLogoutService: SamlEndpoint by lazy { SamlEndpoint.parse(singleLogoutOptions.url, rootPath) }
 
     /**
-     * The Single Logout (SLO) service URL path configuration.
+     * Path of the route that serves the service provider metadata document, or `null` to not serve it.
      *
-     * When `null`, Single Logout is disabled. When set, the SP handles SLO at the configured path
-     * and includes SLO endpoints in generated metadata.
-     *
-     * Default: `null`
+     * Default: `/saml/{name}/metadata`, where `name` is the provider name.
      */
-    public var sloUrl: (URLBuilder.() -> Unit)? = null
+    public var metadataPath: String? = null
+
+    internal val singleLogoutOptions = SingleLogoutOptions()
+
+    /** Whether logout is enabled with [SamlIdentityProviderConfig.logout]. */
+    internal var singleLogoutEnabled: Boolean = false
+
+    /** The Single Logout settings, or `null` when logout is not enabled. */
+    internal val singleLogout: SingleLogoutOptions?
+        get() = singleLogoutOptions.takeIf { singleLogoutEnabled }
 
     /**
-     * Whether the SP wants assertions to be signed by the IdP.
-     * This is advertised in the SP metadata and also used for runtime validation.
+     * Configures the Single Logout endpoint, which receives logout requests and logout responses of
+     * the identity provider.
+     *
+     * The settings take effect only when logout is enabled with [SamlIdentityProviderConfig.logout].
+     * The endpoint is then served and included in the generated SP metadata.
+     *
+     * @param url a path or an absolute URL of the endpoint, with the same rules as [assertionConsumerServiceUrl].
+     * Default is `/saml/{name}/slo`, where `name` is the provider name.
+     * @param configure configures the binding and whether logout messages must be signed.
+     */
+    public fun singleLogout(
+        url: String = singleLogoutOptions.url,
+        configure: SingleLogoutOptions.() -> Unit = {},
+    ) {
+        singleLogoutOptions.url = url
+        singleLogoutOptions.apply(configure)
+    }
+
+    /**
+     * Whether the SP metadata asks the IdP to sign assertions (`WantAssertionsSigned`).
+     *
+     * This is only what the metadata document advertises. What is required of a response is configured with
+     * [SamlIdentityProviderConfig.requireSignedAssertions] and [SamlIdentityProviderConfig.requireSignedResponse].
      *
      * Default: true
      */
@@ -134,8 +147,7 @@ public class SamlSpMetadata internal constructor() {
     /**
      * The organization name for SP metadata.
      *
-     * This value is included in the SP metadata XML when generating metadata
-     * using [SamlSpMetadata.toXml].
+     * This value is included in the generated SP metadata document.
      *
      * Optional - only included in metadata if set.
      */
@@ -170,7 +182,7 @@ public class SamlSpMetadata internal constructor() {
      *
      * ## Example
      * ```kotlin
-     * SamlSpMetadata {
+     * serviceProvider {
      *     technicalContact {
      *         givenName = "John"
      *         surname = "Doe"
@@ -192,7 +204,7 @@ public class SamlSpMetadata internal constructor() {
      *
      * ## Example
      * ```kotlin
-     * SamlSpMetadata {
+     * serviceProvider {
      *     supportContact {
      *         givenName = "Help"
      *         surname = "Desk"
@@ -214,7 +226,7 @@ public class SamlSpMetadata internal constructor() {
      *
      * ## Example
      * ```kotlin
-     * SamlSpMetadata {
+     * serviceProvider {
      *     signingCredential = SamlCrypto.loadCredential(
      *         keystorePath = "/path/to/keystore.jks",
      *         keystorePassword = "password",
@@ -226,7 +238,7 @@ public class SamlSpMetadata internal constructor() {
      *
      * Optional - only needed if you want to sign SAML requests or include a certificate in SP metadata.
      */
-    public var signingCredential: BasicX509Credential? = null
+    public var signingCredential: SamlKey? = null
 
     /**
      * The SP's encryption credential for decrypting SAML assertions.
@@ -237,7 +249,7 @@ public class SamlSpMetadata internal constructor() {
      *
      * ## Example
      * ```kotlin
-     * SamlSpMetadata {
+     * serviceProvider {
      *     // RSA credential for encryption
      *     encryptionCredential = SamlCrypto.loadCredential(
      *         keystorePath = "/path/to/keystore.jks",
@@ -250,23 +262,7 @@ public class SamlSpMetadata internal constructor() {
      *
      * Optional - defaults to [signingCredential] if not set and the signing key supports encryption.
      */
-    public var encryptionCredential: BasicX509Credential? = null
-}
-
-/**
- * Validates that [url] is an absolute HTTP(S) URL required by the SAML 2.0 protocol.
- *
- * @throws IllegalArgumentException if [url] is not a valid absolute HTTP(S) URL
- */
-internal fun requireAbsoluteHttpUrl(builder: URLBuilder.() -> Unit): Url {
-    val url = URLBuilder().apply(builder).build()
-    require(url.protocol == URLProtocol.HTTP || url.protocol == URLProtocol.HTTPS) {
-        "Expected an absolute HTTP(S) URL. Got: $url"
-    }
-    require(url.protocolOrNull != null && url.host.isNotEmpty()) {
-        "Expected an absolute HTTP(S) URL. Got: $url"
-    }
-    return url
+    public var encryptionCredential: SamlKey? = null
 }
 
 /**
@@ -275,6 +271,7 @@ internal fun requireAbsoluteHttpUrl(builder: URLBuilder.() -> Unit): Url {
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlContactPerson)
  */
 @KtorDsl
+@ExperimentalKtorApi
 public class SamlContactPerson {
     /**
      * The contact's given name (first name).
@@ -298,235 +295,43 @@ public class SamlContactPerson {
 }
 
 /**
- * Represents parsed Identity Provider (IdP) metadata.
+ * Metadata of a SAML identity provider, parsed with [parseSamlIdentityProviderMetadata] or fetched from
+ * [SamlIdentityProviderConfig.metadataUrl].
  *
- * This class extracts and holds the essential information from SAML metadata
- * needed for the SP to interact with the IdP.
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderMetadata)
+ *
+ * @property entityId unique identifier of the identity provider.
+ * @property singleSignOnRedirectUrl Single Sign-On endpoint for the HTTP-Redirect binding, if any.
+ * @property singleSignOnPostUrl Single Sign-On endpoint for the HTTP-POST binding, if any.
+ * @property singleLogoutRedirectUrl Single Logout endpoint for the HTTP-Redirect binding, if any.
+ * @property singleLogoutPostUrl Single Logout endpoint for the HTTP-POST binding, if any.
  */
-public class IdPMetadata internal constructor() {
-    /**
-     * The IdP's entity ID - a unique identifier for the Identity Provider.
-     * Required.
-     */
-    public var entityId: String? = null
-
-    /**
-     * The Single Sign-On service URL (default binding).
-     * This is the endpoint where SAML authentication requests should be sent.
-     * Required.
-     */
-    public var ssoUrl: String? = null
-
-    /**
-     * The Single Logout service URL (default binding).
-     * This is the endpoint where SAML logout requests and responses should be sent.
-     * Optional.
-     */
-    public var sloUrl: String? = null
-
-    /**
-     * List of signing credentials (certificates) used to verify signatures from the IdP.
-     * At least one credential is required for signature verification.
-     */
-    public var signingCredentials: List<Credential> = emptyList()
-
-    /**
-     * SSO URL for HTTP-Redirect binding.
-     * Falls back to [ssoUrl] if not specified.
-     */
-    public var ssoUrlRedirect: String? = null
-
-    /**
-     * SSO URL for HTTP-POST binding.
-     * Falls back to [ssoUrl] if not specified.
-     */
-    public var ssoUrlPost: String? = null
-
-    /**
-     * SLO URL for HTTP-Redirect binding.
-     * Falls back to [sloUrl] if not specified.
-     */
-    public var sloUrlRedirect: String? = null
-
-    /**
-     * SLO URL for HTTP-POST binding.
-     * Falls back to [sloUrl] if not specified.
-     */
-    public var sloUrlPost: String? = null
-
-    internal fun validate() {
-        require(!entityId.isNullOrBlank()) { "Non-empty Entity ID should be specified." }
-        require(!ssoUrl.isNullOrBlank()) { "Non-empty SSO URL should be specified." }
+@ExperimentalKtorApi
+public class SamlIdentityProviderMetadata internal constructor(
+    public val entityId: String,
+    internal val signingCredentials: List<Credential>,
+    public val singleSignOnRedirectUrl: String? = null,
+    public val singleSignOnPostUrl: String? = null,
+    public val singleLogoutRedirectUrl: String? = null,
+    public val singleLogoutPostUrl: String? = null,
+) {
+    init {
+        require(entityId.isNotBlank()) { "Identity provider entity ID must not be blank" }
+        requireNotNull(singleSignOnRedirectUrl ?: singleSignOnPostUrl) {
+            "No SingleSignOnService endpoint found in metadata"
+        }
         require(signingCredentials.isNotEmpty()) {
             "No signing certificates found in IdP metadata. Signature verification will fail."
         }
     }
 
-    /**
-     * Returns the SSO URL for the specified binding.
-     * Falls back to the default ssoUrl if binding-specific URL is not available.
-     */
-    internal fun getSsoUrlFor(binding: SamlBinding): String {
-        return when (binding) {
-            SamlBinding.HttpRedirect -> checkNotNull(ssoUrlRedirect ?: ssoUrl)
-            SamlBinding.HttpPost -> checkNotNull(ssoUrlPost ?: ssoUrl)
-        }
+    internal fun singleSignOnUrl(binding: SamlBinding): String? = when (binding) {
+        SamlBinding.HttpRedirect -> singleSignOnRedirectUrl
+        SamlBinding.HttpPost -> singleSignOnPostUrl
     }
 
-    /**
-     * Returns the SLO URL for the specified binding.
-     * Falls back to the default sloUrl if binding-specific URL is not available.
-     */
-    internal fun getSloUrlFor(binding: SamlBinding): String? {
-        return when (binding) {
-            SamlBinding.HttpRedirect -> sloUrlRedirect ?: sloUrl
-            SamlBinding.HttpPost -> sloUrlPost ?: sloUrl
-        }
+    internal fun singleLogoutUrl(binding: SamlBinding): String? = when (binding) {
+        SamlBinding.HttpRedirect -> singleLogoutRedirectUrl
+        SamlBinding.HttpPost -> singleLogoutPostUrl
     }
 }
-
-/**
- * Creates a new SAML Identity Provider metadata configuration.
- *
- * This factory function allows creating a standalone [IdPMetadata] instance programmatically.
- * Typically used for testing or when IdP metadata needs to be constructed from non-XML sources.
- * For production use, prefer [parseSamlIdpMetadata] to parse actual IdP metadata XML.
- *
- * ## Example Usage
- *
- * ```kotlin
- * val idp = IdPMetadata {
- *     entityId = "https://idp.example.com"
- *     ssoUrl = "https://idp.example.com/sso"
- *     sloUrl = "https://idp.example.com/slo"
- *     signingCredentials = listOf(credential)
- * }
- * ```
- *
- * @param configure Configuration block for IdP metadata settings
- * @return A configured [IdPMetadata] instance
- * @throws IllegalArgumentException if [IdPMetadata.entityId] or [IdPMetadata.ssoUrl] is null
- * @throws IllegalArgumentException if [IdPMetadata.signingCredentials] is empty
- *
- * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.IdPMetadata)
- */
-public fun IdPMetadata(configure: IdPMetadata.() -> Unit): IdPMetadata {
-    return IdPMetadata().apply(configure).also { it.validate() }
-}
-
-private val CERT_EXPIRY_WARNING_THRESHOLD = 30.days
-
-/**
- * Parses SAML IdP metadata from an XML string.
- *
- * @param xml The metadata XML content
- * @param validateCertificateExpiration Whether to validate the certificate expiration (default: true).
- *        When enabled, expired certificates will cause an exception and certificates expiring
- *        within 30 days will trigger a warning log.
- */
-public fun parseSamlIdpMetadata(xml: String, validateCertificateExpiration: Boolean = true): IdPMetadata {
-    LibSaml.ensureInitialized()
-    val document: Document = LibSaml.parserPool.parse(ByteArrayInputStream(xml.toByteArray()))
-    val entityDescriptor = document.documentElement.unmarshall<EntityDescriptor>()
-    return entityDescriptor.extractIdPMetadata(validateCertificateExpiration)
-}
-
-private fun EntityDescriptor.extractIdPMetadata(validateCertificateExpiration: Boolean): IdPMetadata {
-    val entityId = checkNotNull(entityID) { "EntityDescriptor must have an entityID" }
-    val idpDescriptor = checkNotNull(getIDPSSODescriptor(SAMLConstants.SAML20P_NS)) {
-        "No IDPSSODescriptor found in metadata"
-    }
-
-    val ssoEndpoints = idpDescriptor.singleSignOnServices
-
-    // Extract binding-specific SSO endpoints
-    val ssoUrlRedirect = ssoEndpoints
-        .firstOrNull { it.binding == SAMLConstants.SAML2_REDIRECT_BINDING_URI }?.location
-    val ssoUrlPost = ssoEndpoints
-        .firstOrNull { it.binding == SAMLConstants.SAML2_POST_BINDING_URI }?.location
-
-    // Default SSO endpoint (prefer Redirect, then POST)
-    val ssoUrl = requireNotNull(ssoUrlRedirect ?: ssoUrlPost) {
-        "No SingleSignOnService endpoint found in metadata"
-    }
-
-    val sloEndpoints = idpDescriptor.singleLogoutServices
-
-    // Extract binding-specific SLO endpoints
-    val sloUrlRedirect = sloEndpoints
-        .firstOrNull { it.binding == SAMLConstants.SAML2_REDIRECT_BINDING_URI }?.location
-    val sloUrlPost = sloEndpoints
-        .firstOrNull { it.binding == SAMLConstants.SAML2_POST_BINDING_URI }?.location
-
-    // Default SLO endpoint (prefer Redirect, then POST)
-    val sloUrl = sloUrlRedirect ?: sloUrlPost
-
-    // Extract signing certificates
-    val signingCredentials = idpDescriptor.extractSigningCredentials(validateCertificateExpiration)
-
-    return IdPMetadata {
-        this.entityId = entityId
-        this.ssoUrl = ssoUrl
-        this.sloUrl = sloUrl
-        this.signingCredentials = signingCredentials
-        this.ssoUrlRedirect = ssoUrlRedirect
-        this.ssoUrlPost = ssoUrlPost
-        this.sloUrlRedirect = sloUrlRedirect
-        this.sloUrlPost = sloUrlPost
-    }
-}
-
-private fun IDPSSODescriptor.extractSigningCredentials(
-    validateCertificateExpiration: Boolean
-): List<Credential> = buildList {
-    val parentId = (parent as? EntityDescriptor)?.entityID
-    for (keyDescriptor in keyDescriptors) {
-        // Use keys designated for signing or unspecified usage
-        if (keyDescriptor.use != null && keyDescriptor.use != UsageType.SIGNING) {
-            continue
-        }
-        val keyInfo = keyDescriptor.keyInfo ?: continue
-        for (cert in keyInfo.extractCertificates(validateCertificateExpiration)) {
-            val credential = BasicX509Credential(cert)
-            // Set entity ID using the parent EntityDescriptor's entity ID
-            parentId?.let { credential.entityId = it }
-            add(credential)
-        }
-    }
-}
-
-private fun KeyInfo.extractCertificates(validateCertificateExpiration: Boolean): List<X509Certificate> {
-    val certificateFactory = CertificateFactory.getInstance("X.509")
-    return buildList {
-        x509Datas.forEach { x509Data ->
-            x509Data.x509Certificates.forEach { x509CertificateType ->
-                val certValue = x509CertificateType.value ?: return@forEach
-                val certBytes = Base64.decode(source = certValue)
-                val certInputStream = ByteArrayInputStream(certBytes)
-                val cert = certificateFactory.generateCertificate(certInputStream) as X509Certificate
-                if (validateCertificateExpiration) {
-                    cert.validate()
-                }
-                add(cert)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalTime::class)
-private fun X509Certificate.validate() {
-    checkValidity()
-
-    // Warn if the certificate is expiring soon
-    val expirationInstant = notAfter.toInstant().toKotlinInstant()
-    val timeUntilExpiry = expirationInstant - Clock.System.now()
-
-    if (timeUntilExpiry < CERT_EXPIRY_WARNING_THRESHOLD) {
-        val daysUntilExpiry = timeUntilExpiry.inWholeDays
-        LOGGER.warn(
-            "IdP signing certificate is expiring soon! Subject: $subjectX500Principal, Expires: $notAfter (in $daysUntilExpiry days). Contact your IdP administrator to renew the certificate."
-        )
-    }
-}
-
-private val LOGGER: Logger = LoggerFactory.getLogger("io.ktor.server.auth.saml.IdPMetadata")
