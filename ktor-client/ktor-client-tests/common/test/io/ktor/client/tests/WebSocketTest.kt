@@ -316,16 +316,22 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
     }
 
     @Test
-    fun testWebSocketCancelFromBlockClosesSession() = clientTests {
+    fun testWebSocketCancelFromBlockClosesSessionAndRethrows() = clientTests {
         config {
             install(WebSockets)
         }
 
         test { client ->
-            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
-                cancel()
-                awaitCancellation()
+            lateinit var closeReason: Deferred<CloseReason?>
+            assertFailsWith<kotlinx.coroutines.CancellationException> {
+                client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
+                    closeReason = this.closeReason
+                    cancel()
+                    awaitCancellation()
+                }
             }
+            // The close reason depends on the engine: OkHttp closes with INTERNAL_ERROR when the call is cancelled
+            assertNotNull(withTimeout(10.seconds) { closeReason.await() })
         }
     }
 

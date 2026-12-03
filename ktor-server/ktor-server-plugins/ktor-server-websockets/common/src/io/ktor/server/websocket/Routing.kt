@@ -229,9 +229,9 @@ private suspend fun DefaultWebSocketSession.handleServerSession(
                 val serverSession = toServerSession(call, handlerScope.coroutineContext)
                 handler(serverSession)
             }
-        } catch (_: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            // The handler canceled its own scope: close the session normally.
+        } catch (cancelled: CancellationException) {
+            closeExceptionally(cancelled)
+            throw cancelled
         }
         close()
     } catch (cancelled: CancellationException) {

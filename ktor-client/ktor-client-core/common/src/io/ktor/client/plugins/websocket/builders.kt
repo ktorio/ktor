@@ -117,9 +117,6 @@ public suspend fun HttpClient.webSocket(
             coroutineScope {
                 block(DefaultClientWebSocketSession(webSocketSession.call, webSocketSession, coroutineContext))
             }
-        } catch (_: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            // The block canceled its own scope: close the session normally.
         } finally {
             webSocketSession.close()
             webSocketSession.incoming.cancel()

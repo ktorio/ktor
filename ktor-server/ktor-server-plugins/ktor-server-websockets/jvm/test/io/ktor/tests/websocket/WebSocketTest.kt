@@ -593,6 +593,23 @@ class WebSocketTest {
             }
         }
     }
+
+    @Test
+    fun `WebSocket CancellationException from handler sends normal close frame`() = testApplication {
+        install(WebSockets)
+        routing {
+            webSocket("/ws") {
+                throw CancellationException("Handler cancelled")
+            }
+        }
+
+        createWebSocketsClient().webSocket("/ws") {
+            withTimeout(10.seconds) {
+                for (frame in incoming) fail("Unexpected frame: $frame")
+                assertEquals(CloseReason.Codes.NORMAL, closeReason.await()?.knownReason)
+            }
+        }
+    }
 }
 
 private typealias DeferredResult = CompletableDeferred<Result<Unit>>
