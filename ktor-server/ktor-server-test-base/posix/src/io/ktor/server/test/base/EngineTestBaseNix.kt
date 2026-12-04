@@ -179,7 +179,7 @@ actual constructor(
 
     private companion object {
         const val STARTUP_ATTEMPTS = 5
-        val STARTUP_RETRY_DELAY = 100.milliseconds
+        val STARTUP_RETRY_DELAY = 500.milliseconds
     }
 
     private suspend fun withUrl(
