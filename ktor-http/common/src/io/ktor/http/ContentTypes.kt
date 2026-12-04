@@ -64,7 +64,7 @@ public class ContentType private constructor(
      */
     public fun withoutSubtype(): ContentType = when {
         contentSubtype == "*" -> this
-        else -> ContentType(contentType, "*")
+        else -> ContentType(contentType, "*", parameters)
     }
 
     /**

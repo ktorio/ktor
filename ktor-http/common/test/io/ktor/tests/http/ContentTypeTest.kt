@@ -144,6 +144,28 @@ class ContentTypeTest {
     }
 
     @Test
+    fun testWithoutSubtype() {
+        assertEquals(ContentType.Text.Any, ContentType.Text.Any.withoutSubtype())
+        assertEquals(
+            ContentType.Text.Any,
+            ContentType.Text.Plain.withoutSubtype()
+        )
+        val wildcardWithParams = ContentType.parse("text/*;charset=utf-8")
+        assertEquals(
+            wildcardWithParams,
+            wildcardWithParams.withoutSubtype()
+        )
+        assertEquals(
+            wildcardWithParams,
+            ContentType.Text.Any.withParameter("charset", "utf-8")
+        )
+        assertEquals(
+            wildcardWithParams,
+            ContentType.parse("text/plain;charset=utf-8").withoutSubtype()
+        )
+    }
+
+    @Test
     fun testOnlyLastContentTypeIsProcessed() {
         val contentType = "text/plain; charset=UTF-8, text/html; charset=UTF-8"
         val content = ContentType.parse(contentType)
