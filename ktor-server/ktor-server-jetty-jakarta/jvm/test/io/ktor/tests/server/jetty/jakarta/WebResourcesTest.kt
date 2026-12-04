@@ -81,6 +81,17 @@ class WebResourcesTest {
         assertFalse(response.status.isSuccess())
     }
 
+    @Test
+    fun `default web resources exclusion rejects META-INF web xml`() = testApplication {
+        application {
+            attributes.put(ServletContextAttribute, testContext())
+            routing { route("public") { webResources() } }
+        }
+
+        val response = client.get("/public/META-INF/context.xml")
+        assertFalse(response.status.isSuccess())
+    }
+
     private inner class TestContextHandler : ServletContextHandler() {
         inner class TestContext : ServletContextApi() {
             override fun getResource(path: String?): URL? {
@@ -89,6 +100,7 @@ class WebResourcesTest {
                     "/pages/password.txt" -> textFile
                     "/pages/index.html" -> htmlFile
                     "/WEB-INF/web.xml" -> textFile
+                    "/META-INF/context.xml" -> textFile
                     else -> null
                 }?.toUri()?.toURL()
             }
