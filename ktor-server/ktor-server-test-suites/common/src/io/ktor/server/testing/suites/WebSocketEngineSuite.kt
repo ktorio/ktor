@@ -743,7 +743,7 @@ abstract class WebSocketEngineSuite<TEngine : ApplicationEngine, TConfiguration 
             }
         }
         val applicationJob = server!!.application.coroutineContext.job
-        val childrenBefore = applicationJob.children.count()
+        val childrenBefore = applicationJob.children.toSet()
 
         repeat(3) {
             useSocket {
@@ -754,7 +754,7 @@ abstract class WebSocketEngineSuite<TEngine : ApplicationEngine, TConfiguration 
             }
         }
 
-        assertApplicationChildJobsDrained(applicationJob, childrenBefore)
+        assertNoNewApplicationChildJobs(applicationJob, childrenBefore)
     }
 
     @Test
@@ -765,7 +765,7 @@ abstract class WebSocketEngineSuite<TEngine : ApplicationEngine, TConfiguration 
             }
         }
         val applicationJob = server!!.application.coroutineContext.job
-        val childrenBefore = applicationJob.children.count()
+        val childrenBefore = applicationJob.children.toSet()
 
         repeat(3) {
             useSocket {
@@ -773,15 +773,15 @@ abstract class WebSocketEngineSuite<TEngine : ApplicationEngine, TConfiguration 
             }
         }
 
-        assertApplicationChildJobsDrained(applicationJob, childrenBefore)
+        assertNoNewApplicationChildJobs(applicationJob, childrenBefore)
     }
 
-    private suspend fun assertApplicationChildJobsDrained(applicationJob: Job, expected: Int) {
+    private suspend fun assertNoNewApplicationChildJobs(applicationJob: Job, before: Set<Job>) {
+        fun newJobs() = applicationJob.children.filterNot { it in before }.toList()
         withTimeoutOrNull(5.seconds) {
-            while (applicationJob.children.count() > expected) delay(50.milliseconds)
+            while (newJobs().isNotEmpty()) delay(50.milliseconds)
         }
-        val children = applicationJob.children.toList()
-        assertEquals(expected, children.size, "Application child jobs left after closed WebSockets: $children")
+        assertEquals(emptyList(), newJobs(), "Application child jobs left after the WebSockets closed")
     }
 
     private suspend fun Connection.negotiateHttpWebSocket(
