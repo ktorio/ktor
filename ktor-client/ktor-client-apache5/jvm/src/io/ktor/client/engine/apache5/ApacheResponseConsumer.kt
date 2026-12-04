@@ -4,6 +4,7 @@
 
 package io.ktor.client.engine.apache5
 
+import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.util.*
 import io.ktor.utils.io.*
@@ -38,6 +39,7 @@ internal class BasicResponseConsumer(private val dataConsumer: ApacheResponseCon
         context: HttpContext?,
         resultCallback: FutureCallback<Unit>,
     ) {
+        dataConsumer.socketTimeout.onActivity()
         responseDeferred.complete(response)
         if (entityDetails != null) {
             dataConsumer.streamStart(
@@ -70,7 +72,7 @@ internal class BasicResponseConsumer(private val dataConsumer: ApacheResponseCon
     }
 
     override fun failed(cause: Exception) {
-        responseDeferred.completeExceptionally(cause)
+        responseDeferred.completeExceptionally(dataConsumer.socketTimeoutCause ?: cause)
         dataConsumer.failed(cause)
     }
 
@@ -86,6 +88,13 @@ internal class ApacheResponseConsumer(
 
     private val closed = atomic(false)
     private val cancellationCause = atomic<Throwable?>(null)
+
+    /**
+     * Set when [socketTimeout] has expired. Apache then fails the exchange with a generic cancellation cause,
+     * which callers should replace with this one.
+     */
+    internal val socketTimeoutCause: Exception?
+        get() = cancellationCause.value as? java.net.SocketTimeoutException
 
     private val consumerJob = Job(parentContext.job)
     override val coroutineContext: CoroutineContext = parentContext + consumerJob
@@ -103,6 +112,8 @@ internal class ApacheResponseConsumer(
 
     internal val responseChannel: ByteReadChannel = channel
     private val capacity = atomic(channel.availableForWrite)
+
+    internal val socketTimeout = SocketTimeoutWatchdog(this, ::onSocketTimeout)
 
     init {
         launch(CoroutineName("apache-response-consumer")) {
@@ -127,6 +138,7 @@ internal class ApacheResponseConsumer(
     }
 
     override fun releaseResources() {
+        socketTimeout.stop()
         messagesQueue.close()
     }
 
@@ -147,6 +159,7 @@ internal class ApacheResponseConsumer(
             consumerJob.cancel()
             return
         }
+        socketTimeout.onActivity()
         messagesQueue.trySend(src.copy())
     }
 
@@ -168,6 +181,7 @@ internal class ApacheResponseConsumer(
     }
 
     internal fun close() {
+        socketTimeout.stop()
         if (!closed.compareAndSet(expect = false, update = true)) return
         if (completeCallbackFromCancellationCause()) return
 
@@ -189,6 +203,11 @@ internal class ApacheResponseConsumer(
     }
 
     override fun getContent() = Unit
+
+    private fun onSocketTimeout() {
+        val cause = SocketTimeoutException(requestData)
+        consumerJob.completeExceptionally(cause)
+    }
 
     @OptIn(InternalCoroutinesApi::class)
     fun attachFuture(future: Future<Unit>) {

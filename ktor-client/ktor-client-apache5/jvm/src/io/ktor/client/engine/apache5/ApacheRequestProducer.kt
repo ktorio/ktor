@@ -30,7 +30,8 @@ import kotlin.coroutines.CoroutineContext
 internal fun ApacheRequestProducer(
     requestData: HttpRequestData,
     config: Apache5EngineConfig,
-    callContext: CoroutineContext
+    callContext: CoroutineContext,
+    socketTimeout: SocketTimeoutWatchdog,
 ): AsyncRequestProducer {
     val content = requestData.body
     var length: String? = null
@@ -53,7 +54,7 @@ internal fun ApacheRequestProducer(
         if (!hasContent && !supportsRequestBody) {
             null
         } else {
-            ApacheRequestEntityProducer(requestData, callContext, contentLength, type, isChunked)
+            ApacheRequestEntityProducer(requestData, callContext, contentLength, type, isChunked, socketTimeout)
         }
     )
 }
@@ -76,7 +77,7 @@ private fun setupRequest(requestData: HttpRequestData, config: Apache5EngineConf
         request.config = RequestConfig.custom()
             .setRedirectsEnabled(followRedirects)
             .setConnectionRequestTimeout(connectionRequestTimeout, TimeUnit.MILLISECONDS)
-            .setupTimeouts(requestData)
+            .setupTimeouts(requestData, config)
             .customRequest()
             .setContentCompressionEnabled(false)
             .build()
@@ -86,14 +87,18 @@ private fun setupRequest(requestData: HttpRequestData, config: Apache5EngineConf
 }
 
 /**
- * Note: Apache ignores the response timeout for HTTP/2 connections,
- * so [HttpTimeoutConfig.socketTimeoutMillis] isn't enforced there.
+ * The response timeout holds the socket timeout of the exchange.
+ * Apache applies it to the socket only for HTTP/1.1, so [SocketTimeoutWatchdog] also enforces it for every protocol.
  */
-private fun RequestConfig.Builder.setupTimeouts(requestData: HttpRequestData): RequestConfig.Builder = apply {
-    val timeout = requestData.getCapabilityOrNull(HttpTimeoutCapability) ?: return@apply
+private fun RequestConfig.Builder.setupTimeouts(
+    requestData: HttpRequestData,
+    config: Apache5EngineConfig,
+): RequestConfig.Builder = apply {
+    val timeout = requestData.getCapabilityOrNull(HttpTimeoutCapability)
     @Suppress("DEPRECATION")
-    timeout.connectTimeoutMillis?.let { setConnectTimeout(it.toTimeout()) }
-    timeout.socketTimeoutMillis?.let { setResponseTimeout(it.toTimeout()) }
+    timeout?.connectTimeoutMillis?.let { setConnectTimeout(it.toTimeout()) }
+    val socketTimeoutMillis = timeout?.socketTimeoutMillis ?: config.socketTimeout.toLong()
+    setResponseTimeout(socketTimeoutMillis.toTimeout())
 }
 
 internal fun Long.toTimeout(): Timeout =
@@ -107,7 +112,8 @@ internal class ApacheRequestEntityProducer(
     callContext: CoroutineContext,
     private val contentLength: Long,
     private val contentType: String?,
-    private val isChunked: Boolean
+    private val isChunked: Boolean,
+    private val socketTimeout: SocketTimeoutWatchdog,
 ) : AsyncEntityProducer, CoroutineScope {
 
     private val waitingForContent = atomic(false)
@@ -152,6 +158,7 @@ internal class ApacheRequestEntityProducer(
             result = this.channel.readAvailable { buffer: ByteBuffer ->
                 channel.write(buffer)
             }
+            if (result > 0) socketTimeout.onActivity()
         } while (result > 0)
 
         if (this.channel.isClosedForRead) {
