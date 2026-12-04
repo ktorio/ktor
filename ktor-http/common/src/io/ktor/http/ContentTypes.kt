@@ -60,6 +60,14 @@ public class ContentType private constructor(
     }
 
     /**
+     * Creates a copy of `this` type with subtype "*"
+     */
+    public fun withoutSubtype(): ContentType = when {
+        contentSubtype == "*" -> this
+        else -> ContentType(contentType, "*")
+    }
+
+    /**
      * Checks if `this` type matches a [pattern] type taking into account placeholder symbols `*` and parameters.
      * The `this` type must be a more specific type than the [pattern] type. In other words:
      *
