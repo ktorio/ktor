@@ -8,6 +8,7 @@ package io.ktor.network.sockets.tests
 import io.ktor.network.selector.*
 import io.ktor.network.sockets.*
 import io.ktor.network.util.*
+import io.ktor.utils.io.*
 import io.ktor.utils.io.core.buildPacket
 import io.ktor.utils.io.core.writeFully
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -35,6 +36,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.to
 import kotlin.use
 
+@OptIn(ExperimentalKtorApi::class)
 class DatagramSocketNativeRawReceiveTest {
 
     @OptIn(ExperimentalForeignApi::class)
