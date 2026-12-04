@@ -4,10 +4,12 @@
 
 package io.ktor.http
 
+import io.ktor.util.CaseInsensitiveMap
+import io.ktor.util.CaseInsensitiveSet
 import io.ktor.utils.io.*
 
 private const val SMALL_QUERY_LIMIT = 128
-private const val DEFAULT_QUERY_LIMIT = 1000
+private const val DEFAULT_QUERY_LIMIT = 1024
 
 @InternalAPI
 @Suppress("FunctionName")
@@ -80,7 +82,10 @@ internal class QueryStringParameters(
         return result
     }
 
-    override fun names(): Set<String> = grouped().keys
+    @OptIn(InternalAPI::class)
+    override fun names(): Set<String> = CaseInsensitiveSet().apply {
+        forEachParameter { name, _ -> add(name) }
+    }
 
     override fun entries(): Set<Map.Entry<String, List<String>>> = grouped().entries
 
@@ -88,11 +93,9 @@ internal class QueryStringParameters(
      * Groups values by name, merging names that differ only in case (the first spelling is kept).
      */
     private fun grouped(): Map<String, List<String>> {
-        val firstSpelling = HashMap<String, String>()
-        val result = LinkedHashMap<String, MutableList<String>>()
+        val result = CaseInsensitiveMap<MutableList<String>>()
         forEachParameter { name, value ->
-            val key = firstSpelling.getOrPut(name.lowercase()) { name }
-            val list = result.getOrPut(key) { ArrayList(2) }
+            val list = result.getOrPut(name) { ArrayList(2) }
             if (value != null) list.add(value)
         }
         return result

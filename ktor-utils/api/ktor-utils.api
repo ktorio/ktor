@@ -104,7 +104,9 @@ public final class io/ktor/util/CaseInsensitiveSet : java/util/Set, kotlin/jvm/i
 	public final fun contains (Ljava/lang/Object;)Z
 	public fun contains (Ljava/lang/String;)Z
 	public fun containsAll (Ljava/util/Collection;)Z
+	public fun equals (Ljava/lang/Object;)Z
 	public fun getSize ()I
+	public fun hashCode ()I
 	public fun isEmpty ()Z
 	public fun iterator ()Ljava/util/Iterator;
 	public final fun remove (Ljava/lang/Object;)Z
@@ -114,6 +116,7 @@ public final class io/ktor/util/CaseInsensitiveSet : java/util/Set, kotlin/jvm/i
 	public final fun size ()I
 	public fun toArray ()[Ljava/lang/Object;
 	public fun toArray ([Ljava/lang/Object;)[Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/ktor/util/CharsetKt {
