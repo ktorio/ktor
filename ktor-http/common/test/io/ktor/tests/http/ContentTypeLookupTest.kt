@@ -126,5 +126,6 @@ class ContentTypeLookupTest {
         assertTrue("bmp" in extensions)
         assertTrue("jpeg" in extensions)
         assertTrue("heic" in extensions)
+        assertEquals(1, extensions.count { it == "bmp" })
     }
 }

@@ -72,7 +72,9 @@ private val extensionsByContentType: Map<ContentType, List<String>> by lazy {
     mimes.asSequence().flatMap { (first, second) -> listOf(
         second to first,
         second.withoutSubtype() to first,
-    ) }.groupByPairs()
+    ) }.groupByPairs().mapValues { (_, values) ->
+        values.distinct()
+    }
 }
 
 internal fun List<ContentType>.selectDefault(): ContentType {
