@@ -119,4 +119,13 @@ class ContentTypeLookupTest {
         assertEquals(listOf("djvu"), ContentType.parse("image/vnd.djvu").fileExtensions())
         assertEquals(listOf("markdown", "md"), ContentType.Text.Markdown.fileExtensions())
     }
+
+    @Test
+    fun testLookupExtensionsByWildcardContentType() {
+        val extensions = ContentType.Image.Any.fileExtensions()
+        assertTrue("bmp" in extensions)
+        assertTrue("jpeg" in extensions)
+        assertTrue("heic" in extensions)
+        assertEquals(1, extensions.count { it == "bmp" })
+    }
 }

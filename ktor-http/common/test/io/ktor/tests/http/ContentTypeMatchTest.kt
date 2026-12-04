@@ -60,6 +60,12 @@ class ContentTypeMatchTest {
     }
 
     @Test
+    fun testParametersSubtypeWildcard() {
+        assertTrue(ContentType.parse("a/b; a=1").match("a/*; *=1"))
+        assertFalse(ContentType.parse("a/b; a=2").match("a/*; *=1"))
+    }
+
+    @Test
     fun testParametersAllWildcard() {
         assertTrue(ContentType.parse("a/b; a=2").match("*/*; *=*"))
         assertTrue(ContentType.parse("a/b").match("*/*; *=*"))

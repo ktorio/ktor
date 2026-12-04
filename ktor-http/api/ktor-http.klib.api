@@ -529,6 +529,7 @@ final class io.ktor.http/ContentType : io.ktor.http/HeaderValueWithParameters { 
     final fun match(kotlin/String): kotlin/Boolean // io.ktor.http/ContentType.match|match(kotlin.String){}[0]
     final fun withParameter(kotlin/String, kotlin/String): io.ktor.http/ContentType // io.ktor.http/ContentType.withParameter|withParameter(kotlin.String;kotlin.String){}[0]
     final fun withoutParameters(): io.ktor.http/ContentType // io.ktor.http/ContentType.withoutParameters|withoutParameters(){}[0]
+    final fun withoutSubtype(): io.ktor.http/ContentType // io.ktor.http/ContentType.withoutSubtype|withoutSubtype(){}[0]
 
     final object Application { // io.ktor.http/ContentType.Application|null[0]
         final const val TYPE // io.ktor.http/ContentType.Application.TYPE|{}TYPE[0]

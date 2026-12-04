@@ -150,6 +150,7 @@ public final class io/ktor/http/ContentType : io/ktor/http/HeaderValueWithParame
 	public final fun match (Ljava/lang/String;)Z
 	public final fun withParameter (Ljava/lang/String;Ljava/lang/String;)Lio/ktor/http/ContentType;
 	public final fun withoutParameters ()Lio/ktor/http/ContentType;
+	public final fun withoutSubtype ()Lio/ktor/http/ContentType;
 }
 
 public final class io/ktor/http/ContentType$Application {
