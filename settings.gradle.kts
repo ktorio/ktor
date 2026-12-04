@@ -62,6 +62,7 @@ projects {
             +"ktor-server-auth-api-key"
             +"ktor-server-auth-jwt"
             +"ktor-server-auth-ldap"
+            +"ktor-server-auth-saml"
             +"ktor-server-auth-oidc"
             +"ktor-server-auto-head-response"
             +"ktor-server-body-limit"

@@ -1,0 +1,312 @@
+public final class io/ktor/server/auth/saml/InMemorySamlReplayCache : io/ktor/server/auth/saml/SamlReplayCache {
+	public fun <init> ()V
+	public fun <init> (ILkotlinx/coroutines/CoroutineScope;)V
+	public synthetic fun <init> (ILkotlinx/coroutines/CoroutineScope;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun close ()V
+	public fun tryRecordAssertion (Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/auth/saml/NameIdFormat {
+	public static final field Companion Lio/ktor/server/auth/saml/NameIdFormat$Companion;
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lio/ktor/server/auth/saml/NameIdFormat;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getUri ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/auth/saml/NameIdFormat$Companion {
+	public final fun getEmail-yVcJgns ()Ljava/lang/String;
+	public final fun getPersistent-yVcJgns ()Ljava/lang/String;
+	public final fun getTransient-yVcJgns ()Ljava/lang/String;
+	public final fun getUnspecified-yVcJgns ()Ljava/lang/String;
+}
+
+public abstract interface class io/ktor/server/auth/saml/RelayStateValidator {
+	public abstract fun validate (Ljava/lang/String;)Z
+}
+
+public final class io/ktor/server/auth/saml/RelayStateValidator$AllowList : io/ktor/server/auth/saml/RelayStateValidator {
+	public fun <init> (Ljava/util/List;)V
+	public fun <init> ([Ljava/lang/String;)V
+	public fun validate (Ljava/lang/String;)Z
+}
+
+public final class io/ktor/server/auth/saml/RelayStateValidator$Custom : io/ktor/server/auth/saml/RelayStateValidator {
+	public fun <init> (Lkotlin/jvm/functions/Function1;)V
+	public fun validate (Ljava/lang/String;)Z
+}
+
+public final class io/ktor/server/auth/saml/RelayStateValidator$Default : io/ktor/server/auth/saml/RelayStateValidator {
+	public static final field INSTANCE Lio/ktor/server/auth/saml/RelayStateValidator$Default;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+	public fun validate (Ljava/lang/String;)Z
+}
+
+public final class io/ktor/server/auth/saml/Saml {
+	public static final field Plugin Lio/ktor/server/auth/saml/Saml$Plugin;
+	public final fun identityProvider (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/auth/saml/Saml$Plugin : io/ktor/server/application/BaseApplicationPlugin {
+	public fun getKey ()Lio/ktor/util/AttributeKey;
+	public fun install (Lio/ktor/server/application/Application;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/auth/saml/Saml;
+	public synthetic fun install (Lio/ktor/util/pipeline/Pipeline;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/auth/saml/SamlAlgorithms {
+	public static final field INSTANCE Lio/ktor/server/auth/saml/SamlAlgorithms;
+	public final fun getRECOMMENDED_DIGEST_ALGORITHMS ()Ljava/util/Set;
+	public final fun getRECOMMENDED_SIGNATURE_ALGORITHMS ()Ljava/util/Set;
+}
+
+public final class io/ktor/server/auth/saml/SamlAuthenticationContext {
+	public static final field Companion Lio/ktor/server/auth/saml/SamlAuthenticationContext$Companion;
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lio/ktor/server/auth/saml/SamlAuthenticationContext;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getUri ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/auth/saml/SamlAuthenticationContext$Companion {
+	public final fun getKerberos-K4DjwXA ()Ljava/lang/String;
+	public final fun getMultiFactor-K4DjwXA ()Ljava/lang/String;
+	public final fun getPassword-K4DjwXA ()Ljava/lang/String;
+	public final fun getPasswordProtectedTransport-K4DjwXA ()Ljava/lang/String;
+	public final fun getX509-K4DjwXA ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/auth/saml/SamlBinding : java/lang/Enum {
+	public static final field HttpPost Lio/ktor/server/auth/saml/SamlBinding;
+	public static final field HttpRedirect Lio/ktor/server/auth/saml/SamlBinding;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/ktor/server/auth/saml/SamlBinding;
+	public static fun values ()[Lio/ktor/server/auth/saml/SamlBinding;
+}
+
+public final class io/ktor/server/auth/saml/SamlContactPerson {
+	public fun <init> ()V
+	public final fun getEmailAddress ()Ljava/lang/String;
+	public final fun getGivenName ()Ljava/lang/String;
+	public final fun getSurname ()Ljava/lang/String;
+	public final fun getTelephoneNumber ()Ljava/lang/String;
+	public final fun setEmailAddress (Ljava/lang/String;)V
+	public final fun setGivenName (Ljava/lang/String;)V
+	public final fun setSurname (Ljava/lang/String;)V
+	public final fun setTelephoneNumber (Ljava/lang/String;)V
+}
+
+public final class io/ktor/server/auth/saml/SamlCredential {
+	public final fun getAttribute (Ljava/lang/String;)Ljava/lang/String;
+	public final fun getAttributeValues (Ljava/lang/String;)Ljava/util/List;
+	public final fun getAttributes ()Ljava/util/Map;
+	public final fun getIssuer ()Ljava/lang/String;
+	public final fun getNameId ()Ljava/lang/String;
+	public final fun getSessionExpiresAt ()Lkotlin/time/Instant;
+	public final fun getSessionIndex ()Ljava/lang/String;
+	public final fun hasAttribute (Ljava/lang/String;)Z
+}
+
+public final synthetic class io/ktor/server/auth/saml/SamlCredential$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lio/ktor/server/auth/saml/SamlCredential$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lio/ktor/server/auth/saml/SamlCredential;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lio/ktor/server/auth/saml/SamlCredential;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class io/ktor/server/auth/saml/SamlCrypto {
+	public static final field INSTANCE Lio/ktor/server/auth/saml/SamlCrypto;
+	public final fun loadCredential-9gA4Fgo (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lorg/opensaml/security/x509/BasicX509Credential;
+	public static synthetic fun loadCredential-9gA4Fgo$default (Lio/ktor/server/auth/saml/SamlCrypto;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lorg/opensaml/security/x509/BasicX509Credential;
+}
+
+public final class io/ktor/server/auth/saml/SamlIdentityProvider {
+	public final fun currentMetadata ()Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSession ()Lio/ktor/server/auth/AuthenticationScheme;
+	public final fun refreshMetadata (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/auth/saml/SamlIdentityProviderConfig {
+	public final fun authenticationRequest (Lkotlin/jvm/functions/Function3;)V
+	public final fun disableSessions ()V
+	public final fun getAllowIdentityProviderInitiatedSingleSignOn ()Z
+	public final fun getAllowMultipleAssertions ()Z
+	public final fun getAllowedDigestAlgorithms ()Ljava/util/Set;
+	public final fun getAllowedSignatureAlgorithms ()Ljava/util/Set;
+	public final fun getAuthenticationRequestBinding ()Lio/ktor/server/auth/saml/SamlBinding;
+	public final fun getClockSkew-UwyO8pc ()J
+	public final fun getForceAuthentication ()Z
+	public final fun getLoginPath ()Ljava/lang/String;
+	public final fun getMetadata ()Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;
+	public final fun getMetadataUrl ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNameIdFormat-W8VwlJw ()Ljava/lang/String;
+	public final fun getRelayStateValidator ()Lio/ktor/server/auth/saml/RelayStateValidator;
+	public final fun getRequestedAuthenticationContext-xfyfFoQ ()Ljava/lang/String;
+	public final fun getRequireDestination ()Z
+	public final fun getRequireSignedAssertions ()Z
+	public final fun getRequireSignedResponse ()Z
+	public final fun getSignatureAlgorithm ()Lio/ktor/http/auth/SignatureAlgorithm;
+	public final fun getStateEncryptionKey-gBDAtJk ()Ljava/util/List;
+	public final fun logout (Ljava/lang/String;Lio/ktor/server/auth/UnauthorizedHandler;Lkotlin/jvm/functions/Function2;)V
+	public static synthetic fun logout$default (Lio/ktor/server/auth/saml/SamlIdentityProviderConfig;Ljava/lang/String;Lio/ktor/server/auth/UnauthorizedHandler;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public final fun logoutRequest (Lkotlin/jvm/functions/Function3;)V
+	public final fun logoutResponse (Lkotlin/jvm/functions/Function3;)V
+	public final fun onAuthenticated (Lkotlin/jvm/functions/Function3;)V
+	public final fun onAuthenticationFailed (Lio/ktor/server/auth/UnauthorizedHandler;)V
+	public final fun replayCache (Lio/ktor/server/auth/saml/SamlReplayCache;)V
+	public final fun serviceProvider (Lkotlin/jvm/functions/Function1;)V
+	public final fun sessions (Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun sessions$default (Lio/ktor/server/auth/saml/SamlIdentityProviderConfig;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun setAllowIdentityProviderInitiatedSingleSignOn (Z)V
+	public final fun setAllowMultipleAssertions (Z)V
+	public final fun setAllowedDigestAlgorithms (Ljava/util/Set;)V
+	public final fun setAllowedSignatureAlgorithms (Ljava/util/Set;)V
+	public final fun setAuthenticationRequestBinding (Lio/ktor/server/auth/saml/SamlBinding;)V
+	public final fun setClockSkew-LRDsOJo (J)V
+	public final fun setForceAuthentication (Z)V
+	public final fun setLoginPath (Ljava/lang/String;)V
+	public final fun setMetadata (Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;)V
+	public final fun setMetadataUrl (Ljava/lang/String;)V
+	public final fun setNameIdFormat-eInvKLk (Ljava/lang/String;)V
+	public final fun setRelayStateValidator (Lio/ktor/server/auth/saml/RelayStateValidator;)V
+	public final fun setRequestedAuthenticationContext-AZYIAr8 (Ljava/lang/String;)V
+	public final fun setRequireDestination (Z)V
+	public final fun setRequireSignedAssertions (Z)V
+	public final fun setRequireSignedResponse (Z)V
+	public final fun setSignatureAlgorithm (Lio/ktor/http/auth/SignatureAlgorithm;)V
+	public final fun setStateEncryptionKey-4t5uIWU (Ljava/util/List;)V
+}
+
+public final class io/ktor/server/auth/saml/SamlIdentityProviderMetadata {
+	public final fun getEntityId ()Ljava/lang/String;
+	public final fun getSingleLogoutPostUrl ()Ljava/lang/String;
+	public final fun getSingleLogoutRedirectUrl ()Ljava/lang/String;
+	public final fun getSingleSignOnPostUrl ()Ljava/lang/String;
+	public final fun getSingleSignOnRedirectUrl ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/auth/saml/SamlKey {
+	public static final synthetic fun box-impl (Lorg/opensaml/security/x509/BasicX509Credential;)Lio/ktor/server/auth/saml/SamlKey;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Lorg/opensaml/security/x509/BasicX509Credential;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Lorg/opensaml/security/x509/BasicX509Credential;Lorg/opensaml/security/x509/BasicX509Credential;)Z
+	public fun hashCode ()I
+	public static fun hashCode-impl (Lorg/opensaml/security/x509/BasicX509Credential;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Lorg/opensaml/security/x509/BasicX509Credential;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Lorg/opensaml/security/x509/BasicX509Credential;
+}
+
+public final class io/ktor/server/auth/saml/SamlKt {
+	public static final fun getSamlMetadataRefreshFailed ()Lio/ktor/events/EventDefinition;
+}
+
+public final class io/ktor/server/auth/saml/SamlMetadataFetchException : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class io/ktor/server/auth/saml/SamlMetadataParserKt {
+	public static final fun parseSamlIdentityProviderMetadata (Ljava/lang/String;Z)Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;
+	public static synthetic fun parseSamlIdentityProviderMetadata$default (Ljava/lang/String;ZILjava/lang/Object;)Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;
+}
+
+public final class io/ktor/server/auth/saml/SamlMetadataRefreshFailure {
+	public final fun getCause ()Ljava/lang/Throwable;
+	public final fun getConsecutiveFailures ()I
+	public final fun getProvider ()Lio/ktor/server/auth/saml/SamlIdentityProvider;
+}
+
+public final class io/ktor/server/auth/saml/SamlPluginConfig {
+	public fun <init> ()V
+	public final fun getHttpClient ()Lio/ktor/client/HttpClient;
+	public final fun getInitialMetadataAttempts ()I
+	public final fun getInitialMetadataRetryDelay-UwyO8pc ()J
+	public final fun getMetadataRefreshFailureDelay-UwyO8pc ()J
+	public final fun getMetadataRefreshInterval-UwyO8pc ()J
+	public final fun getMetadataRefreshOnSignatureFailure-UwyO8pc ()J
+	public final fun serviceProvider (Lkotlin/jvm/functions/Function1;)V
+	public final fun setHttpClient (Lio/ktor/client/HttpClient;)V
+	public final fun setInitialMetadataAttempts (I)V
+	public final fun setInitialMetadataRetryDelay-LRDsOJo (J)V
+	public final fun setMetadataRefreshFailureDelay-LRDsOJo (J)V
+	public final fun setMetadataRefreshInterval-LRDsOJo (J)V
+	public final fun setMetadataRefreshOnSignatureFailure-LRDsOJo (J)V
+}
+
+public final class io/ktor/server/auth/saml/SamlPostBindingMessage {
+	public final fun getDestinationUrl ()Ljava/lang/String;
+	public final fun getParameterName ()Ljava/lang/String;
+	public final fun getParameterValue ()Ljava/lang/String;
+	public final fun getRelayState ()Ljava/lang/String;
+}
+
+public abstract interface class io/ktor/server/auth/saml/SamlReplayCache : java/lang/AutoCloseable {
+	public abstract fun tryRecordAssertion (Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/auth/saml/SamlServiceProviderMetadata {
+	public final fun getAssertionConsumerServiceUrl ()Ljava/lang/String;
+	public final fun getEncryptionCredential-yge8AaY ()Lorg/opensaml/security/x509/BasicX509Credential;
+	public final fun getEntityId ()Ljava/lang/String;
+	public final fun getMetadataPath ()Ljava/lang/String;
+	public final fun getOrganizationDisplayName ()Ljava/lang/String;
+	public final fun getOrganizationName ()Ljava/lang/String;
+	public final fun getOrganizationUrl ()Ljava/lang/String;
+	public final fun getSigningCredential-yge8AaY ()Lorg/opensaml/security/x509/BasicX509Credential;
+	public final fun getSupportedNameIdFormats ()Ljava/util/List;
+	public final fun getWantAssertionsSigned ()Z
+	public final fun setAssertionConsumerServiceUrl (Ljava/lang/String;)V
+	public final fun setEncryptionCredential-zw1Ut7c (Lorg/opensaml/security/x509/BasicX509Credential;)V
+	public final fun setEntityId (Ljava/lang/String;)V
+	public final fun setMetadataPath (Ljava/lang/String;)V
+	public final fun setOrganizationDisplayName (Ljava/lang/String;)V
+	public final fun setOrganizationName (Ljava/lang/String;)V
+	public final fun setOrganizationUrl (Ljava/lang/String;)V
+	public final fun setSigningCredential-zw1Ut7c (Lorg/opensaml/security/x509/BasicX509Credential;)V
+	public final fun setSupportedNameIdFormats (Ljava/util/List;)V
+	public final fun setWantAssertionsSigned (Z)V
+	public final fun singleLogout (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun singleLogout$default (Lio/ktor/server/auth/saml/SamlServiceProviderMetadata;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun supportContact (Lkotlin/jvm/functions/Function1;)V
+	public final fun technicalContact (Lkotlin/jvm/functions/Function1;)V
+}
+
+public final class io/ktor/server/auth/saml/SamlSessionsConfig {
+	public final fun cookie (Lkotlin/jvm/functions/Function1;)V
+	public final fun csrfProtection (Lkotlin/jvm/functions/Function1;)V
+	public final fun disableCsrfProtection ()V
+	public final fun getName ()Ljava/lang/String;
+	public final fun getStorage ()Lio/ktor/server/sessions/SessionStorage;
+	public final fun setName (Ljava/lang/String;)V
+	public final fun setStorage (Lio/ktor/server/sessions/SessionStorage;)V
+}
+
+public final class io/ktor/server/auth/saml/SingleLogoutOptions {
+	public final fun getBinding ()Lio/ktor/server/auth/saml/SamlBinding;
+	public final fun getRequireSigned ()Z
+	public final fun setBinding (Lio/ktor/server/auth/saml/SamlBinding;)V
+	public final fun setRequireSigned (Z)V
+}
+
