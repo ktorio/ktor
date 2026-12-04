@@ -69,10 +69,12 @@ private val contentTypesByExtensions: Map<String, List<ContentType>> by lazy {
 }
 
 private val extensionsByContentType: Map<ContentType, List<String>> by lazy {
-    mimes.asSequence().flatMap { (first, second) -> listOf(
-        second to first,
-        second.withoutSubtype() to first,
-    ) }.groupByPairs().mapValues { (_, values) ->
+    mimes.asSequence().flatMap { (first, second) ->
+        listOf(
+            second to first,
+            second.withoutSubtype() to first,
+        )
+    }.groupByPairs().mapValues { (_, values) ->
         values.distinct()
     }
 }
