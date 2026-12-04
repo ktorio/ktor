@@ -244,6 +244,12 @@ io.ktor:ktor-server-cio-linuxarm64/sources.jar
 io.ktor:ktor-server-cio-linuxx64/.klib
 io.ktor:ktor-server-cio-linuxx64/javadoc.jar
 io.ktor:ktor-server-cio-linuxx64/sources.jar
+io.ktor:ktor-server-concurrency-limit-linuxarm64/.klib
+io.ktor:ktor-server-concurrency-limit-linuxarm64/javadoc.jar
+io.ktor:ktor-server-concurrency-limit-linuxarm64/sources.jar
+io.ktor:ktor-server-concurrency-limit-linuxx64/.klib
+io.ktor:ktor-server-concurrency-limit-linuxx64/javadoc.jar
+io.ktor:ktor-server-concurrency-limit-linuxx64/sources.jar
 io.ktor:ktor-server-conditional-headers-linuxarm64/.klib
 io.ktor:ktor-server-conditional-headers-linuxarm64/javadoc.jar
 io.ktor:ktor-server-conditional-headers-linuxarm64/sources.jar

@@ -458,6 +458,13 @@ io.ktor:ktor-server-compression/.jar
 io.ktor:ktor-server-compression/javadoc.jar
 io.ktor:ktor-server-compression/kotlin-tooling-metadata.json
 io.ktor:ktor-server-compression/sources.jar
+io.ktor:ktor-server-concurrency-limit-jvm/.jar
+io.ktor:ktor-server-concurrency-limit-jvm/javadoc.jar
+io.ktor:ktor-server-concurrency-limit-jvm/sources.jar
+io.ktor:ktor-server-concurrency-limit/.jar
+io.ktor:ktor-server-concurrency-limit/javadoc.jar
+io.ktor:ktor-server-concurrency-limit/kotlin-tooling-metadata.json
+io.ktor:ktor-server-concurrency-limit/sources.jar
 io.ktor:ktor-server-conditional-headers-jvm/.jar
 io.ktor:ktor-server-conditional-headers-jvm/javadoc.jar
 io.ktor:ktor-server-conditional-headers-jvm/sources.jar
