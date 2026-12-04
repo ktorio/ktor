@@ -102,6 +102,44 @@ final class io.ktor.network.selector/ClosedChannelCancellationException : kotlin
     constructor <init>() // io.ktor.network.selector/ClosedChannelCancellationException.<init>|<init>(){}[0]
 }
 
+final class io.ktor.network.sockets/BoundDatagramBufferSocket { // io.ktor.network.sockets/BoundDatagramBufferSocket|null[0]
+    constructor <init>(io.ktor.network.sockets/DatagramBufferReceiver, kotlin/Function0<io.ktor.network.sockets/SocketAddress>, kotlin.coroutines/SuspendFunction1<io.ktor.network.sockets/Datagram, kotlin/Unit>, kotlin/Function0<kotlin/Unit>) // io.ktor.network.sockets/BoundDatagramBufferSocket.<init>|<init>(io.ktor.network.sockets.DatagramBufferReceiver;kotlin.Function0<io.ktor.network.sockets.SocketAddress>;kotlin.coroutines.SuspendFunction1<io.ktor.network.sockets.Datagram,kotlin.Unit>;kotlin.Function0<kotlin.Unit>){}[0]
+
+    final val close // io.ktor.network.sockets/BoundDatagramBufferSocket.close|{}close[0]
+        final fun <get-close>(): kotlin/Function0<kotlin/Unit> // io.ktor.network.sockets/BoundDatagramBufferSocket.close.<get-close>|<get-close>(){}[0]
+    final val localAddress // io.ktor.network.sockets/BoundDatagramBufferSocket.localAddress|{}localAddress[0]
+        final fun <get-localAddress>(): kotlin/Function0<io.ktor.network.sockets/SocketAddress> // io.ktor.network.sockets/BoundDatagramBufferSocket.localAddress.<get-localAddress>|<get-localAddress>(){}[0]
+    final val receiver // io.ktor.network.sockets/BoundDatagramBufferSocket.receiver|{}receiver[0]
+        final fun <get-receiver>(): io.ktor.network.sockets/DatagramBufferReceiver // io.ktor.network.sockets/BoundDatagramBufferSocket.receiver.<get-receiver>|<get-receiver>(){}[0]
+    final val send // io.ktor.network.sockets/BoundDatagramBufferSocket.send|{}send[0]
+        final fun <get-send>(): kotlin.coroutines/SuspendFunction1<io.ktor.network.sockets/Datagram, kotlin/Unit> // io.ktor.network.sockets/BoundDatagramBufferSocket.send.<get-send>|<get-send>(){}[0]
+
+    final fun component1(): io.ktor.network.sockets/DatagramBufferReceiver // io.ktor.network.sockets/BoundDatagramBufferSocket.component1|component1(){}[0]
+    final fun component2(): kotlin/Function0<io.ktor.network.sockets/SocketAddress> // io.ktor.network.sockets/BoundDatagramBufferSocket.component2|component2(){}[0]
+    final fun component3(): kotlin.coroutines/SuspendFunction1<io.ktor.network.sockets/Datagram, kotlin/Unit> // io.ktor.network.sockets/BoundDatagramBufferSocket.component3|component3(){}[0]
+    final fun component4(): kotlin/Function0<kotlin/Unit> // io.ktor.network.sockets/BoundDatagramBufferSocket.component4|component4(){}[0]
+    final fun copy(io.ktor.network.sockets/DatagramBufferReceiver = ..., kotlin/Function0<io.ktor.network.sockets/SocketAddress> = ..., kotlin.coroutines/SuspendFunction1<io.ktor.network.sockets/Datagram, kotlin/Unit> = ..., kotlin/Function0<kotlin/Unit> = ...): io.ktor.network.sockets/BoundDatagramBufferSocket // io.ktor.network.sockets/BoundDatagramBufferSocket.copy|copy(io.ktor.network.sockets.DatagramBufferReceiver;kotlin.Function0<io.ktor.network.sockets.SocketAddress>;kotlin.coroutines.SuspendFunction1<io.ktor.network.sockets.Datagram,kotlin.Unit>;kotlin.Function0<kotlin.Unit>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.network.sockets/BoundDatagramBufferSocket.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.network.sockets/BoundDatagramBufferSocket.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.ktor.network.sockets/BoundDatagramBufferSocket.toString|toString(){}[0]
+}
+
+final class io.ktor.network.sockets/ConnectedDatagramBufferSocket { // io.ktor.network.sockets/ConnectedDatagramBufferSocket|null[0]
+    constructor <init>(io.ktor.network.sockets/BoundDatagramBufferSocket, kotlin/Function0<io.ktor.network.sockets/SocketAddress>) // io.ktor.network.sockets/ConnectedDatagramBufferSocket.<init>|<init>(io.ktor.network.sockets.BoundDatagramBufferSocket;kotlin.Function0<io.ktor.network.sockets.SocketAddress>){}[0]
+
+    final val bound // io.ktor.network.sockets/ConnectedDatagramBufferSocket.bound|{}bound[0]
+        final fun <get-bound>(): io.ktor.network.sockets/BoundDatagramBufferSocket // io.ktor.network.sockets/ConnectedDatagramBufferSocket.bound.<get-bound>|<get-bound>(){}[0]
+    final val remoteAddress // io.ktor.network.sockets/ConnectedDatagramBufferSocket.remoteAddress|{}remoteAddress[0]
+        final fun <get-remoteAddress>(): kotlin/Function0<io.ktor.network.sockets/SocketAddress> // io.ktor.network.sockets/ConnectedDatagramBufferSocket.remoteAddress.<get-remoteAddress>|<get-remoteAddress>(){}[0]
+
+    final fun component1(): io.ktor.network.sockets/BoundDatagramBufferSocket // io.ktor.network.sockets/ConnectedDatagramBufferSocket.component1|component1(){}[0]
+    final fun component2(): kotlin/Function0<io.ktor.network.sockets/SocketAddress> // io.ktor.network.sockets/ConnectedDatagramBufferSocket.component2|component2(){}[0]
+    final fun copy(io.ktor.network.sockets/BoundDatagramBufferSocket = ..., kotlin/Function0<io.ktor.network.sockets/SocketAddress> = ...): io.ktor.network.sockets/ConnectedDatagramBufferSocket // io.ktor.network.sockets/ConnectedDatagramBufferSocket.copy|copy(io.ktor.network.sockets.BoundDatagramBufferSocket;kotlin.Function0<io.ktor.network.sockets.SocketAddress>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.network.sockets/ConnectedDatagramBufferSocket.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.network.sockets/ConnectedDatagramBufferSocket.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.ktor.network.sockets/ConnectedDatagramBufferSocket.toString|toString(){}[0]
+}
+
 final class io.ktor.network.sockets/Connection { // io.ktor.network.sockets/Connection|null[0]
     constructor <init>(io.ktor.network.sockets/Socket, io.ktor.utils.io/ByteReadChannel, io.ktor.utils.io/ByteWriteChannel) // io.ktor.network.sockets/Connection.<init>|<init>(io.ktor.network.sockets.Socket;io.ktor.utils.io.ByteReadChannel;io.ktor.utils.io.ByteWriteChannel){}[0]
 
@@ -120,6 +158,35 @@ final class io.ktor.network.sockets/Datagram { // io.ktor.network.sockets/Datagr
         final fun <get-address>(): io.ktor.network.sockets/SocketAddress // io.ktor.network.sockets/Datagram.address.<get-address>|<get-address>(){}[0]
     final val packet // io.ktor.network.sockets/Datagram.packet|{}packet[0]
         final fun <get-packet>(): kotlinx.io/Source // io.ktor.network.sockets/Datagram.packet.<get-packet>|<get-packet>(){}[0]
+}
+
+final class io.ktor.network.sockets/DatagramBufferReceiver { // io.ktor.network.sockets/DatagramBufferReceiver|null[0]
+    constructor <init>(kotlin.coroutines/SuspendFunction3<kotlin/ByteArray, kotlin/Int, kotlin/Int, io.ktor.network.sockets/DatagramReceiveResult>) // io.ktor.network.sockets/DatagramBufferReceiver.<init>|<init>(kotlin.coroutines.SuspendFunction3<kotlin.ByteArray,kotlin.Int,kotlin.Int,io.ktor.network.sockets.DatagramReceiveResult>){}[0]
+
+    final val receiveInto // io.ktor.network.sockets/DatagramBufferReceiver.receiveInto|{}receiveInto[0]
+        final fun <get-receiveInto>(): kotlin.coroutines/SuspendFunction3<kotlin/ByteArray, kotlin/Int, kotlin/Int, io.ktor.network.sockets/DatagramReceiveResult> // io.ktor.network.sockets/DatagramBufferReceiver.receiveInto.<get-receiveInto>|<get-receiveInto>(){}[0]
+
+    final fun component1(): kotlin.coroutines/SuspendFunction3<kotlin/ByteArray, kotlin/Int, kotlin/Int, io.ktor.network.sockets/DatagramReceiveResult> // io.ktor.network.sockets/DatagramBufferReceiver.component1|component1(){}[0]
+    final fun copy(kotlin.coroutines/SuspendFunction3<kotlin/ByteArray, kotlin/Int, kotlin/Int, io.ktor.network.sockets/DatagramReceiveResult> = ...): io.ktor.network.sockets/DatagramBufferReceiver // io.ktor.network.sockets/DatagramBufferReceiver.copy|copy(kotlin.coroutines.SuspendFunction3<kotlin.ByteArray,kotlin.Int,kotlin.Int,io.ktor.network.sockets.DatagramReceiveResult>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.network.sockets/DatagramBufferReceiver.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.network.sockets/DatagramBufferReceiver.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.ktor.network.sockets/DatagramBufferReceiver.toString|toString(){}[0]
+}
+
+final class io.ktor.network.sockets/DatagramReceiveResult { // io.ktor.network.sockets/DatagramReceiveResult|null[0]
+    constructor <init>(kotlin/Int, io.ktor.network.sockets/SocketAddress) // io.ktor.network.sockets/DatagramReceiveResult.<init>|<init>(kotlin.Int;io.ktor.network.sockets.SocketAddress){}[0]
+
+    final val byteCount // io.ktor.network.sockets/DatagramReceiveResult.byteCount|{}byteCount[0]
+        final fun <get-byteCount>(): kotlin/Int // io.ktor.network.sockets/DatagramReceiveResult.byteCount.<get-byteCount>|<get-byteCount>(){}[0]
+    final val senderAddress // io.ktor.network.sockets/DatagramReceiveResult.senderAddress|{}senderAddress[0]
+        final fun <get-senderAddress>(): io.ktor.network.sockets/SocketAddress // io.ktor.network.sockets/DatagramReceiveResult.senderAddress.<get-senderAddress>|<get-senderAddress>(){}[0]
+
+    final fun component1(): kotlin/Int // io.ktor.network.sockets/DatagramReceiveResult.component1|component1(){}[0]
+    final fun component2(): io.ktor.network.sockets/SocketAddress // io.ktor.network.sockets/DatagramReceiveResult.component2|component2(){}[0]
+    final fun copy(kotlin/Int = ..., io.ktor.network.sockets/SocketAddress = ...): io.ktor.network.sockets/DatagramReceiveResult // io.ktor.network.sockets/DatagramReceiveResult.copy|copy(kotlin.Int;io.ktor.network.sockets.SocketAddress){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.network.sockets/DatagramReceiveResult.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.network.sockets/DatagramReceiveResult.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.ktor.network.sockets/DatagramReceiveResult.toString|toString(){}[0]
 }
 
 final class io.ktor.network.sockets/InetSocketAddress : io.ktor.network.sockets/SocketAddress { // io.ktor.network.sockets/InetSocketAddress|null[0]

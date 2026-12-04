@@ -14,6 +14,7 @@ import platform.posix.AF_UNSPEC
 import platform.posix.FIONBIO
 import platform.posix.SOCK_STREAM
 import platform.posix.WSAEINPROGRESS
+import platform.posix.WSAEMSGSIZE
 import platform.posix.WSAEWOULDBLOCK
 import platform.posix.WSAGetLastError
 import platform.posix.WSAStartup
@@ -211,7 +212,9 @@ internal actual fun ktor_recvfrom(
     __addr: CValuesRef<sockaddr>?,
     __addr_len: CPointer<UIntVar>?
 ): Int {
-    return recvfrom(__fd.convert(), __buf, __n.convert(), __flags, __addr, __addr_len?.reinterpret())
+    val received = recvfrom(__fd.convert(), __buf, __n.convert(), __flags, __addr, __addr_len?.reinterpret())
+    // Winsock reports truncation after filling the buffer and discarding the rest of the datagram.
+    return if (received == -1 && getSocketError() == WSAEMSGSIZE) __n.toInt() else received
 }
 
 @OptIn(ExperimentalForeignApi::class)

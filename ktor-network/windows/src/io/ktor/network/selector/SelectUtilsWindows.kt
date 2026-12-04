@@ -96,6 +96,7 @@ internal actual class SelectorHelper {
             }
 
             watchSet.removeAll(completed)
+            watchSet.removeAll { !it.isActive }
             val exception = IOException("Selector closed")
             for (event in watchSet) {
                 if (event.descriptor in closeSet) {
@@ -181,6 +182,7 @@ internal actual class SelectorHelper {
         wsaIndex: Int,
         wsaEvents: Map<Int, COpaquePointer?>
     ) {
+        watchSet.removeAll { !it.isActive }
         watchSet
             .filter { it.interest != SelectInterest.CLOSE }
             .groupBy { it.descriptor }

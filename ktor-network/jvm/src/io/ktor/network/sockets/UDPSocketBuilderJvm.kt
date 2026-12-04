@@ -22,7 +22,7 @@ internal actual suspend fun udpConnect(
     }
     connect(remoteAddress.toJavaAddress())
 
-    return DatagramSocketImpl(this, selector)
+    return DatagramSocketImpl(this, selector, options.receiveMode)
 }
 
 internal actual suspend fun udpBind(
@@ -38,5 +38,5 @@ internal actual suspend fun udpBind(
     } else {
         socket().bind(localAddress?.toJavaAddress())
     }
-    return DatagramSocketImpl(this, selector)
+    return DatagramSocketImpl(this, selector, options.receiveMode)
 }
