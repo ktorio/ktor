@@ -14,7 +14,7 @@ suspend fun waitForCondition(
     description: String,
     timeout: Duration,
     delay: Duration = (timeout / 10).coerceAtMost(100.milliseconds),
-    condition: () -> Boolean,
+    condition: suspend () -> Boolean,
 ) {
     val timeMark = TimeSource.Monotonic.markNow() + timeout
     while (timeMark.hasNotPassedNow()) {

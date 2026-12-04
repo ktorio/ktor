@@ -23,6 +23,8 @@
 * [KTOR-10152](https://youtrack.jetbrains.com/issue/KTOR-10152) Routing: segments failing whole fast path
 * [KTOR-10197](https://youtrack.jetbrains.com/issue/KTOR-10197) Curl: Keep unread response body bytes when the transfer finishes
 * [KTOR-9930](https://youtrack.jetbrains.com/issue/KTOR-9930) ktor-serialization-kotlinx pulls in kotlinx-datetime:0.8.0-0.6.x-compat since 3.6.0
+
+### Security fixes
 * [KTOR-10067](https://youtrack.jetbrains.com/issue/KTOR-10067) Servlet webResources() serves WEB-INF files despite the default exclusion
 * [KTOR-10054](https://youtrack.jetbrains.com/issue/KTOR-10054) LDAP login treats an anonymous empty-password bind as user authentication
 * [KTOR-10051](https://youtrack.jetbrains.com/issue/KTOR-10051) JWT verifier(issuer) accepts tokens with a different issuer
@@ -170,16 +172,19 @@
 # 3.5.3
 > Published 26 Nov 2026
 
-### Bugfixes
+### Security fixes
 * [KTOR-10067](https://youtrack.jetbrains.com/issue/KTOR-10067) Servlet webResources() serves WEB-INF files despite the default exclusion
 * [KTOR-10054](https://youtrack.jetbrains.com/issue/KTOR-10054) LDAP login treats an anonymous empty-password bind as user authentication
 * [KTOR-10051](https://youtrack.jetbrains.com/issue/KTOR-10051) JWT verifier(issuer) accepts tokens with a different issuer
 * [KTOR-9992](https://youtrack.jetbrains.com/issue/KTOR-9992) CIO: Accept loop spins when accept() fails synchronously
 * [KTOR-9959](https://youtrack.jetbrains.com/issue/KTOR-9959) Sockets: CIO writer busy-loops when a nonblocking write returns zero
+* [KTOR-9568](https://youtrack.jetbrains.com/issue/KTOR-9568) Compression: Decompression bomb via chained Content-Encoding
 * [KTOR-9905](https://youtrack.jetbrains.com/issue/KTOR-9905) Client leaks Cookie and other sensitive headers to a different host across an HTTP redirect
 * [KTOR-9906](https://youtrack.jetbrains.com/issue/KTOR-9906) HttpCookies: The storage does not validate the Set-Cookie `Domain` attribute (RFC 6265 §5.3) — cross-domain cookie injection
 * [KTOR-9731](https://youtrack.jetbrains.com/issue/KTOR-9731) CIO: HttpRequestLifecycle cancels `Connection: close` call too soon, sending an incomplete response
 * [KTOR-9477](https://youtrack.jetbrains.com/issue/KTOR-9477) Sessions: Session forgery vulnerability in the SessionTransportTransformerEncrypt component
+* [KTOR-9419](https://youtrack.jetbrains.com/issue/KTOR-9419) SwaggerUI: XSS by exploiting the docExpansion GET parameter
+* [KTOR-9333](https://youtrack.jetbrains.com/issue/KTOR-9333) WebSockets: Infinite spin and potential OOM vulnerabilities in the Inflater.inflateFully method
 
 # 3.5.2
 > Published 31 July 2026
@@ -333,16 +338,18 @@
 # 3.4.4
 > Published 26 Nov 2026
 
-### Bugfixes
-* [KTOR-10067](https://youtrack.jetbrains.com/issue/KTOR-10067) Servlet webResources() serves WEB-INF files despite the default exclusion
+### Security fixes
 * [KTOR-10054](https://youtrack.jetbrains.com/issue/KTOR-10054) LDAP login treats an anonymous empty-password bind as user authentication
 * [KTOR-10051](https://youtrack.jetbrains.com/issue/KTOR-10051) JWT verifier(issuer) accepts tokens with a different issuer
 * [KTOR-9992](https://youtrack.jetbrains.com/issue/KTOR-9992) CIO: Accept loop spins when accept() fails synchronously
 * [KTOR-9959](https://youtrack.jetbrains.com/issue/KTOR-9959) Sockets: CIO writer busy-loops when a nonblocking write returns zero
+* [KTOR-9568](https://youtrack.jetbrains.com/issue/KTOR-9568) Compression: Decompression bomb via chained Content-Encoding
 * [KTOR-9905](https://youtrack.jetbrains.com/issue/KTOR-9905) Client leaks Cookie and other sensitive headers to a different host across an HTTP redirect
 * [KTOR-9906](https://youtrack.jetbrains.com/issue/KTOR-9906) HttpCookies: The storage does not validate the Set-Cookie `Domain` attribute (RFC 6265 §5.3) — cross-domain cookie injection
 * [KTOR-9731](https://youtrack.jetbrains.com/issue/KTOR-9731) CIO: HttpRequestLifecycle cancels `Connection: close` call too soon, sending an incomplete response
 * [KTOR-9477](https://youtrack.jetbrains.com/issue/KTOR-9477) Sessions: Session forgery vulnerability in the SessionTransportTransformerEncrypt component
+* [KTOR-9419](https://youtrack.jetbrains.com/issue/KTOR-9419) SwaggerUI: XSS by exploiting the docExpansion GET parameter
+* [KTOR-9333](https://youtrack.jetbrains.com/issue/KTOR-9333) WebSockets: Infinite spin and potential OOM vulnerabilities in the Inflater.inflateFully method
 
 # 3.4.3
 > Published 22 April 2026
@@ -521,16 +528,19 @@
 # 3.3.4
 > Published 26 Nov 2026
 
-### Bugfixes
+### Security fixes
 * [KTOR-10067](https://youtrack.jetbrains.com/issue/KTOR-10067) Servlet webResources() serves WEB-INF files despite the default exclusion
 * [KTOR-10054](https://youtrack.jetbrains.com/issue/KTOR-10054) LDAP login treats an anonymous empty-password bind as user authentication
 * [KTOR-10051](https://youtrack.jetbrains.com/issue/KTOR-10051) JWT verifier(issuer) accepts tokens with a different issuer
 * [KTOR-9992](https://youtrack.jetbrains.com/issue/KTOR-9992) CIO: Accept loop spins when accept() fails synchronously
 * [KTOR-9959](https://youtrack.jetbrains.com/issue/KTOR-9959) Sockets: CIO writer busy-loops when a nonblocking write returns zero
+* [KTOR-9568](https://youtrack.jetbrains.com/issue/KTOR-9568) Compression: Decompression bomb via chained Content-Encoding
 * [KTOR-9905](https://youtrack.jetbrains.com/issue/KTOR-9905) Client leaks Cookie and other sensitive headers to a different host across an HTTP redirect
 * [KTOR-9906](https://youtrack.jetbrains.com/issue/KTOR-9906) HttpCookies: The storage does not validate the Set-Cookie `Domain` attribute (RFC 6265 §5.3) — cross-domain cookie injection
 * [KTOR-9731](https://youtrack.jetbrains.com/issue/KTOR-9731) CIO: HttpRequestLifecycle cancels `Connection: close` call too soon, sending an incomplete response
 * [KTOR-9477](https://youtrack.jetbrains.com/issue/KTOR-9477) Sessions: Session forgery vulnerability in the SessionTransportTransformerEncrypt component
+* [KTOR-9419](https://youtrack.jetbrains.com/issue/KTOR-9419) SwaggerUI: XSS by exploiting the docExpansion GET parameter
+* [KTOR-9333](https://youtrack.jetbrains.com/issue/KTOR-9333) WebSockets: Infinite spin and potential OOM vulnerabilities in the Inflater.inflateFully method
 
 # 3.3.3
 > Published 26 November 2025
@@ -627,16 +637,19 @@
 # 3.2.4
 > Published 26 Nov 2026
 
-### Bugfixes
+### Security fixes
 * [KTOR-10067](https://youtrack.jetbrains.com/issue/KTOR-10067) Servlet webResources() serves WEB-INF files despite the default exclusion
 * [KTOR-10054](https://youtrack.jetbrains.com/issue/KTOR-10054) LDAP login treats an anonymous empty-password bind as user authentication
 * [KTOR-10051](https://youtrack.jetbrains.com/issue/KTOR-10051) JWT verifier(issuer) accepts tokens with a different issuer
 * [KTOR-9992](https://youtrack.jetbrains.com/issue/KTOR-9992) CIO: Accept loop spins when accept() fails synchronously
 * [KTOR-9959](https://youtrack.jetbrains.com/issue/KTOR-9959) Sockets: CIO writer busy-loops when a nonblocking write returns zero
+* [KTOR-9568](https://youtrack.jetbrains.com/issue/KTOR-9568) Compression: Decompression bomb via chained Content-Encoding
 * [KTOR-9905](https://youtrack.jetbrains.com/issue/KTOR-9905) Client leaks Cookie and other sensitive headers to a different host across an HTTP redirect
 * [KTOR-9906](https://youtrack.jetbrains.com/issue/KTOR-9906) HttpCookies: The storage does not validate the Set-Cookie `Domain` attribute (RFC 6265 §5.3) — cross-domain cookie injection
 * [KTOR-9731](https://youtrack.jetbrains.com/issue/KTOR-9731) CIO: HttpRequestLifecycle cancels `Connection: close` call too soon, sending an incomplete response
 * [KTOR-9477](https://youtrack.jetbrains.com/issue/KTOR-9477) Sessions: Session forgery vulnerability in the SessionTransportTransformerEncrypt component
+* [KTOR-9419](https://youtrack.jetbrains.com/issue/KTOR-9419) SwaggerUI: XSS by exploiting the docExpansion GET parameter
+* [KTOR-9333](https://youtrack.jetbrains.com/issue/KTOR-9333) WebSockets: Infinite spin and potential OOM vulnerabilities in the Inflater.inflateFully method
 
 # 3.2.3
 > Published 29 July 2025
@@ -745,16 +758,19 @@
 # 3.1.4
 > Published 26 Nov 2026
 
-### Bugfixes
+### Security fixes
 * [KTOR-10067](https://youtrack.jetbrains.com/issue/KTOR-10067) Servlet webResources() serves WEB-INF files despite the default exclusion
 * [KTOR-10054](https://youtrack.jetbrains.com/issue/KTOR-10054) LDAP login treats an anonymous empty-password bind as user authentication
 * [KTOR-10051](https://youtrack.jetbrains.com/issue/KTOR-10051) JWT verifier(issuer) accepts tokens with a different issuer
 * [KTOR-9992](https://youtrack.jetbrains.com/issue/KTOR-9992) CIO: Accept loop spins when accept() fails synchronously
 * [KTOR-9959](https://youtrack.jetbrains.com/issue/KTOR-9959) Sockets: CIO writer busy-loops when a nonblocking write returns zero
+* [KTOR-9568](https://youtrack.jetbrains.com/issue/KTOR-9568) Compression: Decompression bomb via chained Content-Encoding
 * [KTOR-9905](https://youtrack.jetbrains.com/issue/KTOR-9905) Client leaks Cookie and other sensitive headers to a different host across an HTTP redirect
 * [KTOR-9906](https://youtrack.jetbrains.com/issue/KTOR-9906) HttpCookies: The storage does not validate the Set-Cookie `Domain` attribute (RFC 6265 §5.3) — cross-domain cookie injection
 * [KTOR-9731](https://youtrack.jetbrains.com/issue/KTOR-9731) CIO: HttpRequestLifecycle cancels `Connection: close` call too soon, sending an incomplete response
 * [KTOR-9477](https://youtrack.jetbrains.com/issue/KTOR-9477) Sessions: Session forgery vulnerability in the SessionTransportTransformerEncrypt component
+* [KTOR-9419](https://youtrack.jetbrains.com/issue/KTOR-9419) SwaggerUI: XSS by exploiting the docExpansion GET parameter
+* [KTOR-9333](https://youtrack.jetbrains.com/issue/KTOR-9333) WebSockets: Infinite spin and potential OOM vulnerabilities in the Inflater.inflateFully method
 
 # 3.1.3
 > Published 5 May 2025

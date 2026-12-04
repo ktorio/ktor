@@ -132,7 +132,7 @@ public interface WebSocketExtension<ConfigType : Any> {
  */
 public class WebSocketExtensionsConfig {
     private val installers: MutableList<ExtensionInstaller> = mutableListOf()
-    private val rcv: Array<Boolean> = arrayOf(false, false, false)
+    private val reservedRsvBits: BooleanArray = BooleanArray(3)
 
     /**
      * Installs the provided [extension] using [config]. Every extension is processed in order of installation.
@@ -143,7 +143,7 @@ public class WebSocketExtensionsConfig {
         extension: WebSocketExtensionFactory<ConfigType, *>,
         config: ConfigType.() -> Unit = {}
     ) {
-        checkConflicts(extension)
+        reserveRsvBits(extension)
         installers += { extension.install(config) }
     }
 
@@ -154,11 +154,16 @@ public class WebSocketExtensionsConfig {
      */
     public fun build(): List<WebSocketExtension<*>> = installers.map { it() }
 
-    private fun checkConflicts(extensionFactory: WebSocketExtensionFactory<*, *>) {
-        var hasConflict = extensionFactory.rsv1 && rcv[1]
-        hasConflict = hasConflict || (extensionFactory.rsv2 && rcv[2])
-        hasConflict = hasConflict || (extensionFactory.rsv3 && rcv[3])
-
-        check(!hasConflict) { "Failed to install extension. Please check configured extensions for conflicts." }
+    private fun reserveRsvBits(extensionFactory: WebSocketExtensionFactory<*, *>) {
+        val requestedBits = with(extensionFactory) { booleanArrayOf(rsv1, rsv2, rsv3) }
+        for (index in requestedBits.indices) {
+            check(!(requestedBits[index] && reservedRsvBits[index])) {
+                "Failed to install extension ${extensionFactory.key.name}: " +
+                    "the RSV${index + 1} bit is already used by another installed extension."
+            }
+        }
+        for (index in requestedBits.indices) {
+            if (requestedBits[index]) reservedRsvBits[index] = true
+        }
     }
 }

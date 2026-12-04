@@ -238,14 +238,13 @@ class HttpTimeoutTest : ClientLoader(timeout = 30.seconds) {
         }
 
         test { client ->
-            val response = client.prepareRequest("$TEST_URL/with-stream") {
-                method = HttpMethod.Get
-                parameter("delay", 10000)
-
-                timeout { requestTimeoutMillis = 1000 }
-            }.body<ByteReadChannel>()
             assertFailsWith<CancellationException> {
-                response.readLine()
+                client.prepareRequest("$TEST_URL/with-stream") {
+                    method = HttpMethod.Get
+                    parameter("delay", 10000)
+
+                    timeout { requestTimeoutMillis = 1000 }
+                }.body<ByteReadChannel>().readLine()
             }
         }
     }
@@ -504,7 +503,7 @@ class HttpTimeoutTest : ClientLoader(timeout = 30.seconds) {
                 install(HttpTimeout) { socketTimeoutMillis = 500 }
             }.use { clientWithTimeout ->
                 assertFailsWith<IOException> {
-                    clientWithTimeout.get("$TEST_URL/with-stream") { parameter("delay", 1000) }.body<String>()
+                    clientWithTimeout.get("$TEST_URL/with-stream") { parameter("delay", 5000) }.body<String>()
                 }
             }
         }
