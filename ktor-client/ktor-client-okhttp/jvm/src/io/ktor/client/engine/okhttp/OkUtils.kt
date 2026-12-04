@@ -16,7 +16,6 @@ import okhttp3.*
 import java.io.IOException
 import java.net.SocketTimeoutException
 import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import okhttp3.Headers as OkHttpHeaders
 
@@ -49,9 +48,16 @@ private class OkHttpCallback(
     }
 
     override fun onResponse(call: Call, response: Response) {
-        if (!call.isCanceled()) {
-            continuation.resume(response)
+        // Release the connection and fail as OkHttp does for an earlier cancellation. OkHttp can cancel the call
+        // on its own (call timeout, Dispatcher.cancelAll), so the coroutine may still be waiting.
+        if (call.isCanceled()) {
+            runCatching { response.close() }
+            continuation.resumeWithException(IOException("Canceled"))
+            return
         }
+
+        // Close the response if the coroutine is cancelled before it receives it.
+        continuation.resume(response) { _, value, _ -> runCatching { value.close() } }
     }
 }
 
