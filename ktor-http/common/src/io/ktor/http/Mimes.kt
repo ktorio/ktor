@@ -6,7 +6,7 @@ package io.ktor.http
 
 import io.ktor.util.*
 
-internal const val INITIAL_MIMES_LIST_SIZE: Int = 1218
+internal const val INITIAL_MIMES_LIST_SIZE: Int = 1220
 
 private val rawMimes: String
     get() = """
