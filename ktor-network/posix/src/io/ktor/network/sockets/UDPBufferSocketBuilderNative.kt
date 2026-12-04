@@ -14,21 +14,7 @@ internal actual suspend fun udpConnectBufferReceiver(
     localAddress: SocketAddress?,
     options: SocketOptions.UDPSocketOptions
 ): ConnectedDatagramBufferSocket {
-    val socket = udpConnect(
-        selector, remoteAddress, localAddress, options
-    ) as DatagramSocketNative
-
-    val bound = BoundDatagramBufferSocket(
-        receiver = DatagramBufferReceiver { buffer, offset, length ->
-            socket.receiveInto(buffer, offset, length)
-        },
-        localAddress = { socket.localAddress },
-        send = { datagram -> socket.outgoing.send(datagram) },
-        close = { socket.close() }
-    )
-
-    return ConnectedDatagramBufferSocket(
-        bound = bound,
-        remoteAddress = { socket.remoteAddress }
-    )
+    val receiveOptions = options.copy().apply { receiveMode = DatagramReceiveMode.CALLER_BUFFER }
+    val socket = udpConnect(selector, remoteAddress, localAddress, receiveOptions) as DatagramSocketNative
+    return socket.asBufferSocket(socket::receiveInto)
 }

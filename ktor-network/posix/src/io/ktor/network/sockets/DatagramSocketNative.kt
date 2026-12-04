@@ -6,6 +6,7 @@ package io.ktor.network.sockets
 
 import io.ktor.network.selector.*
 import io.ktor.network.util.*
+import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import io.ktor.utils.io.errors.*
 import io.ktor.utils.io.pool.*
@@ -23,11 +24,7 @@ import platform.posix.sockaddr_storage
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
-internal data class DatagramReceiveResult(
-    val byteCount: Int,
-    val senderAddress: SocketAddress
-)
-
+@OptIn(ExperimentalKtorApi::class)
 internal class DatagramSocketNative(
     val selector: SelectorManager,
     descriptor: Int,
@@ -114,14 +111,7 @@ internal class DatagramSocketNative(
 
     @OptIn(ExperimentalForeignApi::class)
     private fun tryReadDatagram(buffer: ByteArray, offset: Int, length: Int): DatagramReceiveResult? = memScoped {
-        require(offset in buffer.indices) {
-            "offset ($offset) must be within buffer bounds [0, ${buffer.size})"
-        }
-
-        val byteSize = buffer.size - offset
-        require(length in 1..byteSize) {
-            "length ($length) must be between 1 and $byteSize for offset $offset"
-        }
+        checkDatagramReceiveRange(buffer, offset, length)
 
         val clientAddress = alloc<sockaddr_storage>()
         val clientAddressLength: UIntVarOf<UInt> = alloc()
@@ -143,3 +133,12 @@ internal class DatagramSocketNative(
             if (isWouldBlockError(error)) return null
             if (error == 0) return null
             throw PosixException.forSocketError(error)
+        }
+
+        val address = clientAddress.reinterpret<sockaddr>().toNativeSocketAddress()
+        DatagramReceiveResult(
+            byteCount = bytesRead.toInt(),
+            senderAddress = address.toSocketAddress()
+        )
+    }
+}
