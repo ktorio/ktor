@@ -14,6 +14,7 @@ import io.ktor.http.parseQueryString
 import io.ktor.http.withEmptyStringForValuelessKeys
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
+import io.ktor.server.http.*
 import io.ktor.server.jetty.jakarta.JettyWebsocketConnection.Companion.upgradeAndAwait
 import io.ktor.server.request.RequestCookies
 import io.ktor.server.request.encodeParameters
@@ -23,12 +24,17 @@ import io.ktor.util.cio.ChannelWriteException
 import io.ktor.utils.io.*
 import io.ktor.utils.io.pool.ByteBufferPool
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.eclipse.jetty.http.HttpException
 import org.eclipse.jetty.http.HttpHeader
 import org.eclipse.jetty.io.Content
 import org.eclipse.jetty.io.EndPoint
 import org.eclipse.jetty.server.Request
 import org.eclipse.jetty.server.Response
+import org.eclipse.jetty.util.Callback
+import java.io.EOFException
+import java.net.SocketException
 import java.nio.ByteBuffer
+import java.nio.channels.ClosedChannelException
 import java.util.concurrent.Executor
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
@@ -49,14 +55,22 @@ public class JettyApplicationCall(
 
     override val request: JettyApplicationRequest =
         JettyApplicationRequest(jettyRequest)
-    override val response: JettyApplicationResponse =
-        JettyApplicationResponse(
-            jettyRequest.connectionMetaData.connection.endPoint,
-            jettyResponse
-        )
+    private val endPoint: EndPoint = jettyRequest.connectionMetaData.connection.endPoint
+
+    override val response: JettyApplicationResponse = JettyApplicationResponse(endPoint, jettyResponse)
 
     init {
         putResponseAttribute()
+    }
+
+    /**
+     * Cancels the call through [HttpRequestCloseHandlerKey] when Jetty reports a transport disconnect.
+     * Jetty reports failures to its request failure listener, pending reads, or pending write callbacks.
+     */
+    internal fun onRequestFailure(cause: Throwable?) {
+        if (cause.isTransportDisconnect(endPoint)) {
+            attributes.getOrNull(HttpRequestCloseHandlerKey)?.invoke()
+        }
     }
 
     @InternalAPI
@@ -65,7 +79,7 @@ public class JettyApplicationCall(
 
         private val requestBodyChannel: ByteReadChannel by lazy {
             if (upgraded) return@lazy ByteReadChannel.Empty
-            call.bodyReader(request, call.application.log, idleTimeout).channel
+            call.bodyReader(request, call.application.log, idleTimeout, ::onRequestFailure).channel
         }
 
         override val cookies: RequestCookies = object : RequestCookies(this@JettyApplicationRequest) {
@@ -97,6 +111,30 @@ public class JettyApplicationCall(
         private val response: Response,
     ) : BaseApplicationResponse(this@JettyApplicationCall) {
 
+        private val failureAwareResponse: Response by lazy {
+            object : Response.Wrapper(response.request, response) {
+                override fun write(last: Boolean, content: ByteBuffer?, callback: Callback) {
+                    super.write(
+                        last,
+                        content,
+                        object : Callback.Nested(callback) {
+                            override fun failed(cause: Throwable?) {
+                                // Jetty may report a transport failure only to the pending write callback.
+                                try {
+                                    onRequestFailure(cause)
+                                } finally {
+                                    super.failed(cause)
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        private fun responseForWrite(): Response =
+            if (attributes.contains(HttpRequestCloseHandlerKey)) failureAwareResponse else response
+
         @Volatile
         private var completed: Boolean = false
 
@@ -118,7 +156,7 @@ public class JettyApplicationCall(
                 try {
                     if (!response.isCommitted) {
                         suspendCancellableCoroutine { continuation ->
-                            response.write(true, emptyBuffer, continuation.asCallback())
+                            responseForWrite().write(true, emptyBuffer, continuation.asCallback())
                         }
                     }
                 } catch (cause: Throwable) {
@@ -128,7 +166,7 @@ public class JettyApplicationCall(
         }
 
         private val responseBodyJob: Lazy<ReaderJob> = lazy {
-            call.bodyWriter(response)
+            call.bodyWriter(responseForWrite())
         }
 
         override val headers: ResponseHeaders = object : ResponseHeaders() {
@@ -156,7 +194,7 @@ public class JettyApplicationCall(
 
             // 3. Close response output
             suspendCancellableCoroutine { continuation ->
-                response.write(true, emptyBuffer, continuation.asCallback())
+                responseForWrite().write(true, emptyBuffer, continuation.asCallback())
             }
 
             // 4. Redirect socket I/O to jetty connection
@@ -176,7 +214,7 @@ public class JettyApplicationCall(
 
         override suspend fun respondFromBytes(bytes: ByteArray) {
             suspendCancellableCoroutine { continuation ->
-                response.write(true, ByteBuffer.wrap(bytes), continuation.asCallback())
+                responseForWrite().write(true, ByteBuffer.wrap(bytes), continuation.asCallback())
             }
         }
 
@@ -186,14 +224,14 @@ public class JettyApplicationCall(
             // The response is completed by the handler callback then.
             val last = response.headers.contains(HttpHeader.CONTENT_LENGTH)
             suspendCancellableCoroutine { continuation ->
-                response.write(last, emptyBuffer, continuation.asCallback())
+                responseForWrite().write(last, emptyBuffer, continuation.asCallback())
             }
         }
 
         @OptIn(InternalAPI::class)
         override suspend fun respondWriteChannelContent(content: OutgoingContent.WriteChannelContent) {
             when (content) {
-                is OutputStreamContent -> Content.Sink.asOutputStream(response).use { stream ->
+                is OutputStreamContent -> Content.Sink.asOutputStream(responseForWrite()).use { stream ->
                     content.writeTo(stream)
                 }
 
@@ -208,4 +246,14 @@ public class JettyApplicationCall(
             response.status = statusCode.value
         }
     }
+}
+
+private fun Throwable?.isTransportDisconnect(endPoint: EndPoint): Boolean = when (this) {
+    // Jetty reports an HTTP/1 body cut short by the client and a malformed body with the same early EOF exception.
+    // Only a disconnect shuts down the connection's input.
+    is HttpException -> this is EOFException && endPoint.isInputShutdown
+
+    is EOFException, is SocketException, is ClosedChannelException -> true
+
+    else -> false
 }

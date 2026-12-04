@@ -17,7 +17,12 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.time.Duration
 
-internal fun CoroutineScope.bodyReader(request: Request, log: Logger, idleTimeout: Duration?): WriterJob =
+internal fun CoroutineScope.bodyReader(
+    request: Request,
+    log: Logger,
+    idleTimeout: Duration?,
+    onRequestFailure: (Throwable) -> Unit
+): WriterJob =
     writer(CoroutineName("jetty-request-reader")) {
         val contentLength = if (request.headers.contains(HttpHeaders.ContentLength)) {
             request.headers.get(HttpHeaders.ContentLength)?.toLongOrNull()
@@ -42,13 +47,18 @@ internal fun CoroutineScope.bodyReader(request: Request, log: Logger, idleTimeou
                     with(chunk) {
                         if (failure != null) {
                             if (isLast) {
+                                // Jetty can deliver transport failures to pending reads instead of its failure listener.
+                                onRequestFailure(failure)
                                 throw failure
                             }
                             log.warn("Recoverable error reading request body; continuing", failure)
                         } else {
                             bytesRead += byteBuffer.remaining()
-                            channel.writeFully(byteBuffer)
-                            release()
+                            try {
+                                channel.writeFully(byteBuffer)
+                            } finally {
+                                release()
+                            }
                             if (contentLength != null && bytesRead > contentLength) {
                                 channel.cancel(IOException("Request body exceeded content length limit"))
                             }

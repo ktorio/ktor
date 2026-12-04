@@ -86,6 +86,7 @@ internal class JettyKtorHandler(
                     coroutineContext = currentCoroutineContext(),
                     idleTimeout = configuration.idleTimeout
                 )
+                request.addFailureListener(call::onRequestFailure)
 
                 try {
                     pipeline.execute(call)
