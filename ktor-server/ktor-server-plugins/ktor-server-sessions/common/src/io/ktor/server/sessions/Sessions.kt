@@ -6,14 +6,77 @@ package io.ktor.server.sessions
 
 import io.ktor.server.application.*
 import io.ktor.server.request.*
+import io.ktor.server.routing.*
 import io.ktor.util.*
 import io.ktor.util.logging.*
 import io.ktor.utils.io.InternalAPI
+import kotlin.concurrent.Volatile
 
 @InternalAPI
 public val SessionProvidersKey: AttributeKey<List<SessionProvider<*>>> = AttributeKey("SessionProvidersKey")
 
+/**
+ * Session providers of the [Sessions] installation that serves this call.
+ */
+@InternalAPI
+public val ApplicationCall.sessionProviders: List<SessionProvider<*>>
+    get() = attributes.getOrNull(SessionDataKey)?.providers.orEmpty()
+
+internal val ApplicationCall.requiredSessionProviders: List<SessionProvider<*>>
+    get() = attributes.getOrNull(SessionDataKey)?.providers ?: reportMissingSession()
+
+/**
+ * Session providers of the [Sessions] installation that serves this route.
+ */
+@InternalAPI
+public val Route.sessionProviders: List<SessionProvider<*>>
+    get() = findSessionProviderRegistry()?.providers.orEmpty()
+
 internal val LOGGER = KtorSimpleLogger("io.ktor.server.sessions.Sessions")
+
+internal class SessionProviderRegistry(initial: List<SessionProvider<*>>) {
+    @Volatile
+    var providers: List<SessionProvider<*>> = initial
+        private set
+
+    fun register(provider: SessionProvider<*>) {
+        providers.requireNameNotRegistered(provider.name)
+        providers = providers + provider
+    }
+}
+
+private val SessionProviderRegistryKey = AttributeKey<SessionProviderRegistry>("SessionProviderRegistry")
+
+@OptIn(InternalAPI::class)
+private fun Application.exposeSessionProviders(providers: List<SessionProvider<*>>) {
+    val exposed = attributes.getOrNull(SessionProvidersKey).orEmpty()
+    attributes.put(SessionProvidersKey, exposed + providers)
+}
+
+/**
+ * Registers the session providers from [configure] in the [Sessions] plugin that serves this route.
+ *
+ * When [Sessions] is already installed on this route, on one of its parents, or in the application, the providers
+ * are added to that installation. Otherwise, [Sessions] is installed on this route.
+ *
+ * @throws IllegalArgumentException when a provider with the same name is already registered.
+ */
+@InternalAPI
+public fun Route.installOrExtendSessions(configure: SessionsConfig.() -> Unit) {
+    val registry = findSessionProviderRegistry() ?: run {
+        install(Sessions, configure)
+        return
+    }
+    val added = SessionsConfig().apply(configure).providers
+    added.forEach(registry::register)
+    application.exposeSessionProviders(added)
+}
+
+private fun Route.findSessionProviderRegistry(): SessionProviderRegistry? {
+    return generateSequence(this) { it.parent }
+        .firstNotNullOfOrNull { it.attributes.getOrNull(SessionProviderRegistryKey) }
+        ?: application.attributes.getOrNull(SessionProviderRegistryKey)
+}
 
 /**
  * A plugin that provides a mechanism to persist data between different HTTP requests.
@@ -29,9 +92,8 @@ internal val LOGGER = KtorSimpleLogger("io.ktor.server.sessions.Sessions")
  *
  * @property providers list of session providers
  */
-@OptIn(InternalAPI::class)
 public val Sessions: RouteScopedPlugin<SessionsConfig> = createRouteScopedPlugin("Sessions", ::SessionsConfig) {
-    val providers = pluginConfig.providers.toList()
+    val registry = SessionProviderRegistry(pluginConfig.providers)
     val sessionSupplier: suspend (ApplicationCall, List<SessionProvider<*>>) -> StatefulSession =
         if (isDeferredSessionsEnabled()) {
             ::createDeferredSession
@@ -39,9 +101,11 @@ public val Sessions: RouteScopedPlugin<SessionsConfig> = createRouteScopedPlugin
             ::createSession
         }
 
-    application.attributes.put(SessionProvidersKey, providers)
+    (route?.attributes ?: application.attributes).put(SessionProviderRegistryKey, registry)
+    application.exposeSessionProviders(registry.providers)
 
     onCall { call ->
+        val providers = registry.providers
         if (providers.isEmpty()) {
             LOGGER.trace { "No sessions found for ${call.request.uri}" }
         } else {

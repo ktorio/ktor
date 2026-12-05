@@ -209,6 +209,8 @@ final class <#A: kotlin/Any> io.ktor.server.auth/PrincipalContext { // io.ktor.s
 }
 
 final class <#A: kotlin/Any> io.ktor.server.auth/SessionAuthenticationProvider : io.ktor.server.auth/AuthenticationProvider { // io.ktor.server.auth/SessionAuthenticationProvider|null[0]
+    final val sessionName // io.ktor.server.auth/SessionAuthenticationProvider.sessionName|{}sessionName[0]
+        final fun <get-sessionName>(): kotlin/String? // io.ktor.server.auth/SessionAuthenticationProvider.sessionName.<get-sessionName>|<get-sessionName>(){}[0]
     final val type // io.ktor.server.auth/SessionAuthenticationProvider.type|{}type[0]
         final fun <get-type>(): kotlin.reflect/KClass<#A> // io.ktor.server.auth/SessionAuthenticationProvider.type.<get-type>|<get-type>(){}[0]
 

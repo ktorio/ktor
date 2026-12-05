@@ -5,16 +5,6 @@
 package io.ktor.server.sessions
 
 import io.ktor.server.application.ApplicationCall
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 
 internal actual fun createDeferredSession(call: ApplicationCall, providers: List<SessionProvider<*>>): StatefulSession =
-    BlockingDeferredSessionData(
-        call.coroutineContext,
-        providers.associateBy({ it.name }) {
-            CoroutineScope(call.coroutineContext).async(start = CoroutineStart.LAZY) {
-                it.receiveSessionData(call)
-            }
-        }
-    )
+    BlockingDeferredSessionData(call, providers)

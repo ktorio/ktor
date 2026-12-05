@@ -648,8 +648,7 @@ public fun Application.install(oauth: OAuth2SessionFlow<*, *>) {
  * generates a fresh one. No-op for by-value transports, where the client-held value is fully replaced anyway.
  */
 private suspend fun ApplicationCall.discardPreAuthenticationSession(sessionName: String) {
-    val provider = application.attributes.getOrNull(SessionProvidersKey)
-        ?.firstOrNull { it.name == sessionName }
+    val provider = sessionProviders.firstOrNull { it.name == sessionName }
     val tracker = provider?.tracker as? SessionTrackerById ?: return
     // Deferred sessions load lazily on first access; force the load so the incoming
     // session ID is tracked on the call before it is discarded.

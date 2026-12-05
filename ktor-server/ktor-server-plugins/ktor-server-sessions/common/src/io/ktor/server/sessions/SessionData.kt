@@ -82,6 +82,11 @@ public interface CurrentSession {
 internal interface StatefulSession : CurrentSession {
 
     /**
+     * Session providers of the [Sessions] installation that created this session.
+     */
+    val providers: List<SessionProvider<*>>
+
+    /**
      * Iterates over session data items and writes them to the application call.
      * The session cannot be modified after this is called.
      * This is called after the session data is sent to the response.
@@ -194,6 +199,8 @@ internal data class SessionData(
     val providerData: Map<String, SessionProviderData<*>>
 ) : StatefulSession {
 
+    override val providers: List<SessionProvider<*>> = providerData.values.map { it.provider }
+
     private var committed = false
 
     override suspend fun sendSessionData(call: ApplicationCall, onEach: (String) -> Unit) {
@@ -205,9 +212,7 @@ internal data class SessionData(
     }
 
     override fun findName(type: KClass<*>): String {
-        val entry = providerData.entries.firstOrNull { it.value.provider.type == type }
-            ?: throw IllegalArgumentException("Session data for type `$type` was not registered")
-        return entry.value.provider.name
+        return providers.findNameFor(type)
     }
 
     override fun set(name: String, value: Any?) {
@@ -249,6 +254,20 @@ internal data class SessionData(
     }
 }
 
+internal fun List<SessionProvider<*>>.findNameFor(type: KClass<*>): String {
+    val matching = filter { it.type == type }
+    return when (matching.size) {
+        0 -> throw IllegalArgumentException("Session data for type `$type` was not registered")
+
+        1 -> matching.single().name
+
+        else -> throw IllegalArgumentException(
+            "Several sessions are registered for type `$type`: ${matching.joinToString { it.name }}. " +
+                "Access the session by name instead."
+        )
+    }
+}
+
 internal suspend fun <S : Any> SessionProvider<S>.receiveSessionData(call: ApplicationCall): SessionProviderData<S> {
     val receivedValue = transport.receive(call)
     val unwrapped = tracker.load(call, receivedValue)
@@ -285,7 +304,7 @@ internal data class SessionProviderData<S : Any>(
 
 internal val SessionDataKey = AttributeKey<StatefulSession>("SessionKey")
 
-private fun ApplicationCall.reportMissingSession(): Nothing {
+internal fun ApplicationCall.reportMissingSession(): Nothing {
     application.plugin(Sessions) // ensure the plugin is installed
     throw SessionNotYetConfiguredException()
 }
