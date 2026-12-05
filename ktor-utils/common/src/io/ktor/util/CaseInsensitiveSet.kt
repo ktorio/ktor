@@ -64,4 +64,14 @@ public class CaseInsensitiveSet() : MutableSet<String> {
     }
 
     override fun iterator(): MutableIterator<String> = backingMap.keys.iterator()
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Set<*>) return false
+        return size == other.size && other.all { it is String && contains(it) }
+    }
+
+    override fun hashCode(): Int = backingMap.keys.hashCode()
+
+    override fun toString(): String = backingMap.keys.toString()
 }
