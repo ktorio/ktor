@@ -297,6 +297,45 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
     }
 
     @Test
+    fun testWebSocketClosesAfterChildJobsComplete() = clientTests {
+        config {
+            install(WebSockets)
+        }
+
+        test { client ->
+            var echo: String? = null
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
+                launch {
+                    delay(100.milliseconds)
+                    send(Frame.Text("from child"))
+                    echo = (incoming.receive() as Frame.Text).readText()
+                }
+            }
+            assertEquals("from child", echo)
+        }
+    }
+
+    @Test
+    fun testWebSocketCancelFromBlockClosesSessionAndRethrows() = clientTests {
+        config {
+            install(WebSockets)
+        }
+
+        test { client ->
+            lateinit var closeReason: Deferred<CloseReason?>
+            assertFailsWith<kotlinx.coroutines.CancellationException> {
+                client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
+                    closeReason = this.closeReason
+                    cancel()
+                    awaitCancellation()
+                }
+            }
+            // The close reason depends on the engine: OkHttp closes with INTERNAL_ERROR when the call is cancelled
+            assertNotNull(withTimeout(10.seconds) { closeReason.await() })
+        }
+    }
+
+    @Test
     fun testCancellingScope() = clientTests(except("Curl")) {
         config {
             install(WebSockets)

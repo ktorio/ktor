@@ -19,6 +19,9 @@ import io.ktor.websocket.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Binds RAW WebSocket at the current route + [path] optionally checking the for WebSocket [protocol] (ignored if `null`)
@@ -133,9 +136,9 @@ public fun Route.webSocketRaw(
  * Default WebSocket implementation is handling ping/pongs, timeouts, close frames and reassembling fragmented frames.
  *
  * When a WebSocket session is created, a [handler] lambda will be called with WebSocket session instance on receiver.
- * Once [handler] function returns, the websocket termination sequence will be scheduled, so you shouldn't use
- * [DefaultWebSocketSession] anymore. However, WebSocket could live for a while until close sequence completed or
- * a timeout exceeds.
+ * Once [handler] function and all its child jobs complete, the WebSocket termination sequence will be scheduled,
+ * so you shouldn't use [DefaultWebSocketSession] anymore. However, WebSocket could live for a while until close
+ * sequence completed or a timeout exceeds.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.webSocket)
  */
@@ -156,9 +159,9 @@ public fun Route.webSocket(
  * Default WebSocket implementation is handling ping/pongs, timeouts, close frames and reassembling fragmented frames.
  *
  * When a websocket session is created, a [handler] lambda will be called with WebSocket session instance on receiver.
- * Once [handler] function returns, the WebSocket termination sequence will be scheduled so you shouldn't use
- * [DefaultWebSocketSession] anymore. However, WebSocket could live for a while until close sequence completed or
- * a timeout exceeds.
+ * Once [handler] function and all its child jobs complete, the WebSocket termination sequence will be scheduled,
+ * so you shouldn't use [DefaultWebSocketSession] anymore. However, WebSocket could live for a while until close
+ * sequence completed or a timeout exceeds.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.webSocket)
  */
@@ -219,8 +222,17 @@ private suspend fun DefaultWebSocketSession.handleServerSession(
 ) {
     try {
         LOGGER.trace { "Starting websocket session for ${call.request.uri}" }
-        val serverSession = toServerSession(call)
-        handler(serverSession)
+        try {
+            // wait for handler's child coroutines before closing
+            coroutineScope {
+                val handlerScope = this
+                val serverSession = toServerSession(call, handlerScope.coroutineContext)
+                handler(serverSession)
+            }
+        } catch (cancelled: CancellationException) {
+            closeExceptionally(cancelled)
+            throw cancelled
+        }
         close()
     } catch (cancelled: CancellationException) {
         throw cancelled

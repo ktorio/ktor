@@ -11,7 +11,6 @@ import io.ktor.client.request.*
 import io.ktor.client.test.base.*
 import io.ktor.utils.io.core.*
 import io.ktor.websocket.*
-import kotlinx.coroutines.cancel
 import kotlin.test.*
 
 class WebSocketRemoteTest : ClientLoader() {
@@ -75,19 +74,6 @@ class WebSocketRemoteTest : ClientLoader() {
         test { client ->
             client.webSocket(echoWebsocket) {
                 close(CloseReason(CloseReason.Codes.NORMAL, "OK"))
-            }
-        }
-    }
-
-    @Test
-    fun testSessionTermination() = clientTests(except(skipEngines)) {
-        config {
-            install(WebSockets)
-        }
-
-        test { client ->
-            client.webSocket(echoWebsocket) {
-                cancel()
             }
         }
     }
