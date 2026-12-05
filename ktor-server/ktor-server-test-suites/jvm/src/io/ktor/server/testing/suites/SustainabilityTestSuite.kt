@@ -36,6 +36,8 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Proxy
+import java.net.Socket
+import java.net.SocketException
 import java.net.URL
 import java.util.*
 import java.util.concurrent.*
@@ -503,6 +505,95 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
                     skipHttpResponseContent(contentLength)
                 }
             }
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testInvalidHostHeadersAreRejected() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        listOf(
+            "GET / HTTP/1.1\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:$port, evil.com\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: user@localhost:$port\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:$port/path\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: example.com|evil\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:abc\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: localhost:65536\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: :8080\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::1\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::gg]\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [:::]\r\nConnection: close\r\n\r\n"
+        ).forEach { request ->
+            socket {
+                assertBadRequestOrClosed(request)
+            }
+        }
+    }
+
+    @Test
+    @Http1Only
+    fun testValidHostHeadersAreAccepted() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("Hello, world!", ContentType.Text.Plain)
+            }
+        }
+
+        listOf(
+            "GET / HTTP/1.1\r\nHost: localhost:$port\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::1]\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::1]:$port\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::ffff:192.0.2.1]\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.0\r\nConnection: close\r\n\r\n"
+        ).forEach { request ->
+            socket {
+                assertEquals(
+                    HttpStatusCode.OK.value,
+                    requestStatus(request),
+                    "Unexpected status for ${request.replace("\r\n", " ")}"
+                )
+            }
+        }
+    }
+
+    private fun Socket.assertBadRequestOrClosed(request: String) {
+        val status = requestStatusOrNull(request)
+        assertTrue(
+            status == null || status == HttpStatusCode.BadRequest.value,
+            "Expected 400 Bad Request or a closed connection for ${request.lineSequence().first()}, " +
+                "but got ${status ?: "no status"}"
+        )
+    }
+
+    private fun Socket.requestStatus(request: String): Int? {
+        val status = requestStatusOrNull(request)
+        assertNotNull(status, "Expected a response but the connection was closed")
+        return status
+    }
+
+    private fun Socket.requestStatusOrNull(request: String): Int? {
+        getOutputStream().apply {
+            write(request.toByteArray())
+            flush()
+        }
+
+        return try {
+            getInputStream().bufferedReader().readLine()
+                ?.trim()
+                ?.split(' ')
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+        } catch (_: SocketException) {
+            null
         }
     }
 

@@ -502,6 +502,7 @@ private fun assertMalformedPathRejected(vararg paths: String, configure: Routing
         val call = TestApplicationCall(app, coroutineContext = app.coroutineContext).apply {
             request.method = HttpMethod.Get
             request.uri = path
+            request.addHeader(HttpHeaders.Host, "localhost")
         }
         val cause = assertFailsWith<BadRequestException>("Expected 400 for $path") { app.execute(call, Unit) }
         assertIs<URLDecodeException>(cause.cause)
