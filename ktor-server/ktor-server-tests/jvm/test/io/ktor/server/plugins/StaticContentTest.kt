@@ -47,9 +47,7 @@ class StaticContentTest {
             }
         }
 
-        client.get("static/nested/file-nested.txt").let { response ->
-            assertNull(response.headers[HttpHeaders.Vary])
-        }
+        assertNull(client.get("static/nested/file-nested.txt").headers[HttpHeaders.Vary])
 
         client.get("static/nested/file-nested.txt") {
             headers {
@@ -1441,6 +1439,34 @@ class StaticContentTest {
         secondZipFile.delete()
     }
 
+    @Test
+    fun `static handlers reject path segments that do not match a single file name`() = testApplication {
+        routing {
+            staticRoutesWithProtectedNested()
+        }
+
+        val bypassPaths = listOf(
+            "x/../nested/file-nested.txt",
+            "x/%2e%2e/nested/file-nested.txt",
+            "./nested/file-nested.txt",
+            "%2e/nested/file-nested.txt",
+            "nested%2Ffile-nested.txt",
+            "x%2F..%2Fnested/file-nested.txt",
+            "nested%5Cfile-nested.txt",
+        )
+        for (prefix in staticRouteMounts.keys) {
+            assertEquals(HttpStatusCode.OK, client.get("$prefix/file.txt").status, "$prefix/file.txt")
+            assertEquals(
+                HttpStatusCode.Unauthorized,
+                client.get("$prefix/nested/file-nested.txt").status,
+                "$prefix/nested/file-nested.txt"
+            )
+            for (path in bypassPaths) {
+                assertEquals(HttpStatusCode.BadRequest, client.get("$prefix/$path").status, "$prefix/$path")
+            }
+        }
+    }
+
     private fun createZipFile(zipFileName: String, fileName: String, content: String): File {
         FileOutputStream(zipFileName).use { fos ->
             ZipOutputStream(fos).use { zos ->
@@ -1640,4 +1666,31 @@ private suspend inline fun <reified T> assertFailsWithSuspended(noinline block: 
 
     @Suppress("INVISIBLE_MEMBER")
     asserter.fail("Expected an exception of type $exceptionClass to be thrown, but was completed successfully.")
+}
+
+private val RejectAllPlugin = createRouteScopedPlugin("RejectAllPlugin") {
+    onCall { call -> call.respond(HttpStatusCode.Unauthorized) }
+}
+
+private val staticRouteMounts: Map<String, Route.(remotePath: String, subPath: String) -> Unit> = mapOf(
+    "/files" to { remotePath, subPath -> staticFiles(remotePath, File("jvm/test-resources/public", subPath)) },
+    "/fs" to { remotePath, subPath -> staticFileSystem(remotePath, "jvm/test-resources/public/$subPath") },
+    "/resources" to { remotePath, subPath -> staticResources(remotePath, "public/$subPath".trimEnd('/')) },
+    "/zip" to { remotePath, subPath ->
+        staticZip(remotePath, "public/$subPath".trimEnd('/'), Paths.get("jvm/test-resources/public.zip"))
+    },
+)
+
+/**
+ * Mounts each static handler at its prefix and the same handler for `nested` under a sibling route
+ * that rejects every call, the way a route inside `authenticate {}` does for unauthenticated requests.
+ */
+private fun Route.staticRoutesWithProtectedNested() {
+    for ((prefix, mount) in staticRouteMounts) {
+        route("$prefix/nested") {
+            install(RejectAllPlugin)
+            mount("/", "nested")
+        }
+        mount(prefix, "")
+    }
 }
