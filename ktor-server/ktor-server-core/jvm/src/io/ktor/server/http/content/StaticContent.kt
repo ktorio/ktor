@@ -9,6 +9,7 @@ import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.application.hooks.*
 import io.ktor.server.http.content.FileSystemPaths.Companion.paths
+import io.ktor.server.plugins.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.util.*
@@ -1017,7 +1018,7 @@ public fun Route.files(folder: File) {
     val dir = staticRootFolder.combine(folder)
     val compressedTypes = staticContentEncodedTypes?.toTypedArray() ?: emptyArray()
     get("{$pathParameterName...}") {
-        val relativePath = call.pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
+        val relativePath = call.relativePath() ?: return@get
         val file = dir.combineSafe(relativePath)
 
         val acceptedEncodings = call.request.acceptedEncodings(compressedTypes)
@@ -1089,7 +1090,7 @@ public fun Route.resources(resourcePackage: String? = null) {
     val packageName = staticBasePackage.combinePackage(resourcePackage)
     val compressedTypes = staticContentEncodedTypes?.toTypedArray() ?: emptyArray()
     get("{$pathParameterName...}") {
-        val relativePath = call.pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
+        val relativePath = call.relativePath() ?: return@get
         val normalizedPath = normalisedPath(packageName, relativePath) ?: return@get
 
         val acceptedEncodings = call.request.acceptedEncodings(compressedTypes)
@@ -1424,7 +1425,11 @@ private fun RoutingCall.relativePath(): String? {
     val paths = pathParameters.getAll(pathParameterName) ?: return null
     var pathLength = 0
     for (i in paths.indices) {
-        pathLength += paths[i].length
+        val segment = paths[i]
+        if (segment == "." || segment == ".." || segment.contains('/') || segment.contains('\\')) {
+            throw BadRequestException("Static content path segment must be a single file name: $segment")
+        }
+        pathLength += segment.length
     }
     pathLength += max(paths.size - 1, 0)
     return buildString(pathLength) {
