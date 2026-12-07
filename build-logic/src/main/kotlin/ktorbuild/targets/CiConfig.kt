@@ -16,6 +16,7 @@ import org.gradle.kotlin.dsl.getByName
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.targets.jvm.tasks.KotlinJvmTest
 import org.jetbrains.kotlin.gradle.tasks.KotlinTest
+import java.time.Duration
 
 /** Applies CI-specific configurations to test tasks. */
 internal fun Project.configureTestTasksOnCi() {
@@ -26,6 +27,8 @@ internal fun Project.configureTestTasksOnCi() {
     tasks.withType<AbstractTestTask>().configureEach {
         ignoreFailures = true
         if (this is KotlinTest) ignoreRunFailures = true
+        // Stop hanging tests after 30 minutes
+        timeout = Duration.ofMinutes(30)
     }
     // KotlinTestReport overwrites ignoreFailure values and fails build on test failure if this flag is disabled
     extra["kotlin.tests.individualTaskReports"] = true
