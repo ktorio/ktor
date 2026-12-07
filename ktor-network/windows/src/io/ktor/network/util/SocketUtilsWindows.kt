@@ -152,6 +152,10 @@ internal actual fun pack_sockaddr_un(
 
 internal actual val reusePortFlag: Int? = null // Unsupported on Windows
 
+internal actual val noSigpipeOption: Int? = null // Windows has no SIGPIPE
+
+internal actual val noSigpipeSendFlag: Int = 0 // Windows has no SIGPIPE
+
 internal actual object ShutdownCommands {
     actual val Receive: Int = SD_RECEIVE
     actual val Send: Int = SD_SEND

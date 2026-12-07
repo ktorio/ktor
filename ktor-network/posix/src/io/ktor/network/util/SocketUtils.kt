@@ -74,6 +74,18 @@ internal expect fun pack_sockaddr_un(
 
 internal expect val reusePortFlag: Int?
 
+/**
+ * Socket option that stops writes to a broken socket from raising `SIGPIPE`,
+ * or `null` if the platform doesn't have one.
+ */
+internal expect val noSigpipeOption: Int?
+
+/**
+ * Flag added to every `send`/`sendto` call that stops it from raising `SIGPIPE` on a broken socket,
+ * or `0` on platforms where [noSigpipeOption] is used instead.
+ */
+internal expect val noSigpipeSendFlag: Int
+
 internal expect object ShutdownCommands {
     val Receive: Int
     val Send: Int
