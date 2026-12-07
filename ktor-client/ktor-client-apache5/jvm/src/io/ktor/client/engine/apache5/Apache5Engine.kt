@@ -21,9 +21,9 @@ import org.apache.hc.core5.http.ssl.TLS
 import org.apache.hc.core5.io.CloseMode
 import org.apache.hc.core5.reactor.IOReactorConfig
 import org.apache.hc.core5.ssl.SSLContexts
+import org.apache.hc.core5.util.Timeout
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.util.concurrent.TimeUnit
 
 private const val MAX_CONNECTIONS_COUNT = 1000
 private const val IO_THREAD_COUNT_DEFAULT = 4
@@ -41,8 +41,7 @@ internal class Apache5Engine(override val config: Apache5EngineConfig) : HttpCli
 
         val engine = engine()
 
-        val apacheRequest = ApacheRequestProducer(data, config, callContext)
-        return engine.sendRequest(apacheRequest, callContext, data)
+        return engine.sendRequest(data, config, callContext)
     }
 
     override fun close() {
@@ -65,6 +64,7 @@ internal class Apache5Engine(override val config: Apache5EngineConfig) : HttpCli
                 disableAuthCaching()
                 disableConnectionState()
                 disableCookieManagement()
+                addRequestInterceptorLast { _, _, context -> SocketTimeoutWatchdog.startFor(context) }
 
                 setConnectionManager(
                     PoolingAsyncClientConnectionManagerBuilder.create()
@@ -80,7 +80,7 @@ internal class Apache5Engine(override val config: Apache5EngineConfig) : HttpCli
                         .setDefaultConnectionConfig(
                             ConnectionConfig.custom()
                                 .setConnectTimeout(config.connectTimeout.toTimeout())
-                                .setSocketTimeout(config.socketTimeout, TimeUnit.MILLISECONDS)
+                                .setSocketTimeout(Timeout.INFINITE)
                                 .build()
                         )
                         .apply { config.dnsResolver?.let { setDnsResolver(it) } }

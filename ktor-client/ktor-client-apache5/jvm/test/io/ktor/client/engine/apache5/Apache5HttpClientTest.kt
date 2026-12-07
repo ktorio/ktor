@@ -21,6 +21,7 @@ import java.util.zip.GZIPInputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
@@ -93,6 +94,30 @@ class Apache5HttpClientTest : HttpClientTest(Apache5) {
             engine { connectTimeout = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
         }.use { client ->
             assertEquals("hello", client.get("$TEST_SERVER/content/hello").bodyAsText())
+        }
+    }
+
+    @Test
+    fun `plugin socket timeout larger than engine socket timeout is respected`() = runTest {
+        HttpClient(Apache5) {
+            engine { socketTimeout = 500 }
+            install(HttpTimeout) { socketTimeoutMillis = 5_000 }
+        }.use { client ->
+            assertEquals("Text", client.get("$TEST_SERVER/timeout/with-delay?delay=1500").bodyAsText())
+        }
+    }
+
+    @Test
+    @OptIn(InternalAPI::class)
+    fun `plugin socket timeout smaller than engine socket timeout is enforced`() = runTest {
+        HttpClient(Apache5) {
+            engine { socketTimeout = 10_000 }
+            install(HttpTimeout) { socketTimeoutMillis = 500 }
+        }.use { client ->
+            val cause = assertFails {
+                client.get("$TEST_SERVER/timeout/with-stream?delay=1500").bodyAsText()
+            }
+            assertIs<SocketTimeoutException>(cause.rootCause)
         }
     }
 
