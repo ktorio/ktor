@@ -299,6 +299,11 @@ public class NettyChannelInitializer(
                     runningLimit
                 )
 
+                pipeline.get(SslHandler::class.java)?.let { sslHandler ->
+                    // buffering already takes place in Http2WriteCoalescingHandler
+                    sslHandler.setWrapDataSize(0)
+                    pipeline.addLast(Http2WriteCoalescingHandler())
+                }
                 pipeline.addLast(Http2MultiplexCodecBuilder.forServer(handler).build())
                 // Swallow connection-level Http2Frame messages (e.g. SETTINGS, PING, GOAWAY) that the
                 // Http2MultiplexCodec forwards down the parent pipeline. Without this, those frames
