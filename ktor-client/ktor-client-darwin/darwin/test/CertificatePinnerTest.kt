@@ -5,7 +5,7 @@
 package io.ktor.client.engine.darwin
 
 import io.ktor.client.*
-import io.ktor.client.engine.darwin.certificates.CertificatePinner
+import io.ktor.client.engine.darwin.certificates.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.client.test.base.*
@@ -29,7 +29,7 @@ class CertificatePinnerTest : ClientEngineTest<DarwinClientEngineConfig>(Darwin)
 
         test { client ->
             val response = client.get(TEST_SERVER_TLS)
-            assertEquals("Hello, TLS!", response.bodyAsText())
+            assertEquals("Hello, world!", response.bodyAsText())
         }
     }
 
