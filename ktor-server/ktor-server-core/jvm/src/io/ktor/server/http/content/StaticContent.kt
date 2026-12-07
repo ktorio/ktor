@@ -10,6 +10,7 @@ import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.application.hooks.*
 import io.ktor.server.http.content.FileSystemPaths.Companion.paths
+import io.ktor.server.plugins.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.util.*
@@ -608,7 +609,7 @@ public fun Route.files(folder: File) {
     val dir = staticRootFolder.combine(folder)
     val compressedTypes = staticContentEncodedTypes
     get("{$pathParameterName...}") {
-        val relativePath = call.pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
+        val relativePath = call.relativePath() ?: return@get
         val file = dir.combineSafe(relativePath)
         call.respondStaticFile(file, compressedTypes)
     }
@@ -672,7 +673,7 @@ public fun Route.resources(resourcePackage: String? = null) {
     val packageName = staticBasePackage.combinePackage(resourcePackage)
     val compressedTypes = staticContentEncodedTypes
     get("{$pathParameterName...}") {
-        val relativePath = call.pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
+        val relativePath = call.relativePath() ?: return@get
         call.respondStaticResource(
             requestedResource = relativePath,
             packageName = packageName,
@@ -751,7 +752,7 @@ private suspend fun RoutingCall.respondStaticFile(
     defaultPath: String?,
     fallback: suspend (String, ApplicationCall) -> Unit,
 ) {
-    val relativePath = pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
+    val relativePath = relativePath() ?: return
     val requestedFile = dir.combineSafe(relativePath)
 
     suspend fun checkExclude(file: File): Boolean {
@@ -816,7 +817,7 @@ private suspend fun RoutingCall.respondStaticPath(
     defaultPath: String?,
     fallback: suspend (String, ApplicationCall) -> Unit,
 ) {
-    val relativePath = pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
+    val relativePath = relativePath() ?: return
     val requestedPath = fileSystem.getPath(basePath.orEmpty()).combineSafe(fileSystem.getPath(relativePath))
 
     suspend fun checkExclude(path: Path): Boolean {
@@ -900,7 +901,7 @@ private suspend fun RoutingCall.respondStaticResource(
     defaultPath: String?,
     fallback: suspend (String, ApplicationCall) -> Unit,
 ) {
-    val relativePath = pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
+    val relativePath = relativePath() ?: return
 
     respondStaticResource(
         requestedResource = relativePath,
@@ -959,6 +960,16 @@ private suspend fun RoutingCall.respondStaticResource(
 
     if (isHandled) return
     fallback(relativePath, this)
+}
+
+private fun RoutingCall.relativePath(): String? {
+    val paths = pathParameters.getAll(pathParameterName) ?: return null
+    for (segment in paths) {
+        if (segment == "." || segment == ".." || segment.contains('/') || segment.contains('\\')) {
+            throw BadRequestException("Static content path segment must be a single file name: $segment")
+        }
+    }
+    return paths.joinToString(File.separator)
 }
 
 /**
