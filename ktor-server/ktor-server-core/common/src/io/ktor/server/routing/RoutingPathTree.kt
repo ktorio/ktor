@@ -274,6 +274,7 @@ internal class RoutingPathTree private constructor(private val root: Node) {
             val wildcards = mutableListOf<RoutingNode>()
             val tailcards = mutableListOf<RoutingNode>()
             val methods = linkedMapOf<HttpMethod, MutableList<RoutingNode>>()
+            var hasFallback = false
         }
 
         /**
@@ -311,6 +312,10 @@ internal class RoutingPathTree private constructor(private val root: Node) {
                         siblings.tailcards.add(node)
                     }
 
+                    // Static content fallback (lowest quality, consumes nothing). Ignored by the index: requests
+                    // it would serve don't match any indexed route, so the DFS resolver handles them.
+                    is StaticContentSelector -> siblings.hasFallback = true
+
                     // When unknown, we mark this node as ambiguous
                     else -> return null
                 }
@@ -320,6 +325,8 @@ internal class RoutingPathTree private constructor(private val root: Node) {
             if (siblings.params.size > 1 || siblings.wildcards.size > 1 || siblings.tailcards.size > 1) {
                 return null
             }
+            // A fallback competes with a tailcard at the same quality, so the index cannot decide.
+            if (siblings.hasFallback && siblings.tailcards.isNotEmpty()) return null
             return siblings
         }
 
