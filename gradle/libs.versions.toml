@@ -14,8 +14,8 @@ kover = "0.9.11"
 kotlinter = "5.7.0"
 kotlinx-browser = "0.5.0"
 
-netty = "4.2.20.Final"
-netty-tcnative = "2.0.85.Final"
+netty = "4.2.22.Final"
+netty-tcnative = "2.0.86.Final"
 
 jetty = "9.4.58.v20250814"
 jetty-jakarta = "12.1.15"
