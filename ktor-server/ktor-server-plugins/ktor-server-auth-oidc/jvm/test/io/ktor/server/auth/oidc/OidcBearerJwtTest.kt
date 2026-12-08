@@ -94,6 +94,47 @@ class OidcBearerJwtTest {
     }
 
     @Test
+    fun `bearer authentication skips audience validation when audience is null`() = testApplication {
+        val keys = testRsaKeys
+
+        application {
+            val oidc = install(Oidc)
+            val oidcProvider = oidc.identityProvider("keycloak") {
+                testIssuer()
+                jwt(keys)
+                bearer { audience = null }
+            }
+
+            routing {
+                authenticateWith(oidcProvider.jwtBearer) {
+                    get("/protected") {
+                        call.respondText(call.principal.userInfo?.subject ?: "missing")
+                    }
+                }
+            }
+        }
+
+        val otherAudience = keys.accessToken {
+            audience = "other-api"
+            subject = "other-audience-user"
+        }
+        val accepted = client.get("/protected") {
+            header(HttpHeaders.Authorization, "Bearer $otherAudience")
+        }
+        assertEquals(HttpStatusCode.OK, accepted.status)
+        assertEquals("other-audience-user", accepted.bodyAsText())
+
+        val wrongIssuer = keys.accessToken {
+            issuer = "https://issuer.example.net"
+            subject = "wrong-issuer"
+        }
+        val rejected = client.get("/protected") {
+            header(HttpHeaders.Authorization, "Bearer $wrongIssuer")
+        }
+        assertEquals(HttpStatusCode.Unauthorized, rejected.status)
+    }
+
+    @Test
     fun `bearer authentication accepts JWT access token without subject`() = testApplication {
         val keys = testRsaKeys
 

@@ -66,6 +66,25 @@ class OidcOpaqueIntrospectionTest {
     }
 
     @Test
+    fun `opaque introspection skips audience validation when bearer audience is null`() = testApplication {
+        val now = Clock.System.now().toEpochMilliseconds() / 1000
+        openIdIntrospectionProvider { parameters ->
+            when (parameters["token"]) {
+                "other-audience-token" -> """{"active":true,"sub":"opaque-user","aud":["other-api"]}"""
+                "missing-audience-token" -> """{"active":true,"sub":"opaque-user"}"""
+                "expired-token" -> """{"active":true,"exp":${now - 120}}"""
+                else -> """{"active":false}"""
+            }
+        }
+        installOpaqueBearer(audience = null)
+
+        assertOpaqueToken("other-audience-token", HttpStatusCode.OK, "opaque-user")
+        assertOpaqueToken("missing-audience-token", HttpStatusCode.OK, "opaque-user")
+        assertOpaqueToken("expired-token", HttpStatusCode.Unauthorized)
+        assertOpaqueToken("inactive-token", HttpStatusCode.Unauthorized)
+    }
+
+    @Test
     fun `opaque introspection post auth treats primitive audience as a single value`() = testApplication {
         openIdIntrospectionProvider { parameters ->
             assertEquals("resource-server", parameters["client_id"])
@@ -120,7 +139,7 @@ class OidcOpaqueIntrospectionTest {
     }
 
     private fun ApplicationTestBuilder.installOpaqueBearer(
-        audience: String,
+        audience: String?,
         authMethod: ClientAuthenticationMethod = ClientAuthenticationMethod.ClientSecretBasic,
     ) {
         val openIdClient = discoveryClient()
@@ -131,7 +150,7 @@ class OidcOpaqueIntrospectionTest {
             val oidcProvider = oidc.identityProvider("auth0") {
                 testIssuer()
                 bearer {
-                    this.audience = setOf(audience)
+                    this.audience = audience?.let(::setOf)
                     introspection {
                         endpoint = "$ISSUER_URL/introspect"
                         clientId = "resource-server"

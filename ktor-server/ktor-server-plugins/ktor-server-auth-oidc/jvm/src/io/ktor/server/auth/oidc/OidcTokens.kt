@@ -174,9 +174,7 @@ internal suspend fun OidcProvider.verifyJwtAccessToken(token: String): OidcToken
 internal suspend fun OidcProvider.introspectOpaqueToken(token: String): OidcToken.Introspected {
     val audiences = bearerConfig.audience
     val introspection = client.introspectToken(token, introspectionConfig)
-    val validAudience = introspection.audience.isNotEmpty() && introspection.audience.any { candidate ->
-        candidate in audiences
-    }
+    val validAudience = audiences == null || introspection.audience.any { candidate -> candidate in audiences }
 
     requireToken(introspection.active) { "Introspection result is not active" }
     requireToken(validAudience) { "Token audience is not valid" }
@@ -332,7 +330,7 @@ context(state: OidcProvider.State)
 private suspend fun OidcProvider.verifyJwtToken(
     token: String,
     jwt: DecodedJWT,
-    audience: Set<String>,
+    audience: Set<String>?,
     tokenType: JwtTokenType,
 ): DecodedJWT {
     val tokenAlgorithm = requireAllowedAlgorithm(jwt, tokenType)
@@ -359,7 +357,7 @@ private suspend fun OidcProvider.verifyJwtToken(
         JWT
             .require(tokenAlgorithm.toJwtAlgorithm(jwk.toPublicKey()))
             .withIssuer(state.metadata.issuer)
-            .withAnyOfAudience(*audience.toTypedArray())
+            .apply { audience?.let { withAnyOfAudience(*it.toTypedArray()) } }
             .acceptLeeway(jwtConfig.clockSkew.inWholeSeconds)
             .build()
             .verify(token)
