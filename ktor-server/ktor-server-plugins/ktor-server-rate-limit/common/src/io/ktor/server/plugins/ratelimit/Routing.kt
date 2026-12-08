@@ -43,7 +43,7 @@ public fun Route.rateLimit(configuration: io.ktor.ratelimit.RateLimitName, build
  * @see [RateLimit]
  *
  * @param configuration names of RateLimit providers defined in the [RateLimit] plugin configuration.
- * @throws IllegalArgumentException if there are no registered providers referred by [configuration] names.
+ * @throws IllegalStateException if the provider named by [configuration] is not registered.
  */
 @Deprecated("Use the overload accepting io.ktor.ratelimit.RateLimitName.")
 @OptIn(InternalAPI::class)
@@ -51,16 +51,29 @@ public fun Route.rateLimit(
     configuration: RateLimitName = RateLimitName(LIMITER_NAME_EMPTY.name),
     build: Route.() -> Unit
 ): Route {
-    val rateLimitRoute = createChild(RateLimitRouteSelector(configuration))
-    rateLimitRoute.attributes.put(RateLimitProviderNameKey, configuration)
-    val allConfigurations = generateSequence(rateLimitRoute) { it.parent }
-        .toList()
-        .reversed()
-        .mapNotNull { it.attributes.getOrNull(RateLimitProviderNameKey) }
-        .distinct()
+    val providers = application.attributes.getOrNull(RateLimiterConfigsRegistryKey)
+    val provider = checkNotNull(providers?.get(configuration)) {
+        "Rate limit provider with name $configuration is not configured. " +
+            "Make sure that you install RateLimit plugin before you use it in Routing"
+    }
+    return rateLimitedRoute(RateLimitRouteSelector(configuration), provider, build)
+}
 
-    rateLimitRoute.install(RateLimitInterceptors) {
-        this.providerNames = allConfigurations
+internal fun Route.rateLimitedRoute(
+    selector: RouteSelector,
+    provider: RateLimitRules,
+    build: Route.() -> Unit,
+): Route {
+    val rateLimitRoute = createChild(selector)
+    if (RateLimitProviderKey !in rateLimitRoute.attributes) {
+        val parentProviders = generateSequence(this) { it.parent }
+            .toList()
+            .asReversed()
+            .mapNotNull { it.attributes.getOrNull(RateLimitProviderKey) }
+        rateLimitRoute.install(RateLimitInterceptors) {
+            providers = (parentProviders + provider).distinct()
+        }
+        rateLimitRoute.attributes.put(RateLimitProviderKey, provider)
     }
     rateLimitRoute.build()
     return rateLimitRoute
@@ -83,4 +96,4 @@ public class RateLimitRouteSelector(public val name: RateLimitName) : RouteSelec
     override fun toString(): String = "(RateLimit ${name.name})"
 }
 
-private val RateLimitProviderNameKey = AttributeKey<RateLimitName>("RateLimitProviderNameKey")
+private val RateLimitProviderKey = AttributeKey<RateLimitRules>("RateLimitProviderKey")

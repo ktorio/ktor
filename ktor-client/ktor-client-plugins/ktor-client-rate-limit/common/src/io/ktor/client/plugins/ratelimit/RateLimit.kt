@@ -7,12 +7,17 @@ package io.ktor.client.plugins.ratelimit
 import io.ktor.client.plugins.api.*
 import io.ktor.http.*
 import io.ktor.ratelimit.*
+import io.ktor.util.*
 import io.ktor.util.collections.*
 import io.ktor.utils.io.*
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
+import kotlin.time.Duration
+
+@OptIn(InternalAPI::class)
+internal val RateLimitProviderNamesKey = AttributeKey<RateLimitProviderNames>("RateLimitProviderNames")
 
 /**
  * Limits outgoing request attempts, suspending requests in FIFO order until tokens are available.
@@ -20,7 +25,7 @@ import kotlinx.coroutines.job
  * Installing without providers respects server cooldown headers for all requests without imposing a token quota.
  * Cooldowns apply to every request to the same origin (scheme, host, and port), regardless of provider selection.
  * Without providers, waiting requests may resume together when the cooldown expires.
- * The global provider applies automatically; nameless and named providers require explicit request selection.
+ * The global provider applies automatically; other providers must be selected in each request builder.
  * Each provider and key has an unbounded queue. Each provider allows up to five seconds of waiting by default.
  * A provider with a non-positive maximum wait time rejects immediately when tokens are unavailable.
  * Waiting does not occupy an engine connection, and cancelling a request removes it from the queue.
@@ -41,17 +46,38 @@ import kotlinx.coroutines.job
 public val RateLimit: ClientPlugin<RateLimitConfig> = createClientPlugin("RateLimit", ::RateLimitConfig) {
     val global = pluginConfig.global
     val providers = pluginConfig.providers.toMap()
+    client.attributes.put(
+        RateLimitProviderNamesKey,
+        RateLimitProviderNames("client-rate-limit").apply { reserve(providers.keys) },
+    )
     val queues = RateLimiterQueues()
     val cooldown = RateLimitCooldown()
     val serverCooldownExtractor = pluginConfig.serverCooldownExtractor
 
     on(SendingRequest) { request, _ ->
-        val selectedNames = request.attributes.getOrNull(RateLimitProviderNamesKey).orEmpty()
-        val selected = selectedNames.map { name ->
-            requireNotNull(providers[name]) { "Rate limit provider '${name.name}' is not registered" }
+        val selections = request.attributes.getOrNull(RateLimitSelectionsKey).orEmpty()
+        val applicable = buildList<Pair<RateLimitProvider, Duration?>> {
+            val globalSelection = RateLimitSelection.ByName(RateLimitName.global)
+            if (global != null) add(global to selections[globalSelection])
+            for ((selection, maxWaitTime) in selections) {
+                val provider = when (selection) {
+                    is RateLimitSelection.ByProvider -> {
+                        require(selection.provider.owner === client) {
+                            "A rate limit provider can only be used with the client that created it"
+                        }
+                        selection.provider
+                    }
+
+                    is RateLimitSelection.ByName -> {
+                        if (selection == globalSelection) continue
+                        requireNotNull(providers[selection.name]) {
+                            "Rate limit provider '${selection.name.name}' is not registered"
+                        }
+                    }
+                }
+                add(provider to maxWaitTime)
+            }
         }
-        val applicable = listOfNotNull(global) + selected
-        val maxWaitTimeOverrides = request.attributes.getOrNull(RateLimitMaxWaitTimesKey).orEmpty()
         val origin = RateLimitOrigin.from(request.url.build())
 
         coroutineScope {
@@ -63,7 +89,7 @@ public val RateLimit: ClientPlugin<RateLimitConfig> = createClientPlugin("RateLi
             }
             try {
                 cooldown.await(origin)
-                for (provider in applicable) {
+                for ((provider, maxWaitTime) in applicable) {
                     val key = provider.requestKey(request)
                     val weight = provider.requestWeight(request, key)
                     require(weight >= 0) {
@@ -71,10 +97,7 @@ public val RateLimit: ClientPlugin<RateLimitConfig> = createClientPlugin("RateLi
                     }
                     val queue = queues.get(provider, key)
                     try {
-                        queue.acquire(
-                            weight,
-                            maxWaitTime = maxWaitTimeOverrides[provider.name] ?: provider.maxWaitTime
-                        )
+                        queue.acquire(weight, maxWaitTime = maxWaitTime ?: provider.maxWaitTime)
                     } catch (cause: RateLimitRejectedException) {
                         val name = when (provider.name) {
                             LIMITER_NAME_GLOBAL -> "global"
@@ -84,7 +107,8 @@ public val RateLimit: ClientPlugin<RateLimitConfig> = createClientPlugin("RateLi
                         throw RateLimitRejectedException(
                             cause.maxWaitTime,
                             "Provider $name rejected the ${request.method.value} ${request.url.encodedPath} request: " +
-                                cause.message
+                                cause.message,
+                            providerName = provider.name,
                         )
                     }
                 }
@@ -117,11 +141,13 @@ private data class RateLimitOrigin(val scheme: String, val host: String, val por
 
 @OptIn(InternalAPI::class)
 private class RateLimiterQueues {
-    private val queues = ConcurrentMap<io.ktor.ratelimit.RateLimiterKey, RateLimiterQueue>()
+    private data class QueueKey(val provider: RateLimitProvider, val requestKey: Any)
+
+    private val queues = ConcurrentMap<QueueKey, RateLimiterQueue>()
     private val closed = atomic(false)
 
     fun get(provider: RateLimitProvider, key: Any): RateLimiterQueue {
-        val queue = queues.computeIfAbsent(io.ktor.ratelimit.RateLimiterKey(provider.name, key)) {
+        val queue = queues.computeIfAbsent(QueueKey(provider, key)) {
             RateLimiterQueue(provider.rateLimiterFactory(key), provider.maxWaitTime)
         }
         if (closed.value) queue.close()

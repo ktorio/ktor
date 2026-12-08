@@ -10,11 +10,15 @@ import io.ktor.util.*
 import io.ktor.utils.io.*
 import kotlin.time.Duration
 
-internal val RateLimitProviderNamesKey = AttributeKey<List<RateLimitName>>("RateLimitProviders")
-internal val RateLimitMaxWaitTimesKey = AttributeKey<Map<RateLimitName, Duration>>("RateLimitMaxWaitTimes")
+internal val RateLimitSelectionsKey = AttributeKey<Map<RateLimitSelection, Duration?>>("RateLimitSelections")
+
+internal sealed interface RateLimitSelection {
+    data class ByName(val name: RateLimitName) : RateLimitSelection
+    data class ByProvider(val provider: RateLimitProvider) : RateLimitSelection
+}
 
 /**
- * Per-request overrides for the provider selected by a [rateLimit] call.
+ * Per-request overrides for the selected rate limit provider.
  */
 @KtorDsl
 public class RateLimitRequestConfig {
@@ -32,7 +36,7 @@ public class RateLimitRequestConfig {
  * Omitting [name] selects the nameless provider. Repeated calls accumulate providers in selection order.
  * Each provider is applied once; selecting it again preserves its original position.
  * The global provider applies before all selected providers.
- * Use [RateLimitName.global] to configure the global provider for this request.
+ * Use [global] to override the global provider's wait time for this request.
  * Tokens consumed from earlier providers are not returned if admission to a later provider fails.
  * [configure] updates overrides only for [name], or the nameless provider when [name] is omitted.
  * Settings from previous calls for the same provider are preserved unless explicitly replaced or reset to `null`.
@@ -43,19 +47,25 @@ public fun HttpRequestBuilder.rateLimit(
     name: RateLimitName = LIMITER_NAME_EMPTY,
     configure: RateLimitRequestConfig.() -> Unit = {}
 ) {
-    val overrides = attributes.getOrNull(RateLimitMaxWaitTimesKey).orEmpty()
+    selectRateLimit(RateLimitSelection.ByName(name), configure)
+}
+
+/**
+ * Overrides the configured global provider's wait time for this request and its retries and redirects.
+ *
+ * @param configure sets [RateLimitRequestConfig.maxWaitTime]. Set it to `null` to use the provider's default.
+ */
+public fun HttpRequestBuilder.global(configure: RateLimitRequestConfig.() -> Unit) {
+    rateLimit(RateLimitName.global, configure)
+}
+
+internal fun HttpRequestBuilder.selectRateLimit(
+    selection: RateLimitSelection,
+    configure: RateLimitRequestConfig.() -> Unit,
+) {
+    val selections = attributes.getOrNull(RateLimitSelectionsKey).orEmpty()
     val config = RateLimitRequestConfig().apply {
-        maxWaitTime = overrides[name]
+        maxWaitTime = selections[selection]
     }.apply(configure)
-    if (name != RateLimitName.global) {
-        val existing = attributes.getOrNull(RateLimitProviderNamesKey).orEmpty()
-        attributes.put(RateLimitProviderNamesKey, (existing + name).distinct())
-    }
-    val maxWaitTime = config.maxWaitTime
-    val updated = if (maxWaitTime == null) overrides - name else overrides + (name to maxWaitTime)
-    if (updated.isEmpty()) {
-        attributes.remove(RateLimitMaxWaitTimesKey)
-    } else {
-        attributes.put(RateLimitMaxWaitTimesKey, updated)
-    }
+    attributes.put(RateLimitSelectionsKey, selections + (selection to config.maxWaitTime))
 }

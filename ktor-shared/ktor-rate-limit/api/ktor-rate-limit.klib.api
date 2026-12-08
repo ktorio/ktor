@@ -1,0 +1,121 @@
+// Klib ABI Dump
+// Targets: [androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86, iosArm64, iosSimulatorArm64, iosX64, js, linuxArm64, linuxX64, macosArm64, macosX64, mingwX64, tvosArm64, tvosSimulatorArm64, tvosX64, wasmJs, watchosArm32, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64, watchosX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.ktor:ktor-rate-limit>
+abstract interface io.ktor.ratelimit/RateLimiter { // io.ktor.ratelimit/RateLimiter|null[0]
+    abstract suspend fun tryConsume(kotlin/Int = ...): io.ktor.ratelimit/RateLimiter.State // io.ktor.ratelimit/RateLimiter.tryConsume|tryConsume(kotlin.Int){}[0]
+    open suspend fun snapshot(): io.ktor.ratelimit/RateLimiterSnapshot // io.ktor.ratelimit/RateLimiter.snapshot|snapshot(){}[0]
+
+    sealed class State { // io.ktor.ratelimit/RateLimiter.State|null[0]
+        final class Available : io.ktor.ratelimit/RateLimiter.State { // io.ktor.ratelimit/RateLimiter.State.Available|null[0]
+            constructor <init>(kotlin/Int, kotlin/Int, kotlin/Long) // io.ktor.ratelimit/RateLimiter.State.Available.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Long){}[0]
+
+            final val limit // io.ktor.ratelimit/RateLimiter.State.Available.limit|{}limit[0]
+                final fun <get-limit>(): kotlin/Int // io.ktor.ratelimit/RateLimiter.State.Available.limit.<get-limit>|<get-limit>(){}[0]
+            final val refillAtTimeMillis // io.ktor.ratelimit/RateLimiter.State.Available.refillAtTimeMillis|{}refillAtTimeMillis[0]
+                final fun <get-refillAtTimeMillis>(): kotlin/Long // io.ktor.ratelimit/RateLimiter.State.Available.refillAtTimeMillis.<get-refillAtTimeMillis>|<get-refillAtTimeMillis>(){}[0]
+            final val remainingTokens // io.ktor.ratelimit/RateLimiter.State.Available.remainingTokens|{}remainingTokens[0]
+                final fun <get-remainingTokens>(): kotlin/Int // io.ktor.ratelimit/RateLimiter.State.Available.remainingTokens.<get-remainingTokens>|<get-remainingTokens>(){}[0]
+        }
+
+        final class Exhausted : io.ktor.ratelimit/RateLimiter.State { // io.ktor.ratelimit/RateLimiter.State.Exhausted|null[0]
+            constructor <init>(kotlin.time/Duration) // io.ktor.ratelimit/RateLimiter.State.Exhausted.<init>|<init>(kotlin.time.Duration){}[0]
+
+            final val toWait // io.ktor.ratelimit/RateLimiter.State.Exhausted.toWait|{}toWait[0]
+                final fun <get-toWait>(): kotlin.time/Duration // io.ktor.ratelimit/RateLimiter.State.Exhausted.toWait.<get-toWait>|<get-toWait>(){}[0]
+        }
+    }
+
+    final object Companion { // io.ktor.ratelimit/RateLimiter.Companion|null[0]
+        final val Unlimited // io.ktor.ratelimit/RateLimiter.Companion.Unlimited|{}Unlimited[0]
+            final fun <get-Unlimited>(): io.ktor.ratelimit/RateLimiter // io.ktor.ratelimit/RateLimiter.Companion.Unlimited.<get-Unlimited>|<get-Unlimited>(){}[0]
+
+        final fun default(kotlin/Int, kotlin.time/Duration, kotlin.time/Clock, kotlin.time/TimeSource.WithComparableMarks = ...): io.ktor.ratelimit/RateLimiter // io.ktor.ratelimit/RateLimiter.Companion.default|default(kotlin.Int;kotlin.time.Duration;kotlin.time.Clock;kotlin.time.TimeSource.WithComparableMarks){}[0]
+        final fun default(kotlin/Int, kotlin.time/Duration, kotlin.time/TimeSource.WithComparableMarks = ...): io.ktor.ratelimit/RateLimiter // io.ktor.ratelimit/RateLimiter.Companion.default|default(kotlin.Int;kotlin.time.Duration;kotlin.time.TimeSource.WithComparableMarks){}[0]
+        final fun default(kotlin/Int, kotlin.time/Duration, kotlin/Function0<kotlin/Long>): io.ktor.ratelimit/RateLimiter // io.ktor.ratelimit/RateLimiter.Companion.default|default(kotlin.Int;kotlin.time.Duration;kotlin.Function0<kotlin.Long>){}[0]
+        final fun incrementalRefill(kotlin/Int, kotlin.time/Duration, kotlin.time/Clock, kotlin.time/TimeSource.WithComparableMarks = ...): io.ktor.ratelimit/RateLimiter // io.ktor.ratelimit/RateLimiter.Companion.incrementalRefill|incrementalRefill(kotlin.Int;kotlin.time.Duration;kotlin.time.Clock;kotlin.time.TimeSource.WithComparableMarks){}[0]
+        final fun incrementalRefill(kotlin/Int, kotlin.time/Duration, kotlin.time/TimeSource.WithComparableMarks = ...): io.ktor.ratelimit/RateLimiter // io.ktor.ratelimit/RateLimiter.Companion.incrementalRefill|incrementalRefill(kotlin.Int;kotlin.time.Duration;kotlin.time.TimeSource.WithComparableMarks){}[0]
+    }
+}
+
+final class io.ktor.ratelimit/RateLimitCooldown { // io.ktor.ratelimit/RateLimitCooldown|null[0]
+    constructor <init>() // io.ktor.ratelimit/RateLimitCooldown.<init>|<init>(){}[0]
+
+    final fun close() // io.ktor.ratelimit/RateLimitCooldown.close|close(){}[0]
+    final suspend fun await(kotlin/Any) // io.ktor.ratelimit/RateLimitCooldown.await|await(kotlin.Any){}[0]
+    final suspend fun postpone(kotlin/Any, kotlin.time/Duration) // io.ktor.ratelimit/RateLimitCooldown.postpone|postpone(kotlin.Any;kotlin.time.Duration){}[0]
+}
+
+final class io.ktor.ratelimit/RateLimitProviderNames { // io.ktor.ratelimit/RateLimitProviderNames|null[0]
+    constructor <init>(kotlin/String) // io.ktor.ratelimit/RateLimitProviderNames.<init>|<init>(kotlin.String){}[0]
+
+    final fun allocate(kotlin/String?): io.ktor.ratelimit/RateLimitProviderNames.Allocation // io.ktor.ratelimit/RateLimitProviderNames.allocate|allocate(kotlin.String?){}[0]
+    final fun reserve(kotlin.collections/Set<io.ktor.ratelimit/RateLimitName>) // io.ktor.ratelimit/RateLimitProviderNames.reserve|reserve(kotlin.collections.Set<io.ktor.ratelimit.RateLimitName>){}[0]
+
+    final class Allocation { // io.ktor.ratelimit/RateLimitProviderNames.Allocation|null[0]
+        final val value // io.ktor.ratelimit/RateLimitProviderNames.Allocation.value|{}value[0]
+            final fun <get-value>(): io.ktor.ratelimit/RateLimitName // io.ktor.ratelimit/RateLimitProviderNames.Allocation.value.<get-value>|<get-value>(){}[0]
+    }
+}
+
+final class io.ktor.ratelimit/RateLimitRejectedException : kotlin/IllegalStateException { // io.ktor.ratelimit/RateLimitRejectedException|null[0]
+    constructor <init>(kotlin.time/Duration, kotlin/String = ..., io.ktor.ratelimit/RateLimitName? = ...) // io.ktor.ratelimit/RateLimitRejectedException.<init>|<init>(kotlin.time.Duration;kotlin.String;io.ktor.ratelimit.RateLimitName?){}[0]
+
+    final val maxWaitTime // io.ktor.ratelimit/RateLimitRejectedException.maxWaitTime|{}maxWaitTime[0]
+        final fun <get-maxWaitTime>(): kotlin.time/Duration // io.ktor.ratelimit/RateLimitRejectedException.maxWaitTime.<get-maxWaitTime>|<get-maxWaitTime>(){}[0]
+    final val providerName // io.ktor.ratelimit/RateLimitRejectedException.providerName|{}providerName[0]
+        final fun <get-providerName>(): io.ktor.ratelimit/RateLimitName? // io.ktor.ratelimit/RateLimitRejectedException.providerName.<get-providerName>|<get-providerName>(){}[0]
+}
+
+final class io.ktor.ratelimit/RateLimiterKey { // io.ktor.ratelimit/RateLimiterKey|null[0]
+    constructor <init>(io.ktor.ratelimit/RateLimitName, kotlin/Any) // io.ktor.ratelimit/RateLimiterKey.<init>|<init>(io.ktor.ratelimit.RateLimitName;kotlin.Any){}[0]
+
+    final val key // io.ktor.ratelimit/RateLimiterKey.key|{}key[0]
+        final fun <get-key>(): kotlin/Any // io.ktor.ratelimit/RateLimiterKey.key.<get-key>|<get-key>(){}[0]
+    final val providerName // io.ktor.ratelimit/RateLimiterKey.providerName|{}providerName[0]
+        final fun <get-providerName>(): io.ktor.ratelimit/RateLimitName // io.ktor.ratelimit/RateLimiterKey.providerName.<get-providerName>|<get-providerName>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.ratelimit/RateLimiterKey.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.ratelimit/RateLimiterKey.hashCode|hashCode(){}[0]
+}
+
+final class io.ktor.ratelimit/RateLimiterQueue { // io.ktor.ratelimit/RateLimiterQueue|null[0]
+    constructor <init>(io.ktor.ratelimit/RateLimiter, kotlin.time/Duration) // io.ktor.ratelimit/RateLimiterQueue.<init>|<init>(io.ktor.ratelimit.RateLimiter;kotlin.time.Duration){}[0]
+
+    final fun close() // io.ktor.ratelimit/RateLimiterQueue.close|close(){}[0]
+    final suspend fun acquire(kotlin/Int = ..., kotlin.time/Duration = ...) // io.ktor.ratelimit/RateLimiterQueue.acquire|acquire(kotlin.Int;kotlin.time.Duration){}[0]
+}
+
+final class io.ktor.ratelimit/RateLimiterSnapshot { // io.ktor.ratelimit/RateLimiterSnapshot|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int) // io.ktor.ratelimit/RateLimiterSnapshot.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val limit // io.ktor.ratelimit/RateLimiterSnapshot.limit|{}limit[0]
+        final fun <get-limit>(): kotlin/Int // io.ktor.ratelimit/RateLimiterSnapshot.limit.<get-limit>|<get-limit>(){}[0]
+    final val remainingTokens // io.ktor.ratelimit/RateLimiterSnapshot.remainingTokens|{}remainingTokens[0]
+        final fun <get-remainingTokens>(): kotlin/Int // io.ktor.ratelimit/RateLimiterSnapshot.remainingTokens.<get-remainingTokens>|<get-remainingTokens>(){}[0]
+}
+
+final value class io.ktor.ratelimit/RateLimitName { // io.ktor.ratelimit/RateLimitName|null[0]
+    constructor <init>(kotlin/String) // io.ktor.ratelimit/RateLimitName.<init>|<init>(kotlin.String){}[0]
+
+    final val name // io.ktor.ratelimit/RateLimitName.name|{}name[0]
+        final fun <get-name>(): kotlin/String // io.ktor.ratelimit/RateLimitName.name.<get-name>|<get-name>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.ratelimit/RateLimitName.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.ratelimit/RateLimitName.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.ktor.ratelimit/RateLimitName.toString|toString(){}[0]
+
+    final object Companion { // io.ktor.ratelimit/RateLimitName.Companion|null[0]
+        final val global // io.ktor.ratelimit/RateLimitName.Companion.global|{}global[0]
+            final fun <get-global>(): io.ktor.ratelimit/RateLimitName // io.ktor.ratelimit/RateLimitName.Companion.global.<get-global>|<get-global>(){}[0]
+    }
+}
+
+final val io.ktor.ratelimit/LIMITER_NAME_EMPTY // io.ktor.ratelimit/LIMITER_NAME_EMPTY|{}LIMITER_NAME_EMPTY[0]
+    final fun <get-LIMITER_NAME_EMPTY>(): io.ktor.ratelimit/RateLimitName // io.ktor.ratelimit/LIMITER_NAME_EMPTY.<get-LIMITER_NAME_EMPTY>|<get-LIMITER_NAME_EMPTY>(){}[0]
+final val io.ktor.ratelimit/LIMITER_NAME_GLOBAL // io.ktor.ratelimit/LIMITER_NAME_GLOBAL|{}LIMITER_NAME_GLOBAL[0]
+    final fun <get-LIMITER_NAME_GLOBAL>(): io.ktor.ratelimit/RateLimitName // io.ktor.ratelimit/LIMITER_NAME_GLOBAL.<get-LIMITER_NAME_GLOBAL>|<get-LIMITER_NAME_GLOBAL>(){}[0]

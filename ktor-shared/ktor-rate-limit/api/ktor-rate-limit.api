@@ -1,0 +1,109 @@
+public final class io/ktor/ratelimit/RateLimitCooldown {
+	public fun <init> ()V
+	public final fun await (Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun close ()V
+	public final fun postpone-8Mi8wO0 (Ljava/lang/Object;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/ratelimit/RateLimitName {
+	public static final field Companion Lio/ktor/ratelimit/RateLimitName$Companion;
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lio/ktor/ratelimit/RateLimitName;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class io/ktor/ratelimit/RateLimitName$Companion {
+	public final fun getGlobal-FJRAz5I ()Ljava/lang/String;
+}
+
+public final class io/ktor/ratelimit/RateLimitNamesKt {
+	public static final fun getLIMITER_NAME_EMPTY ()Ljava/lang/String;
+	public static final fun getLIMITER_NAME_GLOBAL ()Ljava/lang/String;
+}
+
+public final class io/ktor/ratelimit/RateLimitProviderNames {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun allocate (Ljava/lang/String;)Lio/ktor/ratelimit/RateLimitProviderNames$Allocation;
+	public final fun reserve (Ljava/util/Set;)V
+}
+
+public final class io/ktor/ratelimit/RateLimitProviderNames$Allocation {
+	public final fun getValue-FJRAz5I ()Ljava/lang/String;
+}
+
+public final class io/ktor/ratelimit/RateLimitRejectedException : java/lang/IllegalStateException {
+	public synthetic fun <init> (JLjava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMaxWaitTime-UwyO8pc ()J
+	public final fun getProviderName-7URbr70 ()Ljava/lang/String;
+}
+
+public abstract interface class io/ktor/ratelimit/RateLimiter {
+	public static final field Companion Lio/ktor/ratelimit/RateLimiter$Companion;
+	public fun snapshot (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun tryConsume (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun tryConsume$default (Lio/ktor/ratelimit/RateLimiter;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class io/ktor/ratelimit/RateLimiter$Companion {
+	public final fun default-8Mi8wO0 (IJLkotlin/jvm/functions/Function0;)Lio/ktor/ratelimit/RateLimiter;
+	public final fun default-8Mi8wO0 (IJLkotlin/time/TimeSource$WithComparableMarks;)Lio/ktor/ratelimit/RateLimiter;
+	public static synthetic fun default-8Mi8wO0$default (Lio/ktor/ratelimit/RateLimiter$Companion;IJLkotlin/time/TimeSource$WithComparableMarks;ILjava/lang/Object;)Lio/ktor/ratelimit/RateLimiter;
+	public final fun default-dWUq8MI (IJLkotlin/time/Clock;Lkotlin/time/TimeSource$WithComparableMarks;)Lio/ktor/ratelimit/RateLimiter;
+	public static synthetic fun default-dWUq8MI$default (Lio/ktor/ratelimit/RateLimiter$Companion;IJLkotlin/time/Clock;Lkotlin/time/TimeSource$WithComparableMarks;ILjava/lang/Object;)Lio/ktor/ratelimit/RateLimiter;
+	public final fun getUnlimited ()Lio/ktor/ratelimit/RateLimiter;
+	public final fun incrementalRefill-8Mi8wO0 (IJLkotlin/time/TimeSource$WithComparableMarks;)Lio/ktor/ratelimit/RateLimiter;
+	public static synthetic fun incrementalRefill-8Mi8wO0$default (Lio/ktor/ratelimit/RateLimiter$Companion;IJLkotlin/time/TimeSource$WithComparableMarks;ILjava/lang/Object;)Lio/ktor/ratelimit/RateLimiter;
+	public final fun incrementalRefill-dWUq8MI (IJLkotlin/time/Clock;Lkotlin/time/TimeSource$WithComparableMarks;)Lio/ktor/ratelimit/RateLimiter;
+	public static synthetic fun incrementalRefill-dWUq8MI$default (Lio/ktor/ratelimit/RateLimiter$Companion;IJLkotlin/time/Clock;Lkotlin/time/TimeSource$WithComparableMarks;ILjava/lang/Object;)Lio/ktor/ratelimit/RateLimiter;
+}
+
+public final class io/ktor/ratelimit/RateLimiter$DefaultImpls {
+	public static fun snapshot (Lio/ktor/ratelimit/RateLimiter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun tryConsume$default (Lio/ktor/ratelimit/RateLimiter;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public abstract class io/ktor/ratelimit/RateLimiter$State {
+}
+
+public final class io/ktor/ratelimit/RateLimiter$State$Available : io/ktor/ratelimit/RateLimiter$State {
+	public fun <init> (IIJ)V
+	public final fun getLimit ()I
+	public final fun getRefillAtTimeMillis ()J
+	public final fun getRemainingTokens ()I
+}
+
+public final class io/ktor/ratelimit/RateLimiter$State$Exhausted : io/ktor/ratelimit/RateLimiter$State {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getToWait-UwyO8pc ()J
+}
+
+public final class io/ktor/ratelimit/RateLimiterKey {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Object;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getKey ()Ljava/lang/Object;
+	public final fun getProviderName-FJRAz5I ()Ljava/lang/String;
+	public fun hashCode ()I
+}
+
+public final class io/ktor/ratelimit/RateLimiterQueue {
+	public synthetic fun <init> (Lio/ktor/ratelimit/RateLimiter;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun acquire-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun acquire-8Mi8wO0$default (Lio/ktor/ratelimit/RateLimiterQueue;IJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun close ()V
+}
+
+public final class io/ktor/ratelimit/RateLimiterSnapshot {
+	public fun <init> (II)V
+	public final fun getLimit ()I
+	public final fun getRemainingTokens ()I
+}
+

@@ -4,6 +4,8 @@
 
 package io.ktor.client.plugins.ratelimit
 
+import io.ktor.client.*
+import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.ratelimit.*
 import io.ktor.utils.io.*
@@ -25,7 +27,7 @@ public class RateLimitProviderConfig(internal val name: RateLimitName) {
      * Zero or negative values attempt consumption once and reject immediately if tokens are unavailable.
      * Use [Duration.INFINITE] to wait until admission or cancellation.
      * Both immediate rejection and expiration fail with [RateLimitRejectedException].
-     * A request-level `rateLimit(name) { maxWaitTime = ... }` overrides this value for the specified provider only.
+     * Set [RateLimitRequestConfig.maxWaitTime] when selecting this provider to override it for one request.
      */
     public var maxWaitTime: Duration = 5.seconds
 
@@ -113,12 +115,52 @@ public class RateLimitProviderConfig(internal val name: RateLimitName) {
     }
 }
 
-internal class RateLimitProvider(config: RateLimitProviderConfig) {
-    val name = config.name
-    val requestKey = config.requestKey
-    val requestWeight = config.requestWeight
-    val maxWaitTime = config.maxWaitTime
-    val rateLimiterFactory = checkNotNull(config.rateLimiterFactory) {
+/**
+ * Creates a provider that can be selected in request builders for this client.
+ *
+ * @param name a unique name for diagnostics. Defaults to a generated name.
+ * @param configure configures the limiter factory, request keys, request weights, and wait time.
+ * @return the provider handle for this client.
+ * @throws IllegalArgumentException if [name] is taken or reserved.
+ * @throws IllegalStateException if [RateLimit] is not installed or [configure] does not set a limiter factory.
+ */
+@OptIn(InternalAPI::class)
+public fun HttpClient.rateLimit(
+    name: String? = null,
+    configure: RateLimitProviderConfig.() -> Unit,
+): RateLimitProvider {
+    plugin(RateLimit)
+    val config = RateLimitProviderConfig(name?.let(::RateLimitName) ?: LIMITER_NAME_EMPTY).apply(configure)
+    return RateLimitProvider(config, owner = this) { attributes[RateLimitProviderNamesKey].allocate(name).value }
+}
+
+/**
+ * A provider created by [HttpClient.rateLimit]. All requests using this provider share one limiter per key.
+ */
+public class RateLimitProvider internal constructor(
+    config: RateLimitProviderConfig,
+    internal val owner: HttpClient? = null,
+    allocateName: () -> RateLimitName = { config.name },
+) {
+    internal val requestKey = config.requestKey
+    internal val requestWeight = config.requestWeight
+    internal val maxWaitTime = config.maxWaitTime
+    internal val rateLimiterFactory = checkNotNull(config.rateLimiterFactory) {
         "Please set rateLimiter, incrementalRefillRateLimiter or rateLimiterFactory for provider '${config.name.name}'"
+    }
+
+    /** The name used to report this provider in rate limit rejections. */
+    public val name: RateLimitName = allocateName()
+
+    /**
+     * Applies this provider to the current request and its retries and redirects.
+     * If selected again, the provider keeps its position and is applied only once.
+     * Select this provider only in requests made by the client that configured it.
+     *
+     * @param configure overrides this provider's wait time. An empty block keeps any existing override.
+     */
+    context(request: HttpRequestBuilder)
+    public operator fun invoke(configure: RateLimitRequestConfig.() -> Unit = {}) {
+        request.selectRateLimit(RateLimitSelection.ByProvider(this), configure)
     }
 }

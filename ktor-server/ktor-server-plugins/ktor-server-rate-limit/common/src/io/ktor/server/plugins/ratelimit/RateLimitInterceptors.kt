@@ -6,19 +6,17 @@ package io.ktor.server.plugins.ratelimit
 
 import io.ktor.events.EventDefinition
 import io.ktor.http.*
-import io.ktor.ratelimit.LIMITER_NAME_EMPTY
 import io.ktor.ratelimit.RateLimiterKey
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingPipelineCall
-import io.ktor.util.collections.*
 import io.ktor.util.logging.*
-import io.ktor.utils.io.*
 import kotlin.time.Duration
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import io.ktor.ratelimit.RateLimitName as SharedRateLimitName
 
 private object ValidatorsPhase : Hook<suspend (ApplicationCall) -> Unit> {
     override fun install(pipeline: ApplicationCallPipeline, handler: suspend (ApplicationCall) -> Unit) {
@@ -110,41 +108,27 @@ public val RateLimitEvent: EventDefinition<RateLimitEventData> = EventDefinition
 private fun PluginBuilder<RateLimitInterceptorsConfig>.rateLimiterPluginBuilder(
     hook: Hook<suspend (ApplicationCall) -> Unit>,
 ) {
-    val configs = application.attributes.getOrNull(RateLimiterConfigsRegistryKey) ?: emptyMap()
-    val providers = pluginConfig.providerNames.map { name ->
-        configs[name] ?: throw IllegalStateException(
-            "Rate limit provider with name $name is not configured. " +
-                "Make sure that you install RateLimit plugin before you use it in Routing"
-        )
-    }
-    val registry = application.attributes.computeIfAbsent(RateLimiterInstancesRegistryKey) { ConcurrentMap() }
+    val providers = pluginConfig.providers
     val monitor = application.monitor
 
     on(hook) { call ->
         providers.forEach { provider ->
             if (call.isHandled) return@on
 
-            LOGGER.trace { "Using rate limit ${provider.name} for ${call.request.uri}" }
+            val name = provider.name
+            LOGGER.trace { "Using rate limit $name for ${call.request.uri}" }
             val key = provider.requestKey(call)
             val weight = provider.requestWeight(call, key)
             require(weight >= 0) {
-                "Rate limit provider '${provider.name.name}' returned a negative request weight ($weight)"
+                "Rate limit provider '${name.name}' returned a negative request weight ($weight)"
             }
             LOGGER.trace { "Using key=$key and weight=$weight for ${call.request.uri}" }
 
-            val limiterKey = RateLimiterKey(io.ktor.ratelimit.RateLimitName(provider.name.name), key)
-            val rateLimiterForCall = registry.computeIfAbsent(limiterKey) {
-                val factory = provider.rateLimiterFactory
-
-                if (factory != null) {
-                    factory(key)
-                } else {
-                    checkNotNull(provider.rateLimiter)(call, key)
-                }
-            }
+            val limiterKey = RateLimiterKey(SharedRateLimitName(name.name), key)
+            val rateLimiterForCall = provider.getRateLimiter(call, key)
             call.attributes.put(
                 RateLimitersForCallKey,
-                call.attributes.getOrNull(RateLimitersForCallKey).orEmpty() + Pair(provider.name, rateLimiterForCall)
+                call.attributes.getOrNull(RateLimitersForCallKey).orEmpty() + Pair(name, rateLimiterForCall)
             )
 
             val state = rateLimiterForCall.tryConsume(weight)
@@ -189,6 +173,5 @@ private fun PluginBuilder<RateLimitInterceptorsConfig>.rateLimiterPluginBuilder(
 }
 
 internal class RateLimitInterceptorsConfig {
-    @OptIn(InternalAPI::class)
-    internal var providerNames: List<RateLimitName> = listOf(RateLimitName(LIMITER_NAME_EMPTY.name))
+    internal var providers: List<RateLimitRules> = emptyList()
 }

@@ -23,8 +23,8 @@ import kotlin.time.*
 @KtorDsl
 public class RateLimitConfig {
 
-    internal val providers: MutableMap<RateLimitName, RateLimitProvider> = mutableMapOf()
-    internal var global: RateLimitProvider? = null
+    internal val providers: MutableMap<RateLimitName, RateLimitRules> = mutableMapOf()
+    internal var global: RateLimitRules? = null
 
     /**
      * Registers the unnamed rate limit provider.
@@ -63,7 +63,7 @@ public class RateLimitConfig {
         if (providers.containsKey(name)) {
             throw IllegalStateException("Rate limit provider with name $name is already configured")
         }
-        providers[name] = RateLimitProvider(
+        providers[name] = RateLimitRules(
             RateLimitProviderConfig(name).apply {
                 block()
             }
@@ -78,7 +78,7 @@ public class RateLimitConfig {
     @OptIn(InternalAPI::class)
     @Suppress("DEPRECATION")
     public fun global(block: RateLimitProviderConfig.() -> Unit) {
-        global = RateLimitProvider(
+        global = RateLimitRules(
             RateLimitProviderConfig(RateLimitName(LIMITER_NAME_GLOBAL.name)).apply {
                 block()
             }

@@ -8,13 +8,11 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.ratelimit.RateLimitName
+import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
-import io.ktor.util.*
-import io.ktor.util.collections.*
 import io.ktor.util.date.*
-import kotlinx.coroutines.delay
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -25,6 +23,81 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.TestTimeSource
 
 class RateLimitTest {
+
+    @Test
+    fun `provider shares quota across its routes and quota lookup`() = testApplication {
+        application {
+            val reports = rateLimit {
+                rateLimiter(limit = 2, refillPeriod = 60.seconds)
+            }
+            val downloads = rateLimit(name = "downloads") {
+                rateLimiter(limit = 1, refillPeriod = 60.seconds)
+            }
+            assertEquals(RateLimitName("downloads"), downloads.name)
+            assertFailsWith<IllegalArgumentException> {
+                rateLimit(name = "downloads") { rateLimiter(limit = 1, refillPeriod = 60.seconds) }
+            }
+
+            routing {
+                get("/quota") {
+                    call.respondText(reports.getRateLimiter().snapshot().remainingTokens.toString())
+                }
+                route("/admin") {
+                    reports("/reports") {
+                        reports {
+                            get { call.respondText("Reports") }
+                        }
+                    }
+                    reports("/reports") {
+                        post { call.respond(HttpStatusCode.OK) }
+                    }
+                }
+                reports {
+                    get("/exports") { call.respondText("Exports") }
+                }
+                downloads("/download") {
+                    get { call.respondText("Download") }
+                }
+            }
+        }
+
+        assertEquals("2", client.get("/quota").bodyAsText())
+        client.get("/admin/reports").assertOk()
+        assertEquals("1", client.get("/quota").bodyAsText())
+        client.get("/exports").assertOk()
+        client.post("/admin/reports").assertTooManyRequests()
+        client.get("/exports").assertTooManyRequests()
+        client.get("/download").assertOk()
+    }
+
+    @Test
+    fun `application providers and named providers have distinct event labels`() = testApplication {
+        val labels = mutableListOf<RateLimitName>()
+        val registered = RateLimitName("server-rate-limit-1")
+
+        application {
+            val reports = rateLimit { rateLimiter(limit = 1, refillPeriod = 60.seconds) }
+            assertEquals(registered, reports.name)
+            routing {
+                reports("/reports") { get { call.respondText(reports.name.name) } }
+            }
+
+            install(RateLimit) {
+                register(registered) { rateLimiter(limit = 1, refillPeriod = 60.seconds) }
+            }
+            routing {
+                rateLimit(registered) { get("/legacy") { call.respondText("Legacy") } }
+            }
+            monitor.subscribe(RateLimitEvent) { labels.add(it.limiter.providerName) }
+        }
+
+        val reports = client.get("/reports")
+        reports.assertOk()
+        client.get("/legacy").assertOk()
+        assertEquals(RateLimitName(reports.bodyAsText()), labels.first())
+        assertEquals(registered, labels.last())
+        assertEquals(2, labels.toSet().size)
+    }
 
     @Test
     fun testLimitsAmountOfRequests() = testApplication {
@@ -50,20 +123,45 @@ class RateLimitTest {
 
     @Test
     fun testDefaultLimiterLimitsAmountOfRequestsWithoutRouteScopedInstall() = testApplication {
+        val timeSource = TestTimeSource()
         install(RateLimit) {
-            global { rateLimiter(limit = 10, refillPeriod = 5.seconds) }
+            global { rateLimiter(limit = 10, refillPeriod = 5.seconds, timeSource = timeSource) }
         }
         routing {
             get("/") {
-                call.respond("OK")
+                val limiter = call.application.getGlobalRateLimiter()
+                call.respondText(limiter.snapshot().remainingTokens.toString())
             }
         }
 
-        repeat(10) {
-            client.get("/").assertOk()
+        repeat(10) { index ->
+            val response = client.get("/")
+            response.assertOk()
+            assertEquals((9 - index).toString(), response.bodyAsText())
         }
 
         client.get("/").assertTooManyRequests()
+    }
+
+    @Test
+    fun `global quota lookup uses the requested key`() = testApplication {
+        val timeSource = TestTimeSource()
+        install(RateLimit) {
+            global {
+                rateLimiter(limit = 2, refillPeriod = 5.seconds, timeSource = timeSource)
+                requestKey { call -> requireNotNull(call.request.headers["X-Account"]) }
+            }
+        }
+        routing {
+            get("/") {
+                val alice = call.application.getGlobalRateLimiter("alice").snapshot()
+                val bob = call.application.getGlobalRateLimiter("bob").snapshot()
+                call.respondText("${alice.remainingTokens},${bob.remainingTokens}")
+            }
+        }
+
+        assertEquals("1,2", client.get("/") { header("X-Account", "alice") }.bodyAsText())
+        assertEquals("1,1", client.get("/") { header("X-Account", "bob") }.bodyAsText())
     }
 
     @Test
@@ -574,13 +672,18 @@ class RateLimitTest {
     }
 
     @Test
-    fun testRemovesUnusedRateLimitersOnRefill() = testApplication {
+    fun testKeepsExistingRateLimiterAfterRefill() = testApplication {
         var createCount = 0
+        val timeSource = TestTimeSource()
         install(RateLimit) {
             register {
-                rateLimiter { _, _ ->
+                rateLimiterFactory {
                     createCount++
-                    RateLimiter.default(limit = 3, refillPeriod = 500.milliseconds)
+                    io.ktor.ratelimit.RateLimiter.default(
+                        limit = 3,
+                        refillPeriod = 500.milliseconds,
+                        timeSource = timeSource
+                    )
                 }
             }
         }
@@ -597,65 +700,13 @@ class RateLimitTest {
         }
         client.get("/").assertTooManyRequests()
 
-        delay(1.seconds)
-        assertEquals(1, createCount)
-
+        timeSource += 500.milliseconds
         client.get("/").assertOk()
-        assertEquals(2, createCount)
-    }
-
-    @Test
-    fun testRemovesUnusedRateLimitersOnRefillWithRaceCondition() = testApplication {
-        var createCount = 0
-        val key = AttributeKey<ConcurrentMap<ProviderKey, RateLimiter>>("RateLimiterInstancesRegistryKey")
-        val rateLimitersRegistry: ConcurrentMap<ProviderKey, RateLimiter> = ConcurrentMap()
-        var time = getTimeMillis()
-        application {
-            attributes.put(key, rateLimitersRegistry)
-        }
-        install(RateLimit) {
-            register {
-                rateLimiter { _, _ ->
-                    createCount++
-                    RateLimiter.default(limit = 3, refillPeriod = 500.milliseconds) { time }
-                }
-            }
-        }
-        routing {
-            rateLimit {
-                get("/") {
-                    call.respond("OK")
-                }
-            }
-        }
-
-        client.get("/").assertOk()
-        time += 60
-        client.get("/").assertOk()
-        time += 60
-        client.get("/").assertOk()
-        time += 60
-        client.get("/").assertTooManyRequests()
-        assertEquals(1, rateLimitersRegistry.size)
-        rateLimitersRegistry[rateLimitersRegistry.keys.first()] = RateLimiter.default(
-            limit = 3,
-            refillPeriod = 10.seconds
-        )
-
-        assertEquals(1, createCount)
-        assertEquals(1, rateLimitersRegistry.size)
-        delay(550.milliseconds)
-        assertEquals(1, rateLimitersRegistry.size)
-        assertEquals(1, createCount)
-
-        client.get("/").assertOk()
-        assertEquals(1, rateLimitersRegistry.size)
         assertEquals(1, createCount)
     }
 
     @Test
     fun testCanAccessRateLimitersForCall() = testApplication {
-        val key = AttributeKey<List<Pair<RateLimitName, RateLimiter>>>("RateLimitersForCallKey")
         install(RateLimit) {
             register(RateLimitName("limit1")) {
                 rateLimiter(limit = 10, refillPeriod = 10.seconds)
@@ -668,7 +719,7 @@ class RateLimitTest {
             rateLimit(RateLimitName("limit1")) {
                 rateLimit(RateLimitName("limit2")) {
                     get("/a") {
-                        val rateLimiters = call.attributes[key]
+                        val rateLimiters = call.attributes[RateLimitersForCallKey]
                         call.respond(rateLimiters.joinToString { it.first.toString() })
                     }
                 }

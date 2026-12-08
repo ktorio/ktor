@@ -1,0 +1,56 @@
+public final class io/ktor/client/plugins/ratelimit/RateLimitConfig {
+	public fun <init> ()V
+	public final fun global (Lkotlin/jvm/functions/Function1;)V
+	public final fun register-F-cdXAw (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun register-F-cdXAw$default (Lio/ktor/client/plugins/ratelimit/RateLimitConfig;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun serverCooldown (Lkotlin/jvm/functions/Function2;)V
+}
+
+public final class io/ktor/client/plugins/ratelimit/RateLimitKt {
+	public static final fun getRateLimit ()Lio/ktor/client/plugins/api/ClientPlugin;
+}
+
+public final class io/ktor/client/plugins/ratelimit/RateLimitProvider {
+	public final fun getName-FJRAz5I ()Ljava/lang/String;
+	public final fun invoke (Lio/ktor/client/request/HttpRequestBuilder;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun invoke$default (Lio/ktor/client/plugins/ratelimit/RateLimitProvider;Lio/ktor/client/request/HttpRequestBuilder;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+}
+
+public final class io/ktor/client/plugins/ratelimit/RateLimitProviderConfig {
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMaxWaitTime-UwyO8pc ()J
+	public final fun incrementalRefillRateLimiter-8Mi8wO0 (IJLkotlin/time/TimeSource$WithComparableMarks;)V
+	public static synthetic fun incrementalRefillRateLimiter-8Mi8wO0$default (Lio/ktor/client/plugins/ratelimit/RateLimitProviderConfig;IJLkotlin/time/TimeSource$WithComparableMarks;ILjava/lang/Object;)V
+	public final fun incrementalRefillRateLimiter-dWUq8MI (IJLkotlin/time/Clock;Lkotlin/time/TimeSource$WithComparableMarks;)V
+	public static synthetic fun incrementalRefillRateLimiter-dWUq8MI$default (Lio/ktor/client/plugins/ratelimit/RateLimitProviderConfig;IJLkotlin/time/Clock;Lkotlin/time/TimeSource$WithComparableMarks;ILjava/lang/Object;)V
+	public final fun rateLimiter-8Mi8wO0 (IJLkotlin/time/TimeSource$WithComparableMarks;)V
+	public static synthetic fun rateLimiter-8Mi8wO0$default (Lio/ktor/client/plugins/ratelimit/RateLimitProviderConfig;IJLkotlin/time/TimeSource$WithComparableMarks;ILjava/lang/Object;)V
+	public final fun rateLimiter-dWUq8MI (IJLkotlin/time/Clock;Lkotlin/time/TimeSource$WithComparableMarks;)V
+	public static synthetic fun rateLimiter-dWUq8MI$default (Lio/ktor/client/plugins/ratelimit/RateLimitProviderConfig;IJLkotlin/time/Clock;Lkotlin/time/TimeSource$WithComparableMarks;ILjava/lang/Object;)V
+	public final fun rateLimiterFactory (Lkotlin/jvm/functions/Function1;)V
+	public final fun requestKey (Lkotlin/jvm/functions/Function2;)V
+	public final fun requestWeight (Lkotlin/jvm/functions/Function3;)V
+	public final fun setMaxWaitTime-LRDsOJo (J)V
+}
+
+public final class io/ktor/client/plugins/ratelimit/RateLimitProviderConfigKt {
+	public static final fun rateLimit (Lio/ktor/client/HttpClient;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/ktor/client/plugins/ratelimit/RateLimitProvider;
+	public static synthetic fun rateLimit$default (Lio/ktor/client/HttpClient;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/client/plugins/ratelimit/RateLimitProvider;
+}
+
+public final class io/ktor/client/plugins/ratelimit/RateLimitRequestConfig {
+	public fun <init> ()V
+	public final fun getMaxWaitTime-FghU774 ()Lkotlin/time/Duration;
+	public final fun setMaxWaitTime-BwNAW2A (Lkotlin/time/Duration;)V
+}
+
+public final class io/ktor/client/plugins/ratelimit/RequestRateLimitKt {
+	public static final fun global (Lio/ktor/client/request/HttpRequestBuilder;Lkotlin/jvm/functions/Function1;)V
+	public static final fun rateLimit-EcfK9FQ (Lio/ktor/client/request/HttpRequestBuilder;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun rateLimit-EcfK9FQ$default (Lio/ktor/client/request/HttpRequestBuilder;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+}
+
+public final class io/ktor/client/plugins/ratelimit/ServerRateLimitHeadersKt {
+	public static final fun rateLimitDelay (Lio/ktor/client/statement/HttpResponse;)Lkotlin/time/Duration;
+}
+

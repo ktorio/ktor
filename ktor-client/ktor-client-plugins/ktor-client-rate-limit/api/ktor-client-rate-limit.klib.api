@@ -1,0 +1,54 @@
+// Klib ABI Dump
+// Targets: [androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86, iosArm64, iosSimulatorArm64, iosX64, js, linuxArm64, linuxX64, macosArm64, macosX64, mingwX64, tvosArm64, tvosSimulatorArm64, tvosX64, wasmJs, watchosArm32, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64, watchosX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.ktor:ktor-client-rate-limit>
+final class io.ktor.client.plugins.ratelimit/RateLimitConfig { // io.ktor.client.plugins.ratelimit/RateLimitConfig|null[0]
+    constructor <init>() // io.ktor.client.plugins.ratelimit/RateLimitConfig.<init>|<init>(){}[0]
+
+    final fun global(kotlin/Function1<io.ktor.client.plugins.ratelimit/RateLimitProviderConfig, kotlin/Unit>) // io.ktor.client.plugins.ratelimit/RateLimitConfig.global|global(kotlin.Function1<io.ktor.client.plugins.ratelimit.RateLimitProviderConfig,kotlin.Unit>){}[0]
+    final fun register(io.ktor.ratelimit/RateLimitName = ..., kotlin/Function1<io.ktor.client.plugins.ratelimit/RateLimitProviderConfig, kotlin/Unit>) // io.ktor.client.plugins.ratelimit/RateLimitConfig.register|register(io.ktor.ratelimit.RateLimitName;kotlin.Function1<io.ktor.client.plugins.ratelimit.RateLimitProviderConfig,kotlin.Unit>){}[0]
+    final fun serverCooldown(kotlin.coroutines/SuspendFunction1<io.ktor.client.statement/HttpResponse, kotlin.time/Duration?>) // io.ktor.client.plugins.ratelimit/RateLimitConfig.serverCooldown|serverCooldown(kotlin.coroutines.SuspendFunction1<io.ktor.client.statement.HttpResponse,kotlin.time.Duration?>){}[0]
+}
+
+final class io.ktor.client.plugins.ratelimit/RateLimitProvider { // io.ktor.client.plugins.ratelimit/RateLimitProvider|null[0]
+    final val name // io.ktor.client.plugins.ratelimit/RateLimitProvider.name|{}name[0]
+        final fun <get-name>(): io.ktor.ratelimit/RateLimitName // io.ktor.client.plugins.ratelimit/RateLimitProvider.name.<get-name>|<get-name>(){}[0]
+
+    final fun (context(io.ktor.client.request/HttpRequestBuilder)).invoke(kotlin/Function1<io.ktor.client.plugins.ratelimit/RateLimitRequestConfig, kotlin/Unit> = ...) // io.ktor.client.plugins.ratelimit/RateLimitProvider.invoke|invoke(io.ktor.client.request.HttpRequestBuilder)(kotlin.Function1<io.ktor.client.plugins.ratelimit.RateLimitRequestConfig,kotlin.Unit>){}[0]
+}
+
+final class io.ktor.client.plugins.ratelimit/RateLimitProviderConfig { // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig|null[0]
+    constructor <init>(io.ktor.ratelimit/RateLimitName) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.<init>|<init>(io.ktor.ratelimit.RateLimitName){}[0]
+
+    final var maxWaitTime // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.maxWaitTime|{}maxWaitTime[0]
+        final fun <get-maxWaitTime>(): kotlin.time/Duration // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.maxWaitTime.<get-maxWaitTime>|<get-maxWaitTime>(){}[0]
+        final fun <set-maxWaitTime>(kotlin.time/Duration) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.maxWaitTime.<set-maxWaitTime>|<set-maxWaitTime>(kotlin.time.Duration){}[0]
+
+    final fun incrementalRefillRateLimiter(kotlin/Int, kotlin.time/Duration, kotlin.time/Clock, kotlin.time/TimeSource.WithComparableMarks = ...) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.incrementalRefillRateLimiter|incrementalRefillRateLimiter(kotlin.Int;kotlin.time.Duration;kotlin.time.Clock;kotlin.time.TimeSource.WithComparableMarks){}[0]
+    final fun incrementalRefillRateLimiter(kotlin/Int, kotlin.time/Duration, kotlin.time/TimeSource.WithComparableMarks = ...) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.incrementalRefillRateLimiter|incrementalRefillRateLimiter(kotlin.Int;kotlin.time.Duration;kotlin.time.TimeSource.WithComparableMarks){}[0]
+    final fun rateLimiter(kotlin/Int, kotlin.time/Duration, kotlin.time/Clock, kotlin.time/TimeSource.WithComparableMarks = ...) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.rateLimiter|rateLimiter(kotlin.Int;kotlin.time.Duration;kotlin.time.Clock;kotlin.time.TimeSource.WithComparableMarks){}[0]
+    final fun rateLimiter(kotlin/Int, kotlin.time/Duration, kotlin.time/TimeSource.WithComparableMarks = ...) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.rateLimiter|rateLimiter(kotlin.Int;kotlin.time.Duration;kotlin.time.TimeSource.WithComparableMarks){}[0]
+    final fun rateLimiterFactory(kotlin/Function1<kotlin/Any, io.ktor.ratelimit/RateLimiter>) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.rateLimiterFactory|rateLimiterFactory(kotlin.Function1<kotlin.Any,io.ktor.ratelimit.RateLimiter>){}[0]
+    final fun requestKey(kotlin.coroutines/SuspendFunction1<io.ktor.client.request/HttpRequestBuilder, kotlin/Any>) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.requestKey|requestKey(kotlin.coroutines.SuspendFunction1<io.ktor.client.request.HttpRequestBuilder,kotlin.Any>){}[0]
+    final fun requestWeight(kotlin.coroutines/SuspendFunction2<io.ktor.client.request/HttpRequestBuilder, kotlin/Any, kotlin/Int>) // io.ktor.client.plugins.ratelimit/RateLimitProviderConfig.requestWeight|requestWeight(kotlin.coroutines.SuspendFunction2<io.ktor.client.request.HttpRequestBuilder,kotlin.Any,kotlin.Int>){}[0]
+}
+
+final class io.ktor.client.plugins.ratelimit/RateLimitRequestConfig { // io.ktor.client.plugins.ratelimit/RateLimitRequestConfig|null[0]
+    constructor <init>() // io.ktor.client.plugins.ratelimit/RateLimitRequestConfig.<init>|<init>(){}[0]
+
+    final var maxWaitTime // io.ktor.client.plugins.ratelimit/RateLimitRequestConfig.maxWaitTime|{}maxWaitTime[0]
+        final fun <get-maxWaitTime>(): kotlin.time/Duration? // io.ktor.client.plugins.ratelimit/RateLimitRequestConfig.maxWaitTime.<get-maxWaitTime>|<get-maxWaitTime>(){}[0]
+        final fun <set-maxWaitTime>(kotlin.time/Duration?) // io.ktor.client.plugins.ratelimit/RateLimitRequestConfig.maxWaitTime.<set-maxWaitTime>|<set-maxWaitTime>(kotlin.time.Duration?){}[0]
+}
+
+final val io.ktor.client.plugins.ratelimit/RateLimit // io.ktor.client.plugins.ratelimit/RateLimit|{}RateLimit[0]
+    final fun <get-RateLimit>(): io.ktor.client.plugins.api/ClientPlugin<io.ktor.client.plugins.ratelimit/RateLimitConfig> // io.ktor.client.plugins.ratelimit/RateLimit.<get-RateLimit>|<get-RateLimit>(){}[0]
+
+final fun (io.ktor.client.request/HttpRequestBuilder).io.ktor.client.plugins.ratelimit/global(kotlin/Function1<io.ktor.client.plugins.ratelimit/RateLimitRequestConfig, kotlin/Unit>) // io.ktor.client.plugins.ratelimit/global|global@io.ktor.client.request.HttpRequestBuilder(kotlin.Function1<io.ktor.client.plugins.ratelimit.RateLimitRequestConfig,kotlin.Unit>){}[0]
+final fun (io.ktor.client.request/HttpRequestBuilder).io.ktor.client.plugins.ratelimit/rateLimit(io.ktor.ratelimit/RateLimitName = ..., kotlin/Function1<io.ktor.client.plugins.ratelimit/RateLimitRequestConfig, kotlin/Unit> = ...) // io.ktor.client.plugins.ratelimit/rateLimit|rateLimit@io.ktor.client.request.HttpRequestBuilder(io.ktor.ratelimit.RateLimitName;kotlin.Function1<io.ktor.client.plugins.ratelimit.RateLimitRequestConfig,kotlin.Unit>){}[0]
+final fun (io.ktor.client.statement/HttpResponse).io.ktor.client.plugins.ratelimit/rateLimitDelay(): kotlin.time/Duration? // io.ktor.client.plugins.ratelimit/rateLimitDelay|rateLimitDelay@io.ktor.client.statement.HttpResponse(){}[0]
+final fun (io.ktor.client/HttpClient).io.ktor.client.plugins.ratelimit/rateLimit(kotlin/String? = ..., kotlin/Function1<io.ktor.client.plugins.ratelimit/RateLimitProviderConfig, kotlin/Unit>): io.ktor.client.plugins.ratelimit/RateLimitProvider // io.ktor.client.plugins.ratelimit/rateLimit|rateLimit@io.ktor.client.HttpClient(kotlin.String?;kotlin.Function1<io.ktor.client.plugins.ratelimit.RateLimitProviderConfig,kotlin.Unit>){}[0]

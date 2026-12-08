@@ -73,8 +73,11 @@ private fun rateLimitMembers(field: String): List<String> {
     for ((index, character) in field.withIndex()) {
         when {
             escaped -> escaped = false
+
             quoted && character == '\\' -> escaped = true
+
             character == '"' -> quoted = !quoted
+
             character == ',' && !quoted -> {
                 members += field.substring(start, index)
                 start = index + 1

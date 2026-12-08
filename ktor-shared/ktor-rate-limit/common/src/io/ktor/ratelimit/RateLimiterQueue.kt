@@ -183,8 +183,10 @@ private fun rejectionMessage(reason: String, maxWaitTime: Duration): String {
  *
  * @property maxWaitTime the configured maximum duration of an acquisition.
  * @param message a rejection description, optionally including context supplied by the caller.
+ * @property providerName the provider that rejected the request, when known.
  */
 public class RateLimitRejectedException(
     public val maxWaitTime: Duration,
-    message: String = rejectionMessage("tokens exhausted", maxWaitTime)
+    message: String = rejectionMessage("tokens exhausted", maxWaitTime),
+    public val providerName: RateLimitName? = null,
 ) : IllegalStateException(message)
