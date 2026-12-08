@@ -232,6 +232,43 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
     }
 
     @Test
+    fun testSendFrameLargerThanSocketSendBuffer() = clientTests(except("Js")) {
+        config {
+            install(WebSockets)
+        }
+
+        test { client ->
+            val payload = ByteArray(8 * 1024 * 1024) { it.toByte() }
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/size") {
+                send(Frame.Binary(true, payload))
+                val reply = withTimeoutOrNull(10.seconds) {
+                    (incoming.receive() as Frame.Text).readText()
+                }
+                assertEquals("${payload.size}", reply)
+            }
+        }
+    }
+
+    @Test
+    fun testSendLargeFragmentedMessage() = clientTests(only("Curl")) {
+        config {
+            install(WebSockets)
+        }
+
+        test { client ->
+            val fragment = ByteArray(1024 * 1024) { it.toByte() }
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/size") {
+                send(Frame.Binary(false, fragment))
+                send(Frame.Binary(true, fragment))
+                val reply = withTimeoutOrNull(10_000.milliseconds) {
+                    (incoming.receive() as Frame.Text).readText()
+                }
+                assertEquals("${fragment.size * 2}", reply)
+            }
+        }
+    }
+
+    @Test
     fun testTimeoutCapabilityIsSetIgnoringRequestTimeout() = clientTests {
         var requestTimeouts: HttpTimeoutConfig? = null
         val timeoutsInterceptor = createClientPlugin("TimeoutsInterceptor") {
@@ -255,7 +292,7 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
 
         test { client ->
             client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
-                delay(20)
+                delay(20.milliseconds)
 
                 send("test")
                 val result = incoming.receive() as Frame.Text
@@ -277,7 +314,7 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
 
         test { client ->
             client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/count-pong") {
-                delay(100)
+                delay(100.milliseconds)
                 send("count pong")
                 val countOfPongFrame = incoming.receive() as Frame.Text
                 assertEquals("1", countOfPongFrame.readText())
@@ -349,7 +386,7 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
             }
 
             try {
-                assertEquals(session.call.response.headers[HttpHeaders.SecWebSocketProtocol], "test-protocol")
+                assertEquals("test-protocol", session.call.response.headers[HttpHeaders.SecWebSocketProtocol])
             } finally {
                 session.close()
             }

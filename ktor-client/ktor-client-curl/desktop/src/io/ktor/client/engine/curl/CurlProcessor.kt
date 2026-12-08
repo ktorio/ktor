@@ -50,10 +50,10 @@ internal class CurlProcessor(coroutineContext: CoroutineContext) {
     }
 
     suspend fun sendWebSocketFrame(websocket: CurlWebSocketResponseBody, flags: Int, data: ByteArray) {
-        val result = Job()
+        val result = CompletableDeferred<Unit>()
         taskQueue.send(SendWebSocketFrame(websocket, flags, data, result))
         curlApi!!.wakeup()
-        result.join()
+        result.await()
     }
 
     /**
@@ -148,7 +148,7 @@ private sealed interface CurlTask {
         val websocket: CurlWebSocketResponseBody,
         val flags: Int,
         val data: ByteArray,
-        val completionHandler: CompletableJob,
+        val completionHandler: CompletableDeferred<Unit>,
     ) : CurlTask
 
     class CancelWebSocket(

@@ -12,7 +12,6 @@ import io.ktor.utils.io.core.*
 import io.ktor.utils.io.locks.*
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CompletableJob
 import kotlinx.io.readByteArray
 import libcurl.*
 import platform.posix.getenv
@@ -34,9 +33,18 @@ private class RequestHolder(
     }
 }
 
+private class PendingWebSocketSend(
+    val flags: Int,
+    val data: ByteArray,
+    val completionHandler: CompletableDeferred<Unit>,
+) {
+    var offset = 0
+}
+
 @OptIn(InternalAPI::class, ExperimentalForeignApi::class)
 internal class CurlMultiApiHandler : Closeable {
     private val activeHandles = mutableMapOf<EasyHandle, RequestHolder>()
+    private val pendingWebSocketSends = mutableMapOf<EasyHandle, PendingWebSocketSend>()
     private val cancelledHandles = mutableSetOf<Pair<EasyHandle, Throwable>>()
 
     private val multiHandle: MultiHandle = curl_multi_init()
@@ -48,6 +56,7 @@ internal class CurlMultiApiHandler : Closeable {
     override fun close() {
         if (activeHandles.isNotEmpty() || cancelledHandles.isNotEmpty()) handleCompleted()
         for ((handle, holder) in activeHandles) {
+            failPendingWebSocketSend(handle, null)
             cleanupEasyHandle(handle)
             holder.dispose()
         }
@@ -178,6 +187,8 @@ internal class CurlMultiApiHandler : Closeable {
 
         if (activeHandles.isEmpty()) return
 
+        retryPendingWebSocketSends()
+
         synchronized(easyHandlesToUnpauseLock) {
             var handle = easyHandlesToUnpause.removeFirstOrNull()
             while (handle != null) {
@@ -187,7 +198,11 @@ internal class CurlMultiApiHandler : Closeable {
         }
         curl_multi_perform(multiHandle, transfersRunning.ptr).verify()
         if (transfersRunning.value != 0) {
-            curl_multi_poll(multiHandle, null, 0.toUInt(), pollTimeout, null).verify()
+            val timeout = when {
+                pendingWebSocketSends.isEmpty() -> pollTimeout
+                else -> minOf(pollTimeout, PENDING_SEND_POLL_TIMEOUT_MS)
+            }
+            curl_multi_poll(multiHandle, null, 0.toUInt(), timeout, null).verify()
         }
         if (transfersRunning.value < activeHandles.size) {
             handleCompleted()
@@ -262,6 +277,7 @@ internal class CurlMultiApiHandler : Closeable {
                         is CurlFail -> deferred.completeExceptionally(result.cause)
                     }
                 } finally {
+                    failPendingWebSocketSend(easyHandle, cause = null)
                     activeHandles.remove(easyHandle)!!.dispose()
                 }
             } while (messagesLeft.value != 0)
@@ -271,6 +287,7 @@ internal class CurlMultiApiHandler : Closeable {
     private fun removeEasyHandle(easyHandle: EasyHandle, cause: Throwable) {
         val handler = activeHandles.remove(easyHandle) ?: return
         try {
+            failPendingWebSocketSend(easyHandle, cause)
             processCancelledEasyHandle(easyHandle, cause)
         } finally {
             handler.responseCompletable.completeExceptionally(cause)
@@ -407,48 +424,84 @@ internal class CurlMultiApiHandler : Closeable {
         websocket: CurlWebSocketResponseBody,
         flags: Int,
         data: ByteArray,
-        completionHandler: CompletableJob
+        completionHandler: CompletableDeferred<Unit>
     ) {
-        try {
-            trySendWebSocketFrame(websocket.easyHandle, flags, data)
-            completionHandler.complete()
-        } catch (cause: Throwable) {
+        val easyHandle = websocket.easyHandle
+        if (easyHandle !in activeHandles) {
+            completionHandler.complete(Unit) // The connection is already gone
+            return
+        }
+        if (easyHandle in pendingWebSocketSends) {
+            val cause = IllegalStateException("Another WebSocket frame is being sent")
             completionHandler.completeExceptionally(cause)
+            return
+        }
+
+        val pending = PendingWebSocketSend(flags, data, completionHandler)
+        pendingWebSocketSends[easyHandle] = pending
+        continueWebSocketSend(easyHandle, pending)
+    }
+
+    private fun retryPendingWebSocketSends() {
+        if (pendingWebSocketSends.isEmpty()) return
+        for ((easyHandle, pending) in pendingWebSocketSends.entries.toList()) {
+            continueWebSocketSend(easyHandle, pending)
         }
     }
 
-    private fun trySendWebSocketFrame(
-        easyHandle: EasyHandle,
-        flags: Int,
-        data: ByteArray,
-    ) = memScoped {
-        var offset = 0
+    private fun continueWebSocketSend(easyHandle: EasyHandle, pending: PendingWebSocketSend) {
+        try {
+            if (!trySendWebSocketFrame(easyHandle, pending)) return
+            pendingWebSocketSends.remove(easyHandle)
+            pending.completionHandler.complete(Unit)
+        } catch (cause: Throwable) {
+            removeEasyHandle(easyHandle, cause)
+            pending.completionHandler.completeExceptionally(cause)
+        }
+    }
+
+    private fun failPendingWebSocketSend(easyHandle: EasyHandle, cause: Throwable?) {
+        val completionHandler = pendingWebSocketSends.remove(easyHandle)?.completionHandler ?: return
+        if (cause == null) completionHandler.complete(Unit) else completionHandler.completeExceptionally(cause)
+    }
+
+    /**
+     * Writes the remaining part of the frame.
+     *
+     * @return `true` if the whole frame is written, `false` if the socket is not writable yet (`CURLE_AGAIN`).
+     */
+    private fun trySendWebSocketFrame(easyHandle: EasyHandle, pending: PendingWebSocketSend): Boolean = memScoped {
+        val data = pending.data
         val sent = alloc<size_tVar>()
         data.usePinned { pinned ->
             while (true) {
+                val offset = pending.offset
                 val bufferStart = if (data.isNotEmpty()) pinned.addressOf(offset) else null
                 val remaining = if (data.isNotEmpty()) data.size - offset else 0
+
+                val isContinuation = pending.offset > 0
+                val flags = if (isContinuation) pending.flags or CURLWS_OFFSET else pending.flags
+                val flagSize = if (isContinuation) 0 else data.size.convert<Long>()
+                sent.value = 0u
 
                 val status = curl_ws_send(
                     curl = easyHandle,
                     buffer_arg = bufferStart,
                     buflen = remaining.convert(),
                     sent = sent.ptr,
-                    fragsize = 0,
+                    fragsize = flagSize,
                     flags = flags.convert(),
                 )
 
+                pending.offset += sent.value.toInt()
                 when (status) {
-                    CURLE_OK -> {
-                        offset += sent.value.toInt()
-                        if (data.isEmpty() || offset == data.size) break
-                    }
-
-                    // TODO: Handle CURLE_AGAIN
+                    CURLE_OK -> if (data.isEmpty() || pending.offset == data.size) return@memScoped true
+                    CURLE_AGAIN -> return@memScoped false
                     else -> status.verify()
                 }
             }
         }
+        false
     }
 
     private fun unpauseEasyHandle(easyHandle: EasyHandle) {
@@ -465,6 +518,7 @@ internal class CurlMultiApiHandler : Closeable {
 
     private companion object {
         private const val DEFAULT_POLL_TIMEOUT_MS = 100
+        private const val PENDING_SEND_POLL_TIMEOUT_MS = 10
         val pollTimeout by lazy { getenv("KTOR_CURL_POLL_TIMEOUT")?.toKString()?.toInt() ?: DEFAULT_POLL_TIMEOUT_MS }
     }
 }

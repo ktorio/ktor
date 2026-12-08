@@ -30,6 +30,12 @@ internal fun Application.webSockets() {
                     }
                 }
             }
+            webSocket("size") {
+                maxFrameSize = Long.MAX_VALUE
+                for (frame in incoming) {
+                    send(Frame.Text("${frame.data.size}"))
+                }
+            }
             webSocket("receive-backpressure") {
                 for (i in 0..1000) {
                     send(Frame.Text("Hello $i"))
