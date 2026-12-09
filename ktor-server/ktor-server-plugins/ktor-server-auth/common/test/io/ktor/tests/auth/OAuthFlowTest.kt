@@ -17,9 +17,9 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.server.testing.*
-import io.ktor.util.*
 import io.ktor.utils.io.*
 import kotlinx.serialization.Serializable
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -58,18 +58,23 @@ class OAuthFlowTest {
             }
         }
 
-    private fun ApplicationTestBuilder.mockOAuthServices(accessToken: String = "test_token") {
+    private fun ApplicationTestBuilder.mockOAuthServices(
+        accessToken: String = "test_token",
+        redirectUris: MutableList<String>? = null,
+    ) {
         externalServices {
             hosts("http://oauth.test") {
                 routing {
                     get("/authorize") {
                         val state = call.parameters["state"]!!
+                        redirectUris?.add(call.parameters["redirect_uri"].orEmpty())
                         call.respondText(
                             "code=test_code&state=$state",
                             ContentType.Application.FormUrlEncoded
                         )
                     }
                     post("/token") {
+                        redirectUris?.add(call.receiveParameters()["redirect_uri"].orEmpty())
                         call.respondText(
                             "access_token=$accessToken&token_type=bearer",
                             ContentType.Application.FormUrlEncoded
@@ -363,7 +368,7 @@ class OAuthFlowTest {
 
         val response = performOAuthFlow(testClient)
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals("Basic " + "test-client-id:test-client-secret".encodeBase64(), tokenAuthHeader)
+        assertEquals("Basic " + Base64.encode("test-client-id:test-client-secret".encodeToByteArray()), tokenAuthHeader)
         assertNull(tokenBodyClientSecret, "client_secret must not be sent in the body when Basic auth is used")
     }
 
@@ -548,5 +553,47 @@ class OAuthFlowTest {
         val response = performOAuthFlow(testClient)
         assertEquals(HttpStatusCode.InternalServerError, response.status)
         assertEquals(0, unauthorizedCalls)
+    }
+
+    private fun providerSettings(name: String = "google") = OAuthServerSettings.OAuth2ServerSettings(
+        name = name,
+        authorizeUrl = "http://oauth.test/authorize",
+        accessTokenUrl = "http://oauth.test/token",
+        clientId = "test-client-id",
+        clientSecret = "test-client-secret",
+        requestMethod = HttpMethod.Post,
+    )
+
+    private fun oauthWithCallbackPath(testClient: HttpClient, loginPath: String, callbackPath: String) =
+        oauth2("social") {
+            client = testClient
+            settings = providerSettings()
+            this.loginPath = loginPath
+            callback(callbackPath) { call.respondText("done") }
+        }
+
+    @Test
+    fun `login redirect and token request use the substituted callback path`() = testApplication {
+        val testClient = createClient { install(HttpCookies) }
+        val scheme = oauthWithCallbackPath(testClient, "/login/{provider}", "/callback/{provider}")
+        val redirectUris = mutableListOf<String>()
+        mockOAuthServices(redirectUris = redirectUris)
+        routing { install(scheme) }
+
+        val response = performOAuthFlow(testClient, loginPath = "/login/google", callbackPath = "/callback/google")
+
+        assertEquals("done", response.bodyAsText())
+        assertEquals(List(2) { "http://localhost/callback/google" }, redirectUris)
+    }
+
+    @Test
+    fun `callback path parameter missing from the login request fails`() = testApplication {
+        val testClient = createClient { install(HttpCookies) }
+        val scheme = oauthWithCallbackPath(testClient, "/login", "/callback/{id}")
+        mockOAuthServices()
+        routing { install(scheme) }
+
+        val response = testClient.get("/login")
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
     }
 }
