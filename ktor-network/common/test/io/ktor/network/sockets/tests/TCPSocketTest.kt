@@ -4,6 +4,7 @@
 
 package io.ktor.network.sockets.tests
 
+import io.ktor.network.selector.*
 import io.ktor.network.sockets.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.CancellationException
@@ -307,22 +308,26 @@ class TCPSocketTest {
 
     @Test
     fun testServerWriteToClosedConnectionFails() = testSockets { selector ->
-        val tcp = aSocket(selector).tcp()
-        tcp.bind("127.0.0.1", port = 0).use { server ->
+        aSocket(selector).tcp().bind("127.0.0.1", port = 0).use { server ->
             val serverConnectionPromise = async {
                 server.accept()
             }
 
-            tcp.connect("127.0.0.1", port = server.port).use { clientConnection ->
-                serverConnectionPromise.await().use { serverConnection ->
-                    clientConnection.close()
-                    val output = serverConnection.openWriteChannel(autoFlush = true)
-                    // Same as testWriteToClosedConnectionFails, but writing from the accepted socket.
-                    assertFails {
-                        repeat(100) {
-                            output.writeStringUtf8("ping\n")
-                            delay(50)
-                        }
+            // The client gets its own selector, closed together with it. On the JVM a socket registered with a
+            // selector is only fully closed once the selector releases it, and until then writes to it succeed.
+            val serverConnection = SelectorManager().use { clientSelector ->
+                aSocket(clientSelector).tcp().connect("127.0.0.1", port = server.port).use {
+                    serverConnectionPromise.await()
+                }
+            }
+
+            serverConnection.use {
+                val output = serverConnection.openWriteChannel(autoFlush = true)
+                // Same as testWriteToClosedConnectionFails, but writing from the accepted socket.
+                assertFails {
+                    repeat(100) {
+                        output.writeStringUtf8("ping\n")
+                        delay(50)
                     }
                 }
             }
