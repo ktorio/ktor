@@ -1,0 +1,2 @@
+io.ktor:ktor-client-webrtc-rs-jvm/.jar,.module,.pom,darwin-aarch64.jar,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc-rs/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

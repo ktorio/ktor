@@ -1,0 +1,3 @@
+io.ktor:ktor-client-js-js/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-js-wasm-js/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-js/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

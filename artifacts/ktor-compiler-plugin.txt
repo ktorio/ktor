@@ -1,0 +1,1 @@
+io.ktor:ktor-compiler-plugin/.jar,.module,.pom,javadoc.jar,sources.jar,test-fixtures-sources.jar,test-fixtures.jar
