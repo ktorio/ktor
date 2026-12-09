@@ -61,6 +61,8 @@ public class ContentType private constructor(
 
     /**
      * Creates a copy of `this` type with subtype "*"
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.ContentType.withoutSubtype)
      */
     public fun withoutSubtype(): ContentType = when {
         contentSubtype == "*" -> this
