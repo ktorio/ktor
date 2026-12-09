@@ -295,16 +295,13 @@ class TCPSocketTest {
     @Test
     fun testWriteToClosedConnectionFails() = testSockets { selector ->
         val tcp = aSocket(selector).tcp()
-        val server: ServerSocket = tcp.bind("127.0.0.1", port = 0)
-
-        try {
+        tcp.bind("127.0.0.1", port = 0).use { server ->
             val serverConnectionPromise = async {
                 server.accept()
             }
 
-            val clientConnection = tcp.connect("127.0.0.1", port = server.port)
-            serverConnectionPromise.await().close()
-            try {
+            tcp.connect("127.0.0.1", port = server.port).use { clientConnection ->
+                serverConnectionPromise.await().close()
                 val output = clientConnection.openWriteChannel(autoFlush = true)
                 // The first writes after the peer closed the connection can still succeed. A later one must fail
                 // with an exception instead of SIGPIPE killing the process on Kotlin/Native.
@@ -314,41 +311,31 @@ class TCPSocketTest {
                         delay(50)
                     }
                 }
-            } finally {
-                clientConnection.close()
             }
-        } finally {
-            server.close()
         }
     }
 
     @Test
     fun testServerWriteToClosedConnectionFails() = testSockets { selector ->
         val tcp = aSocket(selector).tcp()
-        val server: ServerSocket = tcp.bind("127.0.0.1", port = 0)
-
-        try {
+        tcp.bind("127.0.0.1", port = 0).use { server ->
             val serverConnectionPromise = async {
                 server.accept()
             }
 
-            val clientConnection = tcp.connect("127.0.0.1", port = server.port)
-            val serverConnection = serverConnectionPromise.await()
-            clientConnection.close()
-            try {
-                val output = serverConnection.openWriteChannel(autoFlush = true)
-                // Same as testWriteToClosedConnectionFails, but writing from the accepted socket.
-                assertFails {
-                    repeat(100) {
-                        output.writeStringUtf8("ping\n")
-                        delay(50)
+            tcp.connect("127.0.0.1", port = server.port).use { clientConnection ->
+                serverConnectionPromise.await().use { serverConnection ->
+                    clientConnection.close()
+                    val output = serverConnection.openWriteChannel(autoFlush = true)
+                    // Same as testWriteToClosedConnectionFails, but writing from the accepted socket.
+                    assertFails {
+                        repeat(100) {
+                            output.writeStringUtf8("ping\n")
+                            delay(50)
+                        }
                     }
                 }
-            } finally {
-                serverConnection.close()
             }
-        } finally {
-            server.close()
         }
     }
 
