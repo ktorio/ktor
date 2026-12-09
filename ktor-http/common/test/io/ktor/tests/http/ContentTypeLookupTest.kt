@@ -127,5 +127,7 @@ class ContentTypeLookupTest {
         assertTrue("jpeg" in extensions)
         assertTrue("heic" in extensions)
         assertEquals(1, extensions.count { it == "bmp" })
+
+        assertTrue(ContentType.Any.fileExtensions().isEmpty())
     }
 }
