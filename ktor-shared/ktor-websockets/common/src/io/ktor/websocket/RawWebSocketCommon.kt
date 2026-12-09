@@ -59,29 +59,29 @@ internal class RawWebSocketCommon(
     override val extensions: List<WebSocketExtension<*>> get() = emptyList()
 
     private val writerJob = launch(context = CoroutineName("ws-writer"), start = CoroutineStart.ATOMIC) {
-        var lastDataFrameType: FrameType? = null
+        var continuedDataFrameType: FrameType? = null
         try {
             mainLoop@ while (true) {
                 when (val message = _outgoing.receive()) {
                     is Frame -> {
-                        val opcode = when (lastDataFrameType) {
+                        val opcode = when (continuedDataFrameType) {
                             null -> {
                                 if (!message.fin && !message.frameType.controlFrame) {
-                                    lastDataFrameType = message.frameType
+                                    continuedDataFrameType = message.frameType
                                 }
                                 message.frameType.opcode
                             }
 
                             message.frameType -> {
                                 if (message.fin) {
-                                    lastDataFrameType = null
+                                    continuedDataFrameType = null
                                 }
                                 0
                             }
 
                             else -> {
-                                if (!message.frameType.controlFrame) {
-                                    throw IllegalStateException("Can't continue with different data frame opcode")
+                                require(message.frameType.controlFrame) {
+                                    "Cannot continue $continuedDataFrameType frame with ${message.frameType}"
                                 }
                                 message.frameType.opcode
                             }

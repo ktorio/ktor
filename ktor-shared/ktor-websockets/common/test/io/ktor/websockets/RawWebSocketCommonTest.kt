@@ -213,10 +213,10 @@ class RawWebSocketCommonTest {
         val expectedFirstFrame = byteArrayOf(0x01, 0x05, *"Hello".encodeToByteArray())
         assertContentEquals(expectedFirstFrame, wireBytes)
 
-        val error = assertFailsWith<IllegalStateException> {
+        val error = assertFailsWith<IllegalArgumentException> {
             ws.send(Frame.Text("after"))
         }
-        assertEquals("Can't continue with different data frame opcode", error.message)
+        assertEquals("Cannot continue TEXT frame with BINARY", error.message)
     }
 
     @Test
