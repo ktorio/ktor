@@ -92,8 +92,13 @@ private class CompressedWriteChannelResponse(
 
     override suspend fun writeTo(channel: ByteWriteChannel) {
         coroutineScope {
-            encoder.encode(channel, coroutineContext + encoderContext).use {
-                original.writeTo(this)
+            val encoded = encoder.encode(channel, coroutineContext + encoderContext)
+            try {
+                original.writeTo(encoded)
+                encoded.flushAndClose()
+            } catch (cause: Throwable) {
+                encoded.cancel(cause)
+                throw cause
             }
         }
     }

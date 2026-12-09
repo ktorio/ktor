@@ -212,12 +212,12 @@ class CompressionAcceptEncodingTest {
             when (expectedEncoding) {
                 "gzip" -> {
                     assertEquals(expectedContent, response.readGzip())
-                    assertNull(response.headers[HttpHeaders.ContentLength])
+                    assertNotNull(response.headers[HttpHeaders.ContentLength])
                 }
 
                 "deflate" -> {
                     assertEquals(expectedContent, response.readDeflate())
-                    assertNull(response.headers[HttpHeaders.ContentLength])
+                    assertNotNull(response.headers[HttpHeaders.ContentLength])
                 }
 
                 else -> fail("unexpected encoding $expectedEncoding")

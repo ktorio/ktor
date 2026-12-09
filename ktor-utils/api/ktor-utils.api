@@ -176,9 +176,13 @@ public final class io/ktor/util/DeflateEncoder : io/ktor/util/ContentEncoder, io
 }
 
 public final class io/ktor/util/DeflaterKt {
+	public static final fun deflated (Lio/ktor/utils/io/ByteReadChannel;ZILio/ktor/utils/io/pool/ObjectPool;Lkotlin/coroutines/CoroutineContext;)Lio/ktor/utils/io/ByteReadChannel;
 	public static final fun deflated (Lio/ktor/utils/io/ByteReadChannel;ZLio/ktor/utils/io/pool/ObjectPool;Lkotlin/coroutines/CoroutineContext;)Lio/ktor/utils/io/ByteReadChannel;
+	public static final fun deflated (Lio/ktor/utils/io/ByteWriteChannel;ZILio/ktor/utils/io/pool/ObjectPool;Lkotlin/coroutines/CoroutineContext;)Lio/ktor/utils/io/ByteWriteChannel;
 	public static final fun deflated (Lio/ktor/utils/io/ByteWriteChannel;ZLio/ktor/utils/io/pool/ObjectPool;Lkotlin/coroutines/CoroutineContext;)Lio/ktor/utils/io/ByteWriteChannel;
+	public static synthetic fun deflated$default (Lio/ktor/utils/io/ByteReadChannel;ZILio/ktor/utils/io/pool/ObjectPool;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/ktor/utils/io/ByteReadChannel;
 	public static synthetic fun deflated$default (Lio/ktor/utils/io/ByteReadChannel;ZLio/ktor/utils/io/pool/ObjectPool;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/ktor/utils/io/ByteReadChannel;
+	public static synthetic fun deflated$default (Lio/ktor/utils/io/ByteWriteChannel;ZILio/ktor/utils/io/pool/ObjectPool;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/ktor/utils/io/ByteWriteChannel;
 	public static synthetic fun deflated$default (Lio/ktor/utils/io/ByteWriteChannel;ZLio/ktor/utils/io/pool/ObjectPool;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/ktor/utils/io/ByteWriteChannel;
 }
 
@@ -204,6 +208,8 @@ public final class io/ktor/util/Encoder$DefaultImpls {
 }
 
 public final class io/ktor/util/EncodersJvmKt {
+	public static final fun Deflate (I)Lio/ktor/util/Encoder;
+	public static final fun GZip (I)Lio/ktor/util/Encoder;
 	public static final fun getDeflate ()Lio/ktor/util/Encoder;
 	public static final fun getGZip ()Lio/ktor/util/Encoder;
 }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.RawSource
+import kotlinx.io.buffered
 import kotlinx.io.readByteArray
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
@@ -83,6 +84,17 @@ class RawSourceChannelTest {
         val channel = ByteReadChannel(sourceOf(ByteArray(10) { it.toByte() }), EmptyCoroutineContext)
 
         assertContentEquals(ByteArray(10) { it.toByte() }, channel.readBuffer().readByteArray())
+    }
+
+    @Test
+    fun `cancelling an exhausted source-backed channel closes the source`() = runTest {
+        val source = TrackingSource(sourceOf(ByteArray(10)))
+        val channel = ByteReadChannel(source.buffered())
+
+        channel.readBuffer().readByteArray()
+        channel.cancel()
+
+        assertTrue(source.isClosed, "the source should be closed when the channel is cancelled")
     }
 
     @Test

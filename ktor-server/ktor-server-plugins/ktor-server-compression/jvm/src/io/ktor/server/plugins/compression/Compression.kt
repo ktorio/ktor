@@ -217,7 +217,9 @@ private suspend fun ContentDecoding.Context.decode(
 
 private class AcceptedEncoder(val config: CompressionEncoderConfig, val quality: Double)
 
-private fun ContentEncoding.Context.encode(call: PipelineCall, options: CompressionOptions) {
+private const val MAX_IN_MEMORY_COMPRESSION_SIZE = 256L * 1024
+
+private suspend fun ContentEncoding.Context.encode(call: PipelineCall, options: CompressionOptions) {
     if (call.response.isSSEResponse()) {
         LOGGER.trace { "Skip compression for sse response ${call.request.uri} " }
         return
@@ -273,8 +275,47 @@ private fun ContentEncoding.Context.encode(call: PipelineCall, options: Compress
 
         LOGGER.trace { "Encoding body for ${call.request.uri} using ${encoderOptions.encoder.name}." }
 
-        return@transformBody message.compressed(encoderOptions.encoder, call.coroutineContext)
+        val encoder = encoderOptions.encoder
+        if (message is OutgoingContent.ByteArrayContent &&
+            message.contentLength?.let { it in 0..MAX_IN_MEMORY_COMPRESSION_SIZE } == true
+        ) {
+            val bytes = message.bytes()
+            if (bytes.size <= MAX_IN_MEMORY_COMPRESSION_SIZE) {
+                val compressedBytes = encoder.encode(ByteReadChannel(bytes), call.coroutineContext).toByteArray()
+                return@transformBody CompressedByteArrayContent(message, encoder, compressedBytes)
+            }
+        }
+
+        return@transformBody message.compressed(encoder, call.coroutineContext)
     }
+}
+
+private class CompressedByteArrayContent(
+    private val original: OutgoingContent,
+    private val encoder: ContentEncoder,
+    private val compressedBytes: ByteArray
+) : OutgoingContent.ByteArrayContent() {
+    override fun bytes(): ByteArray = compressedBytes
+
+    override val headers by lazy(LazyThreadSafetyMode.NONE) {
+        Headers.build {
+            appendFiltered(original.headers) { name, _ -> !name.equals(HttpHeaders.ContentLength, true) }
+            append(HttpHeaders.ContentEncoding, encoder.name)
+            append(
+                HttpHeaders.Vary,
+                original.headers[HttpHeaders.Vary]?.plus(", ${HttpHeaders.AcceptEncoding}")
+                    ?: HttpHeaders.AcceptEncoding
+            )
+        }
+    }
+
+    override val contentType: ContentType? get() = original.contentType
+    override val status: HttpStatusCode? get() = original.status
+    override val contentLength: Long get() = compressedBytes.size.toLong()
+
+    override fun <T : Any> getProperty(key: AttributeKey<T>): T? = original.getProperty(key)
+
+    override fun <T : Any> setProperty(key: AttributeKey<T>, value: T?) = original.setProperty(key, value)
 }
 
 private fun PipelineResponse.isSSEResponse(): Boolean {

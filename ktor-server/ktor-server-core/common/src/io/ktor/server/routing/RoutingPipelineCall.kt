@@ -6,6 +6,7 @@ package io.ktor.server.routing
 
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.engine.BaseApplicationResponse
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.util.*
@@ -81,6 +82,7 @@ public class RoutingPipelineRequest(
 ) : PipelineRequest by engineRequest {
     // The application's pipeline stands for a route that adds nothing: the engine request's runs instead
     private val routePipeline = pipeline.takeUnless { it === call.application.receivePipeline }
+    private var pipelineCopy: ApplicationReceivePipeline? = null
 
     @Deprecated(
         "A call's own receive pipeline will be removed. Intercept the application's or a route's instead, " +
@@ -88,10 +90,16 @@ public class RoutingPipelineRequest(
     )
     @Suppress("DEPRECATION")
     override val pipeline: ApplicationReceivePipeline
-        get() = routePipeline ?: engineRequest.pipeline
+        get() = pipelineCopy ?: ApplicationReceivePipeline(call.application.developmentMode).apply {
+            resetFrom(routePipeline ?: engineRequest.pipeline)
+        }.also { pipelineCopy = it }
 
     override suspend fun execute(call: PipelineCall, subject: Any): Any =
-        if (routePipeline != null) routePipeline.execute(call, subject) else engineRequest.execute(call, subject)
+        pipelineCopy?.execute(call, subject)
+            ?: (
+                routePipeline?.execute(call, subject)
+                    ?: engineRequest.execute(call, subject)
+                )
 }
 
 /**
@@ -105,6 +113,7 @@ public class RoutingPipelineResponse(
     public val engineResponse: PipelineResponse
 ) : PipelineResponse by engineResponse {
     private val routePipeline = pipeline.takeUnless { it === call.application.sendPipeline }
+    private var pipelineCopy: ApplicationSendPipeline? = null
 
     @Deprecated(
         "A call's own send pipeline will be removed. Intercept the application's or a route's instead, " +
@@ -112,8 +121,17 @@ public class RoutingPipelineResponse(
     )
     @Suppress("DEPRECATION")
     override val pipeline: ApplicationSendPipeline
-        get() = routePipeline ?: engineResponse.pipeline
+        get() = pipelineCopy ?: ApplicationSendPipeline(call.application.developmentMode).apply {
+            resetFrom(routePipeline ?: engineResponse.pipeline)
+        }.also { copy ->
+            pipelineCopy = copy
+            (engineResponse as? BaseApplicationResponse)?.callPipeline = copy
+        }
 
     override suspend fun execute(call: PipelineCall, subject: Any): Any =
-        if (routePipeline != null) routePipeline.execute(call, subject) else engineResponse.execute(call, subject)
+        pipelineCopy?.execute(call, subject)
+            ?: (
+                routePipeline?.execute(call, subject)
+                    ?: engineResponse.execute(call, subject)
+                )
 }
