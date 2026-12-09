@@ -108,33 +108,34 @@ if [ "$TARGET_STATE" = "Fixed" ]; then
         done
     done
 
-    IDS_TO_FIX=""
+    KNOWN_IDS=""
     for ISSUE_ID in $IDS; do
         if ! fetch_issue "$ISSUE_ID"; then
             continue
         fi
+        KNOWN_IDS="${KNOWN_IDS:+$KNOWN_IDS }$ISSUE_ID"
 
+        # A fixed issue stays selected. A merge adds the PR milestone to its Target release.
         STATE=$(jq -r '.customFields[] | select(.name == "State") | .value.name // empty' <<<"$BODY")
         if [ "$STATE" = "Fixed" ]; then
-            echo "$ISSUE_ID is already in state 'Fixed', skipping"
             continue
         fi
-        IDS_TO_FIX="${IDS_TO_FIX:+$IDS_TO_FIX }$ISSUE_ID"
 
         ISSUE_TYPE=$(jq -r '.customFields[] | select(.name == "Type") | .value.name // empty' <<<"$BODY")
         case "$ISSUE_TYPE" in
             Bug|Feature|Task|"Security Problem"|Improvement)
-                if jq -e 'any(.customFields[]; .name == "Target release" and .value == null)' \
+                # An empty Target release is null in a single-value field and [] in a multi-value field.
+                if jq -e 'any(.customFields[]; .name == "Target release" and (.value == null or .value == []))' \
                     <<<"$BODY" > /dev/null; then
                     NEEDS_RELEASE=true
                 fi
                 ;;
         esac
     done
-    IDS="$IDS_TO_FIX"
+    IDS="$KNOWN_IDS"
 fi
 
 IDS=$(xargs <<<"$IDS")
 echo "ids=$IDS" >>"$GITHUB_OUTPUT"
 echo "needs_release=$NEEDS_RELEASE" >>"$GITHUB_OUTPUT"
-echo "Issues to move to $TARGET_STATE: ${IDS:-none}"
+echo "Selected issues for $TARGET_STATE: ${IDS:-none}"

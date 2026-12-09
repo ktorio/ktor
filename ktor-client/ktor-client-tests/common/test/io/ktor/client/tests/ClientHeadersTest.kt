@@ -107,6 +107,23 @@ class ClientHeadersTest : ClientLoader(timeout = 30.seconds) {
         }
     }
 
+    @Test
+    fun `lowercase unsafe headers are rejected`() = clientTests {
+        test { client ->
+            val cause = assertFailsWith<UnsafeHeaderException> {
+                client.get("$TEST_SERVER/headers") {
+                    header("transfer-encoding", "chunked")
+                    header("upgrade", "upgrade")
+                }
+            }
+
+            assertEquals(
+                "Header(s) [transfer-encoding, upgrade] are controlled by the engine and cannot be set explicitly",
+                cause.message
+            )
+        }
+    }
+
     // Fails on Java before 19 because of https://bugs.openjdk.org/browse/JDK-8283544
     @Test
     fun testRequestHasContentLength() = clientTests(except("Java")) {
@@ -160,15 +177,43 @@ class ClientHeadersTest : ClientLoader(timeout = 30.seconds) {
         }
     }
 
-    // The Js engine can't stream a request body, so it buffers the source and always knows its size
+    // The Js and DarwinLegacy engines can't stream a request body, so they buffer the source and always know its size
     @Test
-    fun `raw source body of unknown size is sent without Content-Length`() = clientTests(except("web:Js")) {
+    fun `raw source body of unknown size is sent without Content-Length`() = clientTests(
+        except("web:Js", "DarwinLegacy")
+    ) {
         test { client ->
             val response = client.post("$TEST_SERVER/echo/headers") {
                 setBody(rawSourceOf("Hello"))
             }.bodyAsText()
 
             assertTrue("Shouldn't send a Content-Length of unknown size") { "content-length" !in response }
+        }
+    }
+
+    @Test
+    fun `lowercase content headers are sent once`() = clientTests {
+        test { client ->
+            val body = client.post("$TEST_SERVER/echo/headers") {
+                header("content-type", "application/json")
+                header("content-length", "5")
+                setBody("Hello".encodeToByteArray())
+            }.bodyAsText().lines()
+
+            assertContains(body, "content-type: [application/json]")
+            assertContains(body, "content-length: [5]")
+        }
+    }
+
+    @Test
+    fun `lowercase expect header is sent once`() = clientTests(except("Js")) {
+        test { client ->
+            val body = client.post("$TEST_SERVER/echo/headers") {
+                header("expect", "100-continue")
+                setBody("Hello")
+            }.bodyAsText().lines()
+
+            assertTrue(body.count { it.startsWith("expect:") } <= 1, body.joinToString("\n"))
         }
     }
 }

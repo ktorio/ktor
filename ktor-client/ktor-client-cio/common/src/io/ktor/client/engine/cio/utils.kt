@@ -52,10 +52,11 @@ internal suspend fun writeHeaders(
     val responseEncoding = contentBody.headers[HttpHeaders.TransferEncoding]
     val chunked = isChunked(contentLength, responseEncoding, contentEncoding)
     val expected = headers[HttpHeaders.Expect]
+    val tunneled = overProxy && url.protocol.isSecure()
 
     try {
         val normalizedUrl = if (url.rawSegments.isEmpty()) URLBuilder(url).apply { encodedPath = "/" }.build() else url
-        val urlString = if (overProxy) normalizedUrl.toString() else normalizedUrl.fullPath
+        val urlString = if (overProxy && !tunneled) normalizedUrl.toString() else normalizedUrl.fullPath
 
         builder.requestLine(method, urlString, HttpProtocolVersion.HTTP_1_1.toString())
         // this will only add the port to the host header if the port is non-standard for the protocol
@@ -76,7 +77,10 @@ internal suspend fun writeHeaders(
         }
 
         mergeHeaders(headers, body) { key, value ->
-            if (key == HttpHeaders.ContentLength || key == HttpHeaders.Expect) return@mergeHeaders
+            if (key == HttpHeaders.ContentLength || key.equals(HttpHeaders.Expect, ignoreCase = true)) {
+                return@mergeHeaders
+            }
+            if (tunneled && key.equals(HttpHeaders.ProxyAuthorization, ignoreCase = true)) return@mergeHeaders
 
             builder.headerLine(key, value)
         }
@@ -237,9 +241,6 @@ internal suspend fun startTunnel(
         builder.headerLine("Proxy-Connection", "Keep-Alive") // For HTTP/1.0 proxies like Squid.
         request.headers[HttpHeaders.UserAgent]?.let {
             builder.headerLine(HttpHeaders.UserAgent, it)
-        }
-        request.headers[HttpHeaders.ProxyAuthenticate]?.let {
-            builder.headerLine(HttpHeaders.ProxyAuthenticate, it)
         }
         request.headers[HttpHeaders.ProxyAuthorization]?.let {
             builder.headerLine(HttpHeaders.ProxyAuthorization, it)

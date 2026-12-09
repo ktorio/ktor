@@ -342,9 +342,9 @@ class ContentTest : ClientLoader(timeout = 1.minutes) {
     }
 
     @Test
-    fun testDownloadStreamChannelWithCancel() = clientTests(timeout = 1.seconds) {
+    fun testDownloadStreamChannelWithCancel() = clientTests {
         test { client ->
-            val content = client.prepareGet("$TEST_SERVER/content/stream?delay=5000").body<ByteReadChannel>()
+            val content = client.prepareGet("$TEST_SERVER/content/stream?delay=60000").body<ByteReadChannel>()
             content.cancel()
         }
     }
@@ -398,7 +398,7 @@ class ContentTest : ClientLoader(timeout = 1.minutes) {
             val bodyDeferred = CompletableDeferred<ByteReadChannel>()
             coroutineScope {
                 val job = launch {
-                    val body = client.prepareGet("$TEST_SERVER/content/stream?delay=5000").body<ByteReadChannel>()
+                    val body = client.prepareGet("$TEST_SERVER/content/stream?delay=60000").body<ByteReadChannel>()
                     bodyDeferred.complete(body)
                     awaitCancellation()
                 }

@@ -1142,7 +1142,7 @@ private fun Route.staticContentRoute(
     remotePath: String,
     autoHead: Boolean,
     handler: suspend (ApplicationCall).() -> Unit
-) = createChild(TailcardSelector).apply {
+) = createChild(StaticContentSelector).apply {
     route(remotePath) {
         route("{$pathParameterName...}") {
             get {
@@ -1461,16 +1461,4 @@ public interface FileSystemPaths {
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.http.content.FileSystemPaths.getPath)
      */
     public fun getPath(first: String, vararg more: String): Path
-}
-
-// Adds lower priority to the route so that it can be used as a fallback
-private object TailcardSelector : RouteSelector() {
-
-    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
-        RouteSelectorEvaluation.Success(quality = RouteSelectorEvaluation.qualityTailcard)
-
-    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
-        tryEvaluate(context, segmentIndex)
-
-    override fun toString(): String = "(static-content)"
 }

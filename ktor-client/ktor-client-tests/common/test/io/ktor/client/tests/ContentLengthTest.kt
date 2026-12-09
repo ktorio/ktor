@@ -15,16 +15,13 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
-// KTOR-10111: CIO adds Content-Length: 0 to 204 responses, so use Netty listener.
-private const val NETTY_TEST_SERVER = "http://127.0.0.1:8084"
-
 class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
 
     // KTOR-8377: Browser engines remove Content-Length from GET responses.
     @Test
     fun `response body matches content length`() = clientTests(except("web.browser:*")) {
         test { client ->
-            client.get("$NETTY_TEST_SERVER/content/hello")
+            client.get("$TEST_SERVER/content/hello")
                 .assertResponse(HttpStatusCode.OK, contentLength = 5, content = "hello")
         }
     }
@@ -32,7 +29,7 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
     @Test
     fun `response without content length is read to completion`() = clientTests {
         test { client ->
-            client.get("$NETTY_TEST_SERVER/content/chunked-data?size=1000")
+            client.get("$TEST_SERVER/content/chunked-data?size=1000")
                 .assertResponse(HttpStatusCode.OK, content = "x".repeat(1000))
         }
     }
@@ -40,20 +37,17 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
     @Test
     fun `HEAD response ignores representation content length`() = clientTests {
         test { client ->
-            client.head("$NETTY_TEST_SERVER/content/no-body?length=150")
+            client.head("$TEST_SERVER/content/no-body?length=150")
                 .assertResponse(HttpStatusCode.OK, contentLength = 150)
         }
     }
 
-    // KTOR-9936: JVM and Native validate representation length against the empty body.
     // KTOR-9937: OkHttp waits for the representation bytes on a keep-alive connection.
     // KTOR-8377: Browser engines remove Content-Length from GET responses.
     @Test
-    fun `304 response ignores representation content length`() = clientTests(
-        except("web.browser:*", "jvm:*", "native:*")
-    ) {
+    fun `304 response ignores representation content length`() = clientTests(except("web.browser:*", "OkHttp")) {
         test { client ->
-            client.get("$NETTY_TEST_SERVER/content/no-body?status=304&length=150")
+            client.get("$TEST_SERVER/content/no-body?status=304&length=150")
                 .assertResponse(HttpStatusCode.NotModified, contentLength = 150)
         }
     }
@@ -65,7 +59,7 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
         except("web.browser:*", "OkHttp")
     ) {
         test { client ->
-            client.prepareGet("$NETTY_TEST_SERVER/content/no-body?status=304&length=150").execute { response ->
+            client.prepareGet("$TEST_SERVER/content/no-body?status=304&length=150").execute { response ->
                 response.assertResponse(HttpStatusCode.NotModified, contentLength = 150, content = null)
                 assertContentEquals(byteArrayOf(), response.bodyAsChannel().toByteArray())
             }
@@ -76,7 +70,7 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
     @Test
     fun `204 response has no content length or body`() = clientTests(except("Java")) {
         test { client ->
-            client.get("$NETTY_TEST_SERVER/content/no-body?status=204")
+            client.get("$TEST_SERVER/content/no-body?status=204")
                 .assertResponse(HttpStatusCode.NoContent)
         }
     }
@@ -84,7 +78,7 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
     @Test
     fun `HEAD response preserves representation length and encoding`() = clientTests {
         test { client ->
-            client.head("$NETTY_TEST_SERVER/content/no-body?length=150&encoding=gzip")
+            client.head("$TEST_SERVER/content/no-body?length=150&encoding=gzip")
                 .assertResponse(HttpStatusCode.OK, contentLength = 150, encoding = "gzip")
         }
     }
