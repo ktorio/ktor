@@ -1,0 +1,87 @@
+// Klib ABI Dump
+// Targets: [androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86, iosArm64, iosSimulatorArm64, iosX64, js, linuxArm64, linuxX64, macosArm64, macosX64, mingwX64, tvosArm64, tvosSimulatorArm64, tvosX64, wasmJs, watchosArm32, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64, watchosX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.ktor:ktor-server-concurrency-limit>
+final class io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitConfig { // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitConfig|null[0]
+    constructor <init>() // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitConfig.<init>|<init>(){}[0]
+
+    final fun global(kotlin/Function1<io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig, kotlin/Unit>) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitConfig.global|global(kotlin.Function1<io.ktor.server.plugins.concurrencylimit.ConcurrencyLimitProviderConfig,kotlin.Unit>){}[0]
+    final fun register(io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName = ..., kotlin/Function1<io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig, kotlin/Unit>) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitConfig.register|register(io.ktor.server.plugins.concurrencylimit.ConcurrencyLimitName;kotlin.Function1<io.ktor.server.plugins.concurrencylimit.ConcurrencyLimitProviderConfig,kotlin.Unit>){}[0]
+}
+
+final class io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig { // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig|null[0]
+    final var maxConcurrent // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.maxConcurrent|{}maxConcurrent[0]
+        final fun <get-maxConcurrent>(): kotlin/Int // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.maxConcurrent.<get-maxConcurrent>|<get-maxConcurrent>(){}[0]
+        final fun <set-maxConcurrent>(kotlin/Int) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.maxConcurrent.<set-maxConcurrent>|<set-maxConcurrent>(kotlin.Int){}[0]
+    final var maxWaitTime // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.maxWaitTime|{}maxWaitTime[0]
+        final fun <get-maxWaitTime>(): kotlin.time/Duration // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.maxWaitTime.<get-maxWaitTime>|<get-maxWaitTime>(){}[0]
+        final fun <set-maxWaitTime>(kotlin.time/Duration) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.maxWaitTime.<set-maxWaitTime>|<set-maxWaitTime>(kotlin.time.Duration){}[0]
+    final var retryAfter // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.retryAfter|{}retryAfter[0]
+        final fun <get-retryAfter>(): kotlin.time/Duration? // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.retryAfter.<get-retryAfter>|<get-retryAfter>(){}[0]
+        final fun <set-retryAfter>(kotlin.time/Duration?) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.retryAfter.<set-retryAfter>|<set-retryAfter>(kotlin.time.Duration?){}[0]
+
+    final fun onRejected(kotlin.coroutines/SuspendFunction2<io.ktor.server.application/ApplicationCall, io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter, kotlin/Unit>) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.onRejected|onRejected(kotlin.coroutines.SuspendFunction2<io.ktor.server.application.ApplicationCall,io.ktor.server.plugins.concurrencylimit.ConcurrencyLimiter,kotlin.Unit>){}[0]
+    final fun requestKey(kotlin.coroutines/SuspendFunction1<io.ktor.server.application/ApplicationCall, kotlin/Any>) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitProviderConfig.requestKey|requestKey(kotlin.coroutines.SuspendFunction1<io.ktor.server.application.ApplicationCall,kotlin.Any>){}[0]
+}
+
+final class io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitRouteSelector : io.ktor.server.routing/RouteSelector { // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitRouteSelector|null[0]
+    constructor <init>(io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitRouteSelector.<init>|<init>(io.ktor.server.plugins.concurrencylimit.ConcurrencyLimitName){}[0]
+
+    final val name // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitRouteSelector.name|{}name[0]
+        final fun <get-name>(): io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitRouteSelector.name.<get-name>|<get-name>(){}[0]
+
+    final fun toString(): kotlin/String // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitRouteSelector.toString|toString(){}[0]
+    final suspend fun evaluate(io.ktor.server.routing/RoutingResolveContext, kotlin/Int): io.ktor.server.routing/RouteSelectorEvaluation // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitRouteSelector.evaluate|evaluate(io.ktor.server.routing.RoutingResolveContext;kotlin.Int){}[0]
+}
+
+final class io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter { // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter|null[0]
+    final val name // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter.name|{}name[0]
+        final fun <get-name>(): io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter.name.<get-name>|<get-name>(){}[0]
+
+    final fun snapshot(): io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter.snapshot|snapshot(){}[0]
+    final fun toString(): kotlin/String // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter.toString|toString(){}[0]
+    final suspend fun awaitIdle(kotlin.time/Duration): kotlin/Boolean // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter.awaitIdle|awaitIdle(kotlin.time.Duration){}[0]
+}
+
+final class io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot { // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Long, kotlin/Int) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Int){}[0]
+
+    final val inUse // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.inUse|{}inUse[0]
+        final fun <get-inUse>(): kotlin/Int // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.inUse.<get-inUse>|<get-inUse>(){}[0]
+    final val limit // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.limit|{}limit[0]
+        final fun <get-limit>(): kotlin/Int // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.limit.<get-limit>|<get-limit>(){}[0]
+    final val rejected // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.rejected|{}rejected[0]
+        final fun <get-rejected>(): kotlin/Long // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.rejected.<get-rejected>|<get-rejected>(){}[0]
+    final val waiting // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.waiting|{}waiting[0]
+        final fun <get-waiting>(): kotlin/Int // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.waiting.<get-waiting>|<get-waiting>(){}[0]
+
+    final fun toString(): kotlin/String // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiterSnapshot.toString|toString(){}[0]
+}
+
+final value class io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName { // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName|null[0]
+    constructor <init>(kotlin/String) // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.<init>|<init>(kotlin.String){}[0]
+
+    final val name // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.name|{}name[0]
+        final fun <get-name>(): kotlin/String // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.name.<get-name>|<get-name>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.toString|toString(){}[0]
+
+    final object Companion { // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.Companion|null[0]
+        final val global // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.Companion.global|{}global[0]
+            final fun <get-global>(): io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName.Companion.global.<get-global>|<get-global>(){}[0]
+    }
+}
+
+final val io.ktor.server.plugins.concurrencylimit/ConcurrencyLimit // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimit|{}ConcurrencyLimit[0]
+    final fun <get-ConcurrencyLimit>(): io.ktor.server.application/ApplicationPlugin<io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitConfig> // io.ktor.server.plugins.concurrencylimit/ConcurrencyLimit.<get-ConcurrencyLimit>|<get-ConcurrencyLimit>(){}[0]
+final val io.ktor.server.plugins.concurrencylimit/concurrencyLimiters // io.ktor.server.plugins.concurrencylimit/concurrencyLimiters|@io.ktor.server.application.Application{}concurrencyLimiters[0]
+    final fun (io.ktor.server.application/Application).<get-concurrencyLimiters>(): kotlin.collections/Map<io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName, io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter> // io.ktor.server.plugins.concurrencylimit/concurrencyLimiters.<get-concurrencyLimiters>|<get-concurrencyLimiters>@io.ktor.server.application.Application(){}[0]
+
+final fun (io.ktor.server.application/Application).io.ktor.server.plugins.concurrencylimit/getConcurrencyLimiter(io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName = ...): io.ktor.server.plugins.concurrencylimit/ConcurrencyLimiter // io.ktor.server.plugins.concurrencylimit/getConcurrencyLimiter|getConcurrencyLimiter@io.ktor.server.application.Application(io.ktor.server.plugins.concurrencylimit.ConcurrencyLimitName){}[0]
+final fun (io.ktor.server.routing/Route).io.ktor.server.plugins.concurrencylimit/concurrencyLimit(io.ktor.server.plugins.concurrencylimit/ConcurrencyLimitName = ..., kotlin/Function1<io.ktor.server.routing/Route, kotlin/Unit>): io.ktor.server.routing/Route // io.ktor.server.plugins.concurrencylimit/concurrencyLimit|concurrencyLimit@io.ktor.server.routing.Route(io.ktor.server.plugins.concurrencylimit.ConcurrencyLimitName;kotlin.Function1<io.ktor.server.routing.Route,kotlin.Unit>){}[0]

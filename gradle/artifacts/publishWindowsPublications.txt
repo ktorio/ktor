@@ -125,6 +125,9 @@ io.ktor:ktor-server-call-id-mingwx64/sources.jar
 io.ktor:ktor-server-cio-mingwx64/.klib
 io.ktor:ktor-server-cio-mingwx64/javadoc.jar
 io.ktor:ktor-server-cio-mingwx64/sources.jar
+io.ktor:ktor-server-concurrency-limit-mingwx64/.klib
+io.ktor:ktor-server-concurrency-limit-mingwx64/javadoc.jar
+io.ktor:ktor-server-concurrency-limit-mingwx64/sources.jar
 io.ktor:ktor-server-conditional-headers-mingwx64/.klib
 io.ktor:ktor-server-conditional-headers-mingwx64/javadoc.jar
 io.ktor:ktor-server-conditional-headers-mingwx64/sources.jar
