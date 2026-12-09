@@ -4,6 +4,7 @@
 
 package io.ktor.network.selector
 
+import io.ktor.network.sockets.*
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.io.IOException
@@ -31,7 +32,14 @@ internal class WorkerSelectorManager(context: CoroutineContext) : SelectorManage
                 continuation
             )
 
-            if (selector.interest(event)) {
+            // Register before close can release the descriptor. The CLOSE event is part of releasing it.
+            val registered = if (selectable is SocketBase && interest != SelectInterest.CLOSE) {
+                selectable.useDescriptor { selector.interest(event) }
+            } else {
+                selector.interest(event)
+            }
+
+            if (registered) {
                 continuation.invokeOnCancellation {
                     // Requeue the same cancelled event to wake the selector.
                     // Its loop will discard it rather than register it again.

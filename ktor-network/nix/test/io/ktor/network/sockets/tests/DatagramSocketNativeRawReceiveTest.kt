@@ -16,6 +16,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.*
+import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 import platform.posix.sendto
 import kotlin.ByteArray
@@ -137,27 +138,59 @@ class DatagramSocketNativeRawReceiveTest {
     }
 
     @Test
-    fun testCloseWhileReceiving() = testSockets { selector ->
-        withCallerBufferSockets(selector) { receiver, _ ->
-            coroutineScope {
-                val pending = async(
-                    start = CoroutineStart.UNDISPATCHED
-                ) {
-                    runCatching {
-                        receiver.receiveInto(ByteArray(16), 0, 16)
-                    }
-                }
+    fun `caller-buffer receive fails after socket closes`() = testSockets { selector ->
+        withCallerBufferSockets(selector) { socket, _ ->
+            val receiver = socket.asBufferSocket(socket::receiveInto).bound.receiver
+            val buffer = ByteArray(16) { -1 }
+            socket.close()
+            withTimeout(5_000.milliseconds) { socket.awaitClosed() }
 
-                receiver.close()
-
-                // The timeout is outside runCatching, so it cannot
-                // accidentally count as the expected receive failure.
-                val outcome = withTimeout(5_000.milliseconds) {
-                    pending.await()
-                }
-
-                assertTrue(outcome.isFailure)
+            val failure = withTimeout(5_000.milliseconds) {
+                assertFailsWith<IOException> { receiver.receiveInto(buffer, 0, buffer.size) }
             }
+            assertEquals("Socket closed", failure.message)
+            assertContentEquals(ByteArray(16) { -1 }, buffer)
+        }
+    }
+
+    @Test
+    fun `caller-buffer receive fails when socket closes while waiting`() = testSockets { selector ->
+        withCallerBufferSockets(selector) { socket, _ ->
+            val receiver = socket.asBufferSocket(socket::receiveInto).bound.receiver
+            val buffer = ByteArray(16) { -1 }
+            val pending = async(start = CoroutineStart.UNDISPATCHED) {
+                assertFailsWith<IOException> { receiver.receiveInto(buffer, 0, buffer.size) }
+            }
+            assertFalse(pending.isCompleted)
+            socket.close()
+
+            withTimeout(5_000.milliseconds) {
+                pending.await()
+                socket.awaitClosed()
+            }
+            assertContentEquals(ByteArray(16) { -1 }, buffer)
+        }
+    }
+
+    @Test
+    fun `caller-buffer receive fails when close wins before selector registration`() = testSockets { selector ->
+        val closeBeforeRegistering = object : SelectorManager by selector {
+            override suspend fun select(selectable: Selectable, interest: SelectInterest) {
+                if (interest == SelectInterest.READ && selectable is DatagramSocketNative) {
+                    selectable.close()
+                    selectable.awaitClosed()
+                }
+                selector.select(selectable, interest)
+            }
+        }
+        val socket = aSocket(closeBeforeRegistering).udp().bind("127.0.0.1", 0) {
+            receiveMode = DatagramReceiveMode.CALLER_BUFFER
+        } as DatagramSocketNative
+        socket.use {
+            val failure = withTimeout(5_000.milliseconds) {
+                assertFailsWith<IOException> { socket.receiveInto(ByteArray(16), 0, 16) }
+            }
+            assertEquals("Socket closed", failure.message)
         }
     }
 
