@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.plugins
@@ -304,8 +304,8 @@ public fun convertLongTimeoutToLongWithInfiniteAsZero(timeout: Long): Long = whe
 
 @PublishedApi
 internal inline fun <T> unwrapRequestTimeoutException(block: () -> T): T {
-    try {
-        return block()
+    return try {
+        block()
     } catch (cause: CancellationException) {
         throw cause.unwrapCancellationException()
     }
