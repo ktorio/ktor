@@ -112,8 +112,8 @@ public class HttpStatement(
     @OptIn(InternalAPI::class)
     public suspend inline fun <reified T> body(): T = unwrapRequestTimeoutException {
         val response = fetchStreamingResponse()
-        return try {
-            response.body()
+        try {
+            response.body<T>()
         } finally {
             response.complete()
         }
@@ -164,7 +164,7 @@ public class HttpStatement(
         val response: HttpResponse = fetchStreamingResponse()
         var callFailure: Throwable? = null
         try {
-            return if (useEngineDispatcher) {
+            if (useEngineDispatcher) {
                 withContext(response.coroutineContext[ContinuationInterceptor]!!) {
                     val result = response.body<T>()
                     block(result)

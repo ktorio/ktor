@@ -1,0 +1,2 @@
+io.ktor:ktor-client-android-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-android/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

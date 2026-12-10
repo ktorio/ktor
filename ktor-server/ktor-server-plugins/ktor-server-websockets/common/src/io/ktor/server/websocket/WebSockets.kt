@@ -36,7 +36,8 @@ internal val LOGGER = KtorSimpleLogger("io.ktor.server.websocket.WebSockets")
  * @param pingIntervalMillis duration between pings or [PINGER_DISABLED] to disable pings.
  * @param timeoutMillis write/ping timeout after that a connection will be closed.
  * @param maxFrameSize maximum frame that could be received.
- * @param masking whether masking need to be enabled (useful for security).
+ * @param masking whether outgoing frames are masked. Keep it `false` on a server: RFC 6455 section 5.1 forbids
+ * servers from masking frames.
  * @param extensionsConfig is configuration for WebSocket extensions.
  * @param channelsConfig configuration for the I/O channels.
  */
@@ -107,7 +108,10 @@ public class WebSockets private constructor(
         public var maxFrameSize: Long = Long.MAX_VALUE
 
         /**
-         * Whether masking need to be enabled (useful for security)
+         * Whether outgoing frames are masked.
+         *
+         * Keep it `false` on a server: RFC 6455 section 5.1 forbids servers from masking frames.
+         * Enable it only if every peer is known to accept masked frames from a server.
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.WebSockets.WebSocketOptions.masking)
          */

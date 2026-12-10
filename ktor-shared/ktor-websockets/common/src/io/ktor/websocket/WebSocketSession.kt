@@ -24,6 +24,9 @@ public interface WebSocketSession : CoroutineScope {
      * Note that changing this flag on the fly could be applied to the messages already sent (enqueued earlier)
      * as the sending pipeline works asynchronously.
      *
+     * According to RFC 6455 section 5.1, a client must mask all frames it sends,
+     * and a server must not mask any frames it sends.
+     *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketSession.masking)
      */
     public var masking: Boolean
