@@ -562,11 +562,14 @@ final class io.ktor.util/CaseInsensitiveSet : kotlin.collections/MutableSet<kotl
     final fun clear() // io.ktor.util/CaseInsensitiveSet.clear|clear(){}[0]
     final fun contains(kotlin/String): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.contains|contains(kotlin.String){}[0]
     final fun containsAll(kotlin.collections/Collection<kotlin/String>): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.containsAll|containsAll(kotlin.collections.Collection<kotlin.String>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.util/CaseInsensitiveSet.hashCode|hashCode(){}[0]
     final fun isEmpty(): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.isEmpty|isEmpty(){}[0]
     final fun iterator(): kotlin.collections/MutableIterator<kotlin/String> // io.ktor.util/CaseInsensitiveSet.iterator|iterator(){}[0]
     final fun remove(kotlin/String): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.remove|remove(kotlin.String){}[0]
     final fun removeAll(kotlin.collections/Collection<kotlin/String>): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.removeAll|removeAll(kotlin.collections.Collection<kotlin.String>){}[0]
     final fun retainAll(kotlin.collections/Collection<kotlin/String>): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.retainAll|retainAll(kotlin.collections.Collection<kotlin.String>){}[0]
+    final fun toString(): kotlin/String // io.ktor.util/CaseInsensitiveSet.toString|toString(){}[0]
 }
 
 open class <#A: kotlin/Any, #B: kotlin/Any> io.ktor.util.pipeline/Pipeline { // io.ktor.util.pipeline/Pipeline|null[0]

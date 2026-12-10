@@ -2042,6 +2042,7 @@ final fun io.ktor.http.auth/parseAuthorizationHeaders(kotlin/String): kotlin.col
 final fun io.ktor.http.content/EntityTagVersion(kotlin/String): io.ktor.http.content/EntityTagVersion // io.ktor.http.content/EntityTagVersion|EntityTagVersion(kotlin.String){}[0]
 final fun io.ktor.http.websocket/websocketServerAccept(kotlin/String): kotlin/String // io.ktor.http.websocket/websocketServerAccept|websocketServerAccept(kotlin.String){}[0]
 final fun io.ktor.http/ParametersBuilder(kotlin/Int = ...): io.ktor.http/ParametersBuilder // io.ktor.http/ParametersBuilder|ParametersBuilder(kotlin.Int){}[0]
+final fun io.ktor.http/QueryString(kotlin/String, kotlin/Boolean = ..., kotlin/Int = ...): io.ktor.http/Parameters // io.ktor.http/QueryString|QueryString(kotlin.String;kotlin.Boolean;kotlin.Int){}[0]
 final fun io.ktor.http/URLBuilder(io.ktor.http/URLBuilder): io.ktor.http/URLBuilder // io.ktor.http/URLBuilder|URLBuilder(io.ktor.http.URLBuilder){}[0]
 final fun io.ktor.http/URLBuilder(io.ktor.http/Url): io.ktor.http/URLBuilder // io.ktor.http/URLBuilder|URLBuilder(io.ktor.http.Url){}[0]
 final fun io.ktor.http/URLBuilder(kotlin/String): io.ktor.http/URLBuilder // io.ktor.http/URLBuilder|URLBuilder(kotlin.String){}[0]
