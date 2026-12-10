@@ -8,6 +8,7 @@ import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.util.*
+import kotlin.concurrent.Volatile
 import kotlin.reflect.*
 
 /**
@@ -18,7 +19,11 @@ import kotlin.reflect.*
  */
 
 public val ApplicationRequest.origin: RequestConnectionPoint
-    get() = call.attributes.getOrNull(MutableOriginConnectionPointKey) ?: local
+    get() = if (originConnectionPointKeyUsed) {
+        call.attributes.getOrNull(originConnectionPointKey) ?: local
+    } else {
+        local
+    }
 
 /**
  * A key to install a mutable [RequestConnectionPoint]
@@ -26,8 +31,19 @@ public val ApplicationRequest.origin: RequestConnectionPoint
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.MutableOriginConnectionPointKey)
  */
 @Deprecated("This API will be redesigned as per https://youtrack.jetbrains.com/issue/KTOR-2657")
-public val MutableOriginConnectionPointKey: AttributeKey<MutableOriginConnectionPoint> =
+public val MutableOriginConnectionPointKey: AttributeKey<MutableOriginConnectionPoint>
+    get() {
+        if (!originConnectionPointKeyUsed) {
+            originConnectionPointKeyUsed = true
+        }
+        return originConnectionPointKey
+    }
+
+private val originConnectionPointKey: AttributeKey<MutableOriginConnectionPoint> =
     AttributeKey("MutableOriginConnectionPointKey")
+
+@Volatile
+private var originConnectionPointKeyUsed: Boolean = false
 
 /**
  * Represents a [RequestConnectionPoint]. Its every component is mutable so application plugins could modify them.
