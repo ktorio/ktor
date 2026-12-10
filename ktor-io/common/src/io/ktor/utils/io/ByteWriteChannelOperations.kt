@@ -93,6 +93,7 @@ public suspend fun ByteWriteChannel.writeBuffer(source: RawSource) {
 
 @OptIn(InternalAPI::class, InternalIoApi::class)
 public suspend fun ByteWriteChannel.writeBuffer(value: RawSource, length: Long) {
+    require(length >= 0) { "Length must be non-negative" }
     var remaining = length
     val maxBuffer = CHANNEL_MAX_SIZE.toLong()
     while (remaining > 0) {
