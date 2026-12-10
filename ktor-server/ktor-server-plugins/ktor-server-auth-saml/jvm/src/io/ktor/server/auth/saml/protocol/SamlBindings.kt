@@ -97,26 +97,25 @@ private fun SamlContext.buildRedirectUrl(
     val enc = Charsets.UTF_8.name
     val urlEncodedMessage = URLEncoder.encode(encodedMessage, enc)
 
-    val urlBuilder = StringBuilder(destinationUrl)
-    urlBuilder.append(if (destinationUrl.contains("?")) "&" else "?")
-    urlBuilder.append(parameterName).append("=").append(urlEncodedMessage)
+    val parameters = StringBuilder()
+    parameters.append(parameterName).append("=").append(urlEncodedMessage)
 
     if (!relayState.isNullOrBlank()) {
-        urlBuilder.append("&RelayState=").append(URLEncoder.encode(relayState, enc))
+        parameters.append("&RelayState=").append(URLEncoder.encode(relayState, enc))
     }
     if (signingCredential != null) {
-        urlBuilder
+        parameters
             .append("&SigAlg=")
             .append(URLEncoder.encode(signatureAlgorithm.requireXmlUri(), enc))
 
-        val queryString = urlBuilder.toString().substringAfter("?")
-        val signature = signQueryString(queryString, signingCredential, signatureAlgorithm)
-        urlBuilder
+        val signature = signQueryString(parameters.toString(), signingCredential, signatureAlgorithm)
+        parameters
             .append("&Signature=")
             .append(URLEncoder.encode(signature, enc))
     }
 
-    return urlBuilder.toString()
+    val separator = if (destinationUrl.contains("?")) "&" else "?"
+    return destinationUrl + separator + parameters
 }
 
 /**

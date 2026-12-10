@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.http.*
 import io.ktor.network.tls.certificates.*
 import io.ktor.server.auth.saml.protocol.*
 import kotlinx.coroutines.test.runTest
@@ -40,6 +41,32 @@ class SamlLogoutTest {
         assertTrue(signedResult.redirectUrl.contains("SAMLRequest="))
         assertTrue(signedResult.redirectUrl.contains("SigAlg="))
         assertTrue(signedResult.redirectUrl.contains("Signature="))
+    }
+
+    @Test
+    fun `redirect signature does not cover the parameters of the endpoint`() {
+        val credentials = SamlTestUtils.generateTestCredentials()
+        val context = logoutContext(
+            signingCredential = credentials.credential,
+            sloUrl = "https://idp.example.com/saml/slo?tenant=123",
+        )
+
+        val result = context.buildLogoutRequest(nameId = "user@example.com", relayState = "/dashboard")
+
+        assertIs<SamlOutboundMessage.Redirect>(result)
+        val url = Url(result.redirectUrl)
+        assertEquals("123", url.parameters["tenant"])
+        val spMetadata = SamlIdentityProviderMetadata(
+            entityId = "https://sp.example.com",
+            signingCredentials = listOf(credentials.credential),
+            singleSignOnRedirectUrl = "https://sp.example.com/sso",
+        )
+        val verifier = SamlSignatureVerifier(spMetadata)
+        verifier.verifyQueryString(
+            queryString = url.encodedQuery,
+            signatureBase64 = assertNotNull(url.parameters["Signature"]),
+            signatureAlgorithmUri = assertNotNull(url.parameters["SigAlg"]),
+        )
     }
 
     @Test
@@ -96,10 +123,11 @@ class SamlLogoutTest {
     private fun logoutContext(
         binding: SamlBinding = SamlBinding.HttpRedirect,
         signingCredential: org.opensaml.security.x509.BasicX509Credential? = null,
+        sloUrl: String = "https://idp.example.com/saml/slo",
     ): SamlContext = SamlTestUtils.createTestContext(
         spEntityId = "https://sp.example.com",
         signingCredential = signingCredential,
-        idpMetadata = SamlTestUtils.createTestIdPMetadata(sloUrl = "https://idp.example.com/saml/slo"),
+        idpMetadata = SamlTestUtils.createTestIdPMetadata(sloUrl = sloUrl),
         serviceProvider = { singleLogout { this.binding = binding } },
     )
 
