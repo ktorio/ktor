@@ -1,0 +1,2 @@
+io.ktor:ktor-network-tls-certificates-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-network-tls-certificates/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

@@ -1,0 +1,14 @@
+io.ktor:ktor-client-ios-iosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-iossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-iosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-macosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-macosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-tvosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-tvossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-tvosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-watchosarm32/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-watchosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-watchosdevicearm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-watchossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios-watchosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-ios/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

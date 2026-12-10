@@ -1,0 +1,6 @@
+io.ktor:ktor-client-curl-linuxarm64/.klib,.module,.pom,cinterop-libcurl.klib,javadoc.jar,sources.jar
+io.ktor:ktor-client-curl-linuxx64/.klib,.module,.pom,cinterop-libcurl.klib,javadoc.jar,sources.jar
+io.ktor:ktor-client-curl-macosarm64/.klib,.module,.pom,cinterop-libcurl.klib,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-curl-macosx64/.klib,.module,.pom,cinterop-libcurl.klib,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-curl-mingwx64/.klib,.module,.pom,cinterop-libcurl.klib,javadoc.jar,sources.jar
+io.ktor:ktor-client-curl/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

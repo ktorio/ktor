@@ -1,0 +1,2 @@
+io.ktor:ktor-client-jetty-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-jetty/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

@@ -69,6 +69,16 @@ plugins.withId("ktorbuild.kmp") {
     }
 
     registerTargetsPublishTasks(ktorBuild.targets)
+
+    // Publications for Apple targets are declared only on macOS, so the artifacts list is incomplete on other hosts
+    if (ktorBuild.targets.hasDarwin && !ktorBuild.os.get().isMacOsX) {
+        tasks.named { it == "checkArtifacts" }.configureEach { enabled = false }
+        tasks.named { it == "dumpArtifacts" }.configureEach {
+            doFirst("Check running on macOS") {
+                error("Artifacts of projects with Apple targets can be dumped only on macOS")
+            }
+        }
+    }
 }
 
 private fun Project.configureSigning(mavenPublishing: MavenPublishBaseExtension) {

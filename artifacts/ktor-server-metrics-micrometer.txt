@@ -1,0 +1,2 @@
+io.ktor:ktor-server-metrics-micrometer-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-metrics-micrometer/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar
