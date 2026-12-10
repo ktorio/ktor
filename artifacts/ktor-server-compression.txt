@@ -1,0 +1,2 @@
+io.ktor:ktor-server-compression-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-compression/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

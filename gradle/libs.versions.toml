@@ -14,8 +14,8 @@ kover = "0.9.11"
 kotlinter = "5.7.0"
 kotlinx-browser = "0.5.0"
 
-netty = "4.2.20.Final"
-netty-tcnative = "2.0.85.Final"
+netty = "4.2.22.Final"
+netty-tcnative = "2.0.86.Final"
 
 jetty = "9.4.58.v20250814"
 jetty-jakarta = "12.1.15"
@@ -84,6 +84,7 @@ zstd-jni = "1.5.7-28"
 develocity = "4.4.3" # Should be compatible with our server: develocity.jetbrains.com
 develocity-commonCustomUserData = "2.8.0"
 gradleDoctor = "0.12.1"
+artifactsValidator = "0.0.2"
 mavenPublishing = "0.37.0"
 
 android-compileSdk = "36"
@@ -250,6 +251,7 @@ develocity = { module = "com.gradle:develocity-gradle-plugin", version.ref = "de
 develocity-commonCustomUserData = { module = "com.gradle:common-custom-user-data-gradle-plugin", version.ref = "develocity-commonCustomUserData" }
 kotlinter = { module = "org.jmailen.gradle:kotlinter-gradle", version.ref = "kotlinter" }
 gradleDoctor = { module = "com.osacky.doctor:doctor-plugin", version.ref = "gradleDoctor" }
+artifactsValidator = { module = "org.jetbrains.kotlinx:artifacts-validator-plugin", version.ref = "artifactsValidator" }
 mavenPublishing = { module = "com.vanniktech:gradle-maven-publish-plugin", version.ref = "mavenPublishing" }
 
 zstd-jni = { module = "com.github.luben:zstd-jni", version.ref = "zstd-jni" }

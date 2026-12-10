@@ -112,8 +112,8 @@ Linting:
 
 - Module names must start with `ktor-`.
 - The project uses a flattened Gradle structure with custom DSL in `settings.gradle.kts` (see Project Layout section).
-- When modules are added/removed or new targets enabled, run `./update-artifact-dumps.sh` to update published artifact lists in `gradle/artifacts`.
-  Publishing will fail if these dumps are stale.
+- When modules are added/removed or new targets enabled, run `./gradlew dumpArtifacts` to update published artifact lists in `artifacts`.
+  `checkArtifacts` fails if these dumps are stale. For modules with Apple targets, `checkArtifacts` is skipped and `dumpArtifacts` fails on non-Apple hosts, as Apple targets aren't published there.
 
 ## Binary Compatibility and ABI Validation
 

@@ -28,7 +28,8 @@ import kotlin.time.Duration.Companion.milliseconds
  * @param pingInterval duration between pings or `null` to disable pings.
  * @param timeout write/ping timeout after that a connection will be closed.
  * @param maxFrameSize maximum frame that could be received.
- * @param masking whether masking need to be enabled (useful for security).
+ * @param masking whether outgoing frames are masked. Keep it `false` on a server: RFC 6455 section 5.1 forbids
+ * servers from masking frames.
  */
 public fun WebSockets(
     pingInterval: Duration?,

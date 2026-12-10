@@ -10,6 +10,7 @@ dependencies {
     implementation(libs.kotlin.gradlePlugin)
     implementation(libs.develocity)
     implementation(libs.develocity.commonCustomUserData)
+    implementation(libs.artifactsValidator)
 }
 
 // Should be synced with gradle/gradle-daemon-jvm.properties
