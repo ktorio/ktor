@@ -163,6 +163,7 @@ public final class io/ktor/server/auth/saml/SamlIdentityProviderConfig {
 	public final fun getMetadataUrl ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getNameIdFormat-W8VwlJw ()Ljava/lang/String;
+	public final fun getPendingRequestTimeout-UwyO8pc ()J
 	public final fun getRelayStateValidator ()Lio/ktor/server/auth/saml/RelayStateValidator;
 	public final fun getRequestedAuthenticationContext-xfyfFoQ ()Ljava/lang/String;
 	public final fun getRequireDestination ()Z
@@ -193,6 +194,7 @@ public final class io/ktor/server/auth/saml/SamlIdentityProviderConfig {
 	public final fun setMetadata (Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;)V
 	public final fun setMetadataUrl (Ljava/lang/String;)V
 	public final fun setNameIdFormat-eInvKLk (Ljava/lang/String;)V
+	public final fun setPendingRequestTimeout-LRDsOJo (J)V
 	public final fun setRelayStateValidator (Lio/ktor/server/auth/saml/RelayStateValidator;)V
 	public final fun setRequestedAuthenticationContext-AZYIAr8 (Ljava/lang/String;)V
 	public final fun setRequireDestination (Z)V

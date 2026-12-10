@@ -14,6 +14,7 @@ import io.ktor.server.routing.*
 import io.ktor.server.testing.*
 import kotlin.test.*
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class SamlStateStoreTest {
@@ -24,10 +25,11 @@ class SamlStateStoreTest {
 
     private val key = AuthenticationStateEncryptionKey.of(ByteArray(AuthenticationStateEncryptionKey.KEY_SIZE))
     private val clock = TestClock()
+    private val ttl = 10.minutes
 
     private fun ApplicationTestBuilder.storeRoutes(vararg providers: String) = routing {
         for (provider in providers) {
-            val store = SamlStateStore(provider, key, clock)
+            val store = SamlStateStore(provider, key, ttl, clock)
             get("/$provider/login") { store.writeAuthenticationRequest(call, "_login").also { call.respondText("") } }
             get("/$provider/logout") { store.writeLogoutRequest(call, "_logout").also { call.respondText("") } }
             get("/$provider/read") {
@@ -59,7 +61,7 @@ class SamlStateStoreTest {
         storeRoutes("okta")
         val state = stateOf("/okta/login")
 
-        clock.now += SamlStateTtl
+        clock.now += ttl
         assertEquals("null/null", read("okta", state))
     }
 

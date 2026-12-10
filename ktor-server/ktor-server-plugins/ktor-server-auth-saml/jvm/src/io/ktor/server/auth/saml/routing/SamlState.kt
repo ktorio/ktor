@@ -9,14 +9,11 @@ import io.ktor.server.auth.*
 import io.ktor.server.sessions.*
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration
 import kotlin.time.Instant
-
-internal val SamlStateTtl = 10.minutes
 
 internal const val SamlStateCookiePrefix = "KTOR_SAML_STATE"
 
-/** One cookie per provider, so a login with one provider does not overwrite the pending request of another. */
 internal fun samlStateCookieName(providerName: String): String =
     "${SamlStateCookiePrefix}_${providerName.uppercase()}"
 
@@ -36,9 +33,14 @@ internal class SamlState(
 internal class SamlStateStore(
     private val providerName: String,
     encryptionKey: AuthenticationStateEncryptionKey,
+    private val ttl: Duration,
     private val clock: Clock = Clock.System,
 ) {
-    private val cookie = AuthenticationStateCookie(samlStateCookieName(providerName), SamlStateTtl, SameSite.None)
+    private val cookie = AuthenticationStateCookie(
+        name = samlStateCookieName(providerName),
+        maxAge = ttl,
+        sameSite = SameSite.None
+    )
     private val codec = AuthenticationStateCodec(encryptionKey, SamlState.serializer())
 
     fun read(call: ApplicationCall): SamlState? {
@@ -51,7 +53,8 @@ internal class SamlStateStore(
     }
 
     fun writeLogoutRequest(call: ApplicationCall, requestId: String) {
-        write(call, SamlState(providerName, logoutRequestId = requestId, expiresAt = expiresAt()))
+        val state = SamlState(providerName, logoutRequestId = requestId, expiresAt = expiresAt())
+        write(call, state)
     }
 
     fun clear(call: ApplicationCall) {
@@ -62,5 +65,5 @@ internal class SamlStateStore(
         cookie.write(call, codec.encode(state))
     }
 
-    private fun expiresAt(): Instant = clock.now() + SamlStateTtl
+    private fun expiresAt(): Instant = clock.now() + ttl
 }

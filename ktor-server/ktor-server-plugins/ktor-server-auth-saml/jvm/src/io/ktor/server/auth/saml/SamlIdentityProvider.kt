@@ -72,7 +72,11 @@ public class SamlIdentityProvider internal constructor(
     internal val sessionScheme: SessionAuthenticationScheme<SamlCredential, SamlCredential>? =
         config.sessionConfig?.let { createSessionScheme(sessionConfig = it, secureCookie = !developmentMode) }
 
-    private val stateStore = SamlStateStore(name, config.stateEncryptionKey ?: ephemeralStateEncryptionKey())
+    private val stateStore = SamlStateStore(
+        providerName = name,
+        encryptionKey = config.stateEncryptionKey ?: ephemeralStateEncryptionKey(),
+        ttl = config.pendingRequestTimeout,
+    )
 
     private val sessionIndex: SamlSessionIndex? = createSessionIndex()
 

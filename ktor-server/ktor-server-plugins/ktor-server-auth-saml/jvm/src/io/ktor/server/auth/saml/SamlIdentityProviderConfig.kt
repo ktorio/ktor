@@ -93,6 +93,14 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
     public var messageLifetime: Duration = 5.minutes
 
     /**
+     * Maximum time that the user can take at the identity provider to complete a login or a logout that was
+     * started by the application, including authentication steps such as MFA. Default is 10 minutes.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.pendingRequestTimeout)
+     */
+    public var pendingRequestTimeout: Duration = 10.minutes
+
+    /**
      * Maximum size in bytes of a message received with the HTTP-Redirect binding after it is inflated.
      * Larger messages are rejected. Default is 1 MiB.
      *
@@ -383,6 +391,9 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
         }
         require(clockSkew.isPositive()) { "clockSkew must be positive, but was $clockSkew" }
         require(messageLifetime.isPositive()) { "messageLifetime must be positive, but was $messageLifetime" }
+        require(pendingRequestTimeout.isPositive()) {
+            "pendingRequestTimeout must be positive, but was $pendingRequestTimeout"
+        }
         require(maxInflatedMessageSize > 0) {
             "maxInflatedMessageSize must be positive, but was $maxInflatedMessageSize"
         }
