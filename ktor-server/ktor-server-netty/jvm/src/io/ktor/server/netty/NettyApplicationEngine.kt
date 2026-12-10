@@ -244,11 +244,7 @@ public class NettyApplicationEngine(
      * [EventLoopGroupProxy] for accepting connections
      */
     private val connectionEventGroup: EventLoopGroup by lazy {
-        customBootstrap.config().group() ?: if (configuration.shareWorkGroup) {
-            workerEventGroup
-        } else {
-            EventLoopGroupProxy.create(configuration.connectionGroupSize)
-        }
+        customBootstrap.config().group() ?: EventLoopGroupProxy.create(configuration.connectionGroupSize)
     }
 
     /**
