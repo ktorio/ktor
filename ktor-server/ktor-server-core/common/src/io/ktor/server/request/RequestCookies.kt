@@ -16,7 +16,9 @@ import io.ktor.util.collections.*
  * @property request application request to fetch cookies from
  */
 public open class RequestCookies(protected val request: ApplicationRequest) {
-    private val map = ConcurrentMap<Pair<CookieEncoding, String>, String>()
+    private var map: ConcurrentMap<Pair<CookieEncoding, String>, String>? = null
+
+    private var cachedRawCookies: Map<String, String>? = null
 
     /**
      * Provides access to raw cookie values.
@@ -25,7 +27,8 @@ public open class RequestCookies(protected val request: ApplicationRequest) {
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.request.RequestCookies.rawCookies)
      */
-    public val rawCookies: Map<String, String> by lazy(LazyThreadSafetyMode.NONE) { fetchCookies() }
+    public val rawCookies: Map<String, String>
+        get() = cachedRawCookies ?: fetchCookies().also { cachedRawCookies = it }
 
     /**
      * Gets a [name] cookie value decoded using an [encoding] strategy.
@@ -34,7 +37,8 @@ public open class RequestCookies(protected val request: ApplicationRequest) {
      */
     public operator fun get(name: String, encoding: CookieEncoding = CookieEncoding.URI_ENCODING): String? {
         val rawValue = rawCookies[name] ?: return null
-        return map.computeIfAbsent(encoding to name) { decodeCookieValue(rawValue, encoding) }
+        val cache = map ?: ConcurrentMap<Pair<CookieEncoding, String>, String>().also { map = it }
+        return cache.computeIfAbsent(encoding to name) { decodeCookieValue(rawValue, encoding) }
     }
 
     /**

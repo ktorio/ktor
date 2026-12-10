@@ -23,21 +23,26 @@ public abstract class NettyApplicationRequest(
     internal val keepAlive: Boolean
 ) : BaseApplicationRequest(call), CoroutineScope {
 
+    private var cachedQueryParameters: Parameters? = null
+
     @OptIn(InternalAPI::class)
-    public final override val queryParameters: Parameters by lazy(LazyThreadSafetyMode.NONE) {
-        try {
-            QueryString(uri, decode = true)
+    public final override val queryParameters: Parameters
+        get() = cachedQueryParameters ?: try {
+            QueryString(uri, decode = true).also { cachedQueryParameters = it }
         } catch (cause: URLDecodeException) {
             throw BadRequestException("Url decode failed for query parameters of $uri", cause)
         }
-    }
+
+    private var cachedRawQueryParameters: Parameters? = null
 
     @OptIn(InternalAPI::class)
-    override val rawQueryParameters: Parameters by lazy(LazyThreadSafetyMode.NONE) {
-        QueryString(uri, decode = false)
-    }
+    override val rawQueryParameters: Parameters
+        get() = cachedRawQueryParameters ?: QueryString(uri, decode = false).also { cachedRawQueryParameters = it }
 
-    override val cookies: RequestCookies = NettyApplicationRequestCookies(this)
+    private var cachedCookies: RequestCookies? = null
+
+    override val cookies: RequestCookies
+        get() = cachedCookies ?: NettyApplicationRequestCookies(this).also { cachedCookies = it }
 
     override val engineReceiveChannel: ByteReadChannel = requestBodyChannel
 
