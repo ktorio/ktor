@@ -316,8 +316,10 @@ public final class io/ktor/server/auth/saml/SamlSessionsConfig {
 	public final fun cookie (Lkotlin/jvm/functions/Function1;)V
 	public final fun csrfProtection (Lkotlin/jvm/functions/Function1;)V
 	public final fun disableCsrfProtection ()V
+	public final fun getMaxSessionsPerUser ()I
 	public final fun getName ()Ljava/lang/String;
 	public final fun getStorage ()Lio/ktor/server/sessions/SessionStorage;
+	public final fun setMaxSessionsPerUser (I)V
 	public final fun setName (Ljava/lang/String;)V
 	public final fun setStorage (Lio/ktor/server/sessions/SessionStorage;)V
 }

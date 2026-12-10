@@ -11,7 +11,7 @@ import kotlin.test.*
 
 class SamlSessionIndexTest {
     private val storage = SessionStorageMemory()
-    private val index = SamlSessionIndex("okta", storage)
+    private val index = SamlSessionIndex("okta", storage, maxSessionsPerUser = 4)
 
     @Test
     fun `sessions of the named session index are ended`() = runTest {
@@ -56,10 +56,23 @@ class SamlSessionIndexTest {
     }
 
     @Test
+    fun `sessions over the limit are ended starting with the oldest`() = runTest {
+        for (i in 1..5) {
+            login("alice", sessionIndex = "idp-$i", sessionId = "a$i")
+        }
+
+        assertFalse(exists("a1"))
+        for (i in 2..5) {
+            assertTrue(exists("a$i"))
+        }
+        assertEquals(4, index.endSessions("alice", emptyList()))
+    }
+
+    @Test
     fun `providers do not share entries`() = runTest {
         login("alice", sessionIndex = "idp-1", sessionId = "a1")
 
-        assertEquals(0, SamlSessionIndex("azure", storage).endSessions("alice", emptyList()))
+        assertEquals(0, SamlSessionIndex("azure", storage, maxSessionsPerUser = 4).endSessions("alice", emptyList()))
         assertTrue(exists("a1"))
     }
 

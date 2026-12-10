@@ -18,14 +18,11 @@ import kotlin.time.Instant
 /**
  * Maps users to their application sessions, so the identity provider can end them with a logout request
  * that has no session cookie: it may come from another browser or as a cross-site `POST`.
- *
- * The entries of a user are kept in the session [storage] under a key derived from the NameID. They are written
- * back without cross-instance locking, so two simultaneous logins of one user on different instances can lose
- * an entry. That session then ends only when it expires.
  */
 internal class SamlSessionIndex(
     private val providerName: String,
     private val storage: SessionStorage,
+    private val maxSessionsPerUser: Int,
     private val clock: Clock = Clock.System,
 ) {
     private val mutex = Mutex()
@@ -39,7 +36,10 @@ internal class SamlSessionIndex(
             sessionIndex = credential.sessionIndex,
             expiresAt = credential.sessionExpiresAt,
         )
-        write(key, (current + entry).takeLast(MAX_SESSIONS_PER_USER))
+        val entries = current + entry
+        val evictedCount = (entries.size - maxSessionsPerUser).coerceAtLeast(0)
+        entries.take(evictedCount).forEach { invalidate(it.sessionId) }
+        write(key, entries.drop(evictedCount))
     }
 
     /**
@@ -102,7 +102,6 @@ internal class SamlSessionIndex(
     private class Entry(val sessionId: String, val sessionIndex: String?, val expiresAt: Instant?)
 
     private companion object {
-        const val MAX_SESSIONS_PER_USER = 50
         val listSerializer = ListSerializer(Entry.serializer())
     }
 }

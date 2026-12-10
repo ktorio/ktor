@@ -386,6 +386,11 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
         require(maxInflatedMessageSize > 0) {
             "maxInflatedMessageSize must be positive, but was $maxInflatedMessageSize"
         }
+        sessionConfig?.let { sessions ->
+            require(sessions.maxSessionsPerUser > 0) {
+                "maxSessionsPerUser must be positive, but was ${sessions.maxSessionsPerUser}"
+            }
+        }
         require(sessionConfig != null || onAuthenticated != null) {
             "SAML identity provider '$name' has no sessions and no onAuthenticated handler, so a login would be " +
                 "discarded. Remove disableSessions() or configure onAuthenticated { }."
@@ -467,6 +472,14 @@ public class SamlSessionsConfig internal constructor() {
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlSessionsConfig.storage)
      */
     public var storage: SessionStorage = SessionStorageMemory()
+
+    /**
+     * Maximum number of sessions that one user can have at the same time, for example in different browsers.
+     * When a new login exceeds it, the oldest sessions of the user are ended. Default is 10.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlSessionsConfig.maxSessionsPerUser)
+     */
+    public var maxSessionsPerUser: Int = 10
 
     /**
      * Customizes the session cookie. By default, it is `HttpOnly`, `SameSite=Lax`, and `Secure` outside of

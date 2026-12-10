@@ -94,7 +94,7 @@ public class SamlIdentityProvider internal constructor(
     private fun createSessionIndex(): SamlSessionIndex? {
         val sessionConfig = config.sessionConfig ?: return null
         if (context.singleLogoutBinding == null) return null
-        return SamlSessionIndex(name, sessionConfig.storage)
+        return SamlSessionIndex(name, sessionConfig.storage, sessionConfig.maxSessionsPerUser)
     }
 
     private fun createSessions(): SamlSessions? {
