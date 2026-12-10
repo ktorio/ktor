@@ -51,7 +51,8 @@ public abstract class OAuthFlowConfigBase internal constructor() {
     public var description: String? = null
 
     /**
-     * HTTP client used to call the OAuth token endpoint.
+     * HTTP client used for token and pushed authorization requests.
+     * For PAR, set `followRedirects = false` and keep engine-level redirects disabled.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthFlowConfigBase.client)
      */
@@ -83,7 +84,8 @@ public abstract class OAuthFlowConfigBase internal constructor() {
     public var loginPath: String? = null
 
     /**
-     * Handles OAuth 2.0 errors such as authorization errors and token exchange failures.
+     * Handles OAuth 2.0 errors such as authorization errors, pushed authorization request failures, and token exchange
+     * failures.
      *
      * If the handler does not complete the call, authentication continues through the default challenge handling.
      *
