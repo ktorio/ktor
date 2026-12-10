@@ -25,9 +25,8 @@ import kotlin.io.encoding.Base64
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** A random message ID. It starts with `_`, because an XML ID cannot start with a digit. */
 @OptIn(ExperimentalUuidApi::class)
-internal fun generateSecureSamlId(): String = "_" + Uuid.random()
+internal fun generateSamlId(): String = "_" + Uuid.random()
 
 internal fun XMLObject.marshalToString(): String {
     val marshallerFactory = LibSaml.marshallerFactory
@@ -71,12 +70,16 @@ internal fun String.encodeSamlMessage(deflate: Boolean): String {
     return Base64.encode(source = bytesOut.toByteArray())
 }
 
-/** Decodes Base64 that may be wrapped into lines, as some identity providers write certificates and messages. */
+/**
+ * Decodes Base64 that may be wrapped into lines, as some identity providers write certificates and messages.
+ */
 internal fun String.decodeSamlBase64(): ByteArray =
     Base64.decode(source = filterNot { it.isWhitespace() })
 
-/** Decodes a Base64 SAML message, which is also deflated when sent with the HTTP-Redirect binding. */
-internal fun String.decodeSamlMessage(isDeflated: Boolean): String {
+/**
+ * Decodes a Base64 SAML message, which is also deflated when sent with the HTTP-Redirect binding.
+ */
+internal fun String.decodeSamlMessage(isDeflated: Boolean, maxInflatedSize: Int): String {
     val decodedBytes = decodeSamlBase64()
     if (!isDeflated) {
         return decodedBytes.toString(Charsets.UTF_8)
@@ -84,7 +87,17 @@ internal fun String.decodeSamlMessage(isDeflated: Boolean): String {
     val inflater = Inflater(true)
     try {
         val inflaterInputStream = InflaterInputStream(decodedBytes.inputStream(), inflater)
-        return inflaterInputStream.readBytes().toString(Charsets.UTF_8)
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val read = inflaterInputStream.read(buffer)
+            if (read < 0) break
+            if (out.size() + read > maxInflatedSize) {
+                throw SamlValidationException("The SAML message is larger than $maxInflatedSize bytes when inflated")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toString(Charsets.UTF_8)
     } finally {
         inflater.end()
     }

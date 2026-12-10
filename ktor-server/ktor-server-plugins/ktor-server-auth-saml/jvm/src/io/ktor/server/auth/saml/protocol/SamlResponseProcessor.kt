@@ -20,12 +20,6 @@ import org.opensaml.xmlsec.encryption.support.InlineEncryptedKeyResolver
 import org.opensaml.xmlsec.encryption.support.SimpleRetrievalMethodEncryptedKeyResolver
 import org.opensaml.xmlsec.keyinfo.impl.StaticKeyInfoCredentialResolver
 import kotlin.time.*
-import kotlin.time.Duration.Companion.minutes
-
-/**
- * Maximum acceptable age for Response IssueInstant.
- */
-private val RESPONSE_LIFETIME = 5.minutes
 
 /**
  * Validates SAML responses of the identity provider: decrypts assertions, verifies signatures, validates
@@ -38,7 +32,7 @@ internal class SamlResponseProcessor(private val context: SamlContext) {
     private val clockSkew = config.clockSkew
     private val decryptionCredential = context.serviceProvider.resolveDecryptionCredential()
 
-    private val messageValidator = SamlMessageValidator(context, RESPONSE_LIFETIME)
+    private val messageValidator = SamlMessageValidator(context, config.messageLifetime)
 
     /**
      * @param expectedRequestId the ID of the AuthnRequest that this response must answer, or `null`.
@@ -59,7 +53,6 @@ internal class SamlResponseProcessor(private val context: SamlContext) {
                 assertion.validateSemantics(verifier, responseSigned, expectedRequestId, assertionConsumerServiceUrl)
             }
         }
-        // IDs are recorded only after all signatures are verified, so the validation can run again after a refresh.
         assertions.forEach { it.checkReplay() }
         return SamlCredential.from(assertions.first())
     }
@@ -102,13 +95,14 @@ internal class SamlResponseProcessor(private val context: SamlContext) {
     }
 
     private fun Response.extractAssertions(): List<Assertion> {
-        return listOf(encryptedAssertions.map { it.decrypt() }, assertions).flatten().also {
-            if (config.allowMultipleAssertions) {
-                samlAssert(it.isNotEmpty()) { "No assertions found in SAML response" }
-            } else {
-                samlAssert(it.size == 1) { "One assertion is expected in SAML response" }
-            }
+        val decryptedAssertions = encryptedAssertions.map { it.decrypt() }
+        val allAssertions = decryptedAssertions + assertions
+        if (config.allowMultipleAssertions) {
+            samlAssert(allAssertions.isNotEmpty()) { "No assertions found in SAML response" }
+        } else {
+            samlAssert(allAssertions.size == 1) { "One assertion is expected in SAML response" }
         }
+        return allAssertions
     }
 
     private fun EncryptedAssertion.decrypt(): Assertion = withValidationException {
@@ -157,7 +151,7 @@ internal class SamlResponseProcessor(private val context: SamlContext) {
         expectedRequestId: String?,
         assertionConsumerServiceUrl: String
     ): ValidationContext {
-        val params = buildMap<String, Any> {
+        val params = buildMap {
             put(SAML2AssertionValidationParameters.CLOCK_SKEW, clockSkew.toJavaDuration())
             put(SAML2AssertionValidationParameters.VALID_ISSUERS, setOf(issuer))
             put(SAML2AssertionValidationParameters.COND_VALID_AUDIENCES, setOf(context.serviceProviderEntityId))
@@ -176,9 +170,9 @@ internal class SamlResponseProcessor(private val context: SamlContext) {
         val notOnOrAfter = confirmations.mapNotNull { it.subjectConfirmationData?.notOnOrAfter } +
             listOfNotNull(conditions?.notOnOrAfter)
         val lastValidInstant = notOnOrAfter.maxOrNull()?.toKotlinInstant()
-            ?: (Clock.System.now() + RESPONSE_LIFETIME)
-        // The assertion is accepted for the clock skew after it expires, so its ID is remembered until then.
-        messageValidator.checkReplay(assertionId, lastValidInstant + clockSkew, "Assertion")
+            ?: (Clock.System.now() + config.messageLifetime)
+        val expirationTime = lastValidInstant + clockSkew
+        messageValidator.checkReplay(assertionId, expirationTime, "Assertion")
     }
 }
 

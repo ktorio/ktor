@@ -43,6 +43,16 @@ class SamlLogoutTest {
     }
 
     @Test
+    fun `inflating a redirect message larger than the limit is rejected`() {
+        val message = "a".repeat(10_000).encodeSamlMessage(deflate = true)
+
+        assertEquals("a".repeat(10_000), message.decodeSamlMessage(isDeflated = true, maxInflatedSize = 10_000))
+        assertFailsWith<SamlValidationException> {
+            message.decodeSamlMessage(isDeflated = true, maxInflatedSize = 9_999)
+        }
+    }
+
+    @Test
     fun `build logout request post with and without signing`() {
         val credentials = SamlTestUtils.generateTestCredentials()
 
@@ -166,25 +176,7 @@ class SamlLogoutTest {
     @Test
     fun `IdP metadata SLO URL parsing`() {
         val withSloUrl = parseSamlIdentityProviderMetadata(
-            """
-            <?xml version="1.0"?>
-            <EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
-                              xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
-                              entityID="https://idp.example.com">
-                <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-                    <KeyDescriptor use="signing">
-                        <ds:KeyInfo>
-                            <ds:X509Data>
-                                <ds:X509Certificate>$TEST_CERTIFICATE_BASE64</ds:X509Certificate>
-                            </ds:X509Data>
-                        </ds:KeyInfo>
-                    </KeyDescriptor>
-                    <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.com/sso"/>
-                    <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.com/slo"/>
-                    <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp.example.com/slo-post"/>
-                </IDPSSODescriptor>
-            </EntityDescriptor>
-            """.trimIndent(),
+            xml = idpMetadataXml("https://idp.example.com", TEST_CERTIFICATE_BASE64, withSingleLogout = true),
             validateCertificateExpiration = false
         )
         assertEquals("https://idp.example.com", withSloUrl.entityId)
@@ -193,23 +185,7 @@ class SamlLogoutTest {
         assertEquals("https://idp.example.com/slo-post", withSloUrl.singleLogoutPostUrl)
 
         val withoutSloUrl = parseSamlIdentityProviderMetadata(
-            """
-            <?xml version="1.0"?>
-            <EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
-                              xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
-                              entityID="https://idp.example.com">
-                <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-                    <KeyDescriptor use="signing">
-                        <ds:KeyInfo>
-                            <ds:X509Data>
-                                <ds:X509Certificate>$TEST_CERTIFICATE_BASE64</ds:X509Certificate>
-                            </ds:X509Data>
-                        </ds:KeyInfo>
-                    </KeyDescriptor>
-                    <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.com/sso"/>
-                </IDPSSODescriptor>
-            </EntityDescriptor>
-            """.trimIndent(),
+            xml = idpMetadataXml("https://idp.example.com", TEST_CERTIFICATE_BASE64),
             validateCertificateExpiration = false
         )
         assertEquals("https://idp.example.com", withoutSloUrl.entityId)

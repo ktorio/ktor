@@ -39,13 +39,20 @@ class SamlSessionIndexTest {
     }
 
     @Test
-    fun `forgotten session is not ended later`() = runTest {
+    fun `forgetting a session keeps the other sessions of the user indexed`() = runTest {
         login("alice", sessionIndex = "idp-1", sessionId = "a1")
+        login("alice", sessionIndex = "idp-1", sessionId = "a2")
+        login("alice", sessionIndex = null, sessionId = "a3")
+        login("alice", sessionIndex = null, sessionId = "a4")
 
-        index.forget("alice", "idp-1")
+        index.forget("alice", "a1")
+        index.forget("alice", "a3")
 
-        assertEquals(0, index.endSessions("alice", emptyList()))
         assertTrue(exists("a1"))
+        assertEquals(2, index.endSessions("alice", listOf("idp-1")))
+        assertFalse(exists("a2"))
+        assertFalse(exists("a4"))
+        assertEquals(0, index.endSessions("alice", emptyList()))
     }
 
     @Test
@@ -56,7 +63,7 @@ class SamlSessionIndexTest {
         assertTrue(exists("a1"))
     }
 
-    private suspend fun login(nameId: String, sessionIndex: String, sessionId: String) {
+    private suspend fun login(nameId: String, sessionIndex: String?, sessionId: String) {
         storage.write(sessionId, "session of $nameId")
         val credential = SamlCredential(nameId, sessionIndex, issuer = null, attributes = emptyMap())
         index.add(credential, sessionId)

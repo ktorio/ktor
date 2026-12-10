@@ -40,7 +40,7 @@ class SamlAuthTest {
         val location = assertNotNull(response.headers[HttpHeaders.Location])
         assertTrue(location.startsWith(IDP_SSO_URL), "Should redirect to IdP SSO URL")
         val url = Url(location)
-        val requestXml = assertNotNull(url.parameters["SAMLRequest"]).decodeSamlMessage(isDeflated = true)
+        val requestXml = assertNotNull(url.parameters["SAMLRequest"]).decodeRedirectSamlMessage()
         assertContains(requestXml, "AssertionConsumerServiceURL=\"$ACS_URL\"")
         assertEquals(relay, url.parameters["RelayState"])
     }
@@ -234,7 +234,7 @@ class SamlAuthTest {
         val login = browser().get("https://localhost/app/saml/${SamlTestApp.PROVIDER}/login")
         val samlRequest =
             assertNotNull(Url(assertNotNull(login.headers[HttpHeaders.Location])).parameters["SAMLRequest"])
-        assertContains(samlRequest.decodeSamlMessage(isDeflated = true), "AssertionConsumerServiceURL=\"$acs\"")
+        assertContains(samlRequest.decodeRedirectSamlMessage(), "AssertionConsumerServiceURL=\"$acs\"")
 
         val response = browser().postSamlResponse(encodedResponse(recipient = acs), url = acs)
         assertEquals("/app/", response.headers[HttpHeaders.Location])
@@ -253,7 +253,7 @@ class SamlAuthTest {
         val login = browser().get(LOGIN_URL)
         val samlRequest =
             assertNotNull(Url(assertNotNull(login.headers[HttpHeaders.Location])).parameters["SAMLRequest"])
-        assertContains(samlRequest.decodeSamlMessage(isDeflated = true), "AssertionConsumerServiceURL=\"$publicAcs\"")
+        assertContains(samlRequest.decodeRedirectSamlMessage(), "AssertionConsumerServiceURL=\"$publicAcs\"")
 
         // The route is the path of the URL; the response must name the public URL, not the one of this request.
         assertEquals(HttpStatusCode.Unauthorized, browser().postSamlResponse(encodedResponse()).status)

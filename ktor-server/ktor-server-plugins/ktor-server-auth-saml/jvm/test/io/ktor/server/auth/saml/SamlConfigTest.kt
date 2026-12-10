@@ -41,7 +41,7 @@ class SamlConfigTest {
     fun `certificate wrapped into lines is parsed`() {
         val wrapped = TEST_CERTIFICATE_BASE64.chunked(76).joinToString(separator = "\n", prefix = "\n", postfix = "\n")
         val metadata = parseSamlIdentityProviderMetadata(
-            xml = MINIMAL_IDP_METADATA.replace(TEST_CERTIFICATE_BASE64, wrapped)
+            xml = idpMetadataXml(IDP_ENTITY_ID, wrapped)
         )
         assertEquals(
             TEST_IDP_METADATA.signingCredentials.single().publicKey,
@@ -66,25 +66,9 @@ class SamlConfigTest {
 
         private val TEST_CERTIFICATE_BASE64 = Base64.encode(TEST_CERTIFICATE.encoded)
 
-        private val MINIMAL_IDP_METADATA = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
-                          xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
-                          entityID="https://idp.example.com">
-            <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-                <KeyDescriptor use="signing">
-                    <ds:KeyInfo>
-                        <ds:X509Data>
-                            <ds:X509Certificate>$TEST_CERTIFICATE_BASE64</ds:X509Certificate>
-                        </ds:X509Data>
-                    </ds:KeyInfo>
-                </KeyDescriptor>
-                <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
-                                     Location="https://idp.example.com/sso"/>
-            </IDPSSODescriptor>
-        </EntityDescriptor>
-        """.trimIndent()
+        private const val IDP_ENTITY_ID = "https://idp.example.com"
 
-        private val TEST_IDP_METADATA = parseSamlIdentityProviderMetadata(xml = MINIMAL_IDP_METADATA)
+        private val TEST_IDP_METADATA =
+            parseSamlIdentityProviderMetadata(xml = idpMetadataXml(IDP_ENTITY_ID, TEST_CERTIFICATE_BASE64))
     }
 }

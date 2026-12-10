@@ -116,7 +116,7 @@ class SamlRegistryTest {
         var fetches = 0
         val mockClient = metadataClient {
             fetches++
-            metadataXml("https://idp.example.com", certificateOf(SamlTestUtils.sharedIdpCredentials))
+            idpMetadataXml("https://idp.example.com", certificateOf(SamlTestUtils.sharedIdpCredentials))
         }
         application {
             val saml = install(Saml) {
@@ -234,7 +234,7 @@ class SamlRegistryTest {
     @Test
     fun `metadata is fetched from the metadata URL`() = testApplication {
         val mockClient = metadataClient {
-            metadataXml("https://idp.discovered.example.com", certificateOf(SamlTestUtils.sharedIdpCredentials))
+            idpMetadataXml("https://idp.discovered.example.com", certificateOf(SamlTestUtils.sharedIdpCredentials))
         }
         application {
             val provider = install(Saml) {
@@ -288,7 +288,7 @@ class SamlRegistryTest {
         var fetchCount = 0
         val mockClient = metadataClient {
             val credentials = if (++fetchCount == 1) SamlTestUtils.sharedIdpCredentials else rotated
-            metadataXml(idp, certificateOf(credentials))
+            idpMetadataXml(idp, certificateOf(credentials))
         }
         application {
             install(Saml) {
@@ -327,7 +327,7 @@ class SamlRegistryTest {
         var fetchCount = 0
         val mockClient = metadataClient {
             val credentials = if (++fetchCount == 1) SamlTestUtils.sharedIdpCredentials else rotated
-            metadataXml(RefreshIdp, certificateOf(credentials))
+            idpMetadataXml(RefreshIdp, certificateOf(credentials))
         }
         application {
             install(Saml) {
@@ -353,7 +353,7 @@ class SamlRegistryTest {
         var fetchCount = 0
         val mockClient = metadataClient {
             val credentials = if (++fetchCount == 1) SamlTestUtils.sharedIdpCredentials else rotated
-            metadataXml(RefreshIdp, certificateOf(credentials))
+            idpMetadataXml(RefreshIdp, certificateOf(credentials))
         }
         application {
             install(Saml) {
@@ -375,7 +375,7 @@ class SamlRegistryTest {
         var fetchCount = 0
         val mockClient = metadataClient {
             val credentials = if (++fetchCount == 1) SamlTestUtils.sharedIdpCredentials else rotated
-            metadataXml(RefreshIdp, certificateOf(credentials))
+            idpMetadataXml(RefreshIdp, certificateOf(credentials))
         }
         application {
             val saml = install(Saml) {
@@ -424,7 +424,7 @@ class SamlRegistryTest {
             engine {
                 addHandler {
                     if (++fetchCount == 1) {
-                        val xml = metadataXml(idp, certificateOf(SamlTestUtils.sharedIdpCredentials))
+                        val xml = idpMetadataXml(idp, certificateOf(SamlTestUtils.sharedIdpCredentials))
                         respond(xml, headers = headersOf(HttpHeaders.ContentType, "application/xml"))
                     } else {
                         respondError(HttpStatusCode.ServiceUnavailable)
@@ -474,18 +474,4 @@ class SamlRegistryTest {
 
     private fun certificateOf(credentials: SamlTestUtils.TestCredentials): String =
         Base64.encode(credentials.certificate.encoded)
-
-    private fun metadataXml(entityId: String, certificate: String): String = """
-        <?xml version="1.0"?>
-        <EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="$entityId">
-          <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-            <KeyDescriptor use="signing">
-              <KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#">
-                <X509Data><X509Certificate>$certificate</X509Certificate></X509Data>
-              </KeyInfo>
-            </KeyDescriptor>
-            <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="$entityId/sso"/>
-          </IDPSSODescriptor>
-        </EntityDescriptor>
-    """.trimIndent()
 }

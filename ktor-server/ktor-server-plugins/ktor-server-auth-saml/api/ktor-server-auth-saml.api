@@ -3,7 +3,7 @@ public final class io/ktor/server/auth/saml/InMemorySamlReplayCache : io/ktor/se
 	public fun <init> (ILkotlinx/coroutines/CoroutineScope;)V
 	public synthetic fun <init> (ILkotlinx/coroutines/CoroutineScope;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
-	public fun tryRecordAssertion (Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun recordAssertion (Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/server/auth/saml/NameIdFormat {
@@ -157,6 +157,8 @@ public final class io/ktor/server/auth/saml/SamlIdentityProviderConfig {
 	public final fun getClockSkew-UwyO8pc ()J
 	public final fun getForceAuthentication ()Z
 	public final fun getLoginPath ()Ljava/lang/String;
+	public final fun getMaxInflatedMessageSize ()I
+	public final fun getMessageLifetime-UwyO8pc ()J
 	public final fun getMetadata ()Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;
 	public final fun getMetadataUrl ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
@@ -186,6 +188,8 @@ public final class io/ktor/server/auth/saml/SamlIdentityProviderConfig {
 	public final fun setClockSkew-LRDsOJo (J)V
 	public final fun setForceAuthentication (Z)V
 	public final fun setLoginPath (Ljava/lang/String;)V
+	public final fun setMaxInflatedMessageSize (I)V
+	public final fun setMessageLifetime-LRDsOJo (J)V
 	public final fun setMetadata (Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;)V
 	public final fun setMetadataUrl (Ljava/lang/String;)V
 	public final fun setNameIdFormat-eInvKLk (Ljava/lang/String;)V
@@ -263,7 +267,22 @@ public final class io/ktor/server/auth/saml/SamlPostBindingMessage {
 }
 
 public abstract interface class io/ktor/server/auth/saml/SamlReplayCache : java/lang/AutoCloseable {
-	public abstract fun tryRecordAssertion (Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun recordAssertion (Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class io/ktor/server/auth/saml/SamlReplayCheckResult {
+}
+
+public final class io/ktor/server/auth/saml/SamlReplayCheckResult$CapacityExceeded : io/ktor/server/auth/saml/SamlReplayCheckResult {
+	public static final field INSTANCE Lio/ktor/server/auth/saml/SamlReplayCheckResult$CapacityExceeded;
+}
+
+public final class io/ktor/server/auth/saml/SamlReplayCheckResult$Recorded : io/ktor/server/auth/saml/SamlReplayCheckResult {
+	public static final field INSTANCE Lio/ktor/server/auth/saml/SamlReplayCheckResult$Recorded;
+}
+
+public final class io/ktor/server/auth/saml/SamlReplayCheckResult$Replayed : io/ktor/server/auth/saml/SamlReplayCheckResult {
+	public static final field INSTANCE Lio/ktor/server/auth/saml/SamlReplayCheckResult$Replayed;
 }
 
 public final class io/ktor/server/auth/saml/SamlServiceProviderMetadata {

@@ -43,7 +43,6 @@ internal class SamlStateStore(
 
     fun read(call: ApplicationCall): SamlState? {
         val state = cookie.read(call)?.let(codec::decode) ?: return null
-        // The provider name is checked because providers can share one encryption key.
         return state.takeIf { it.provider == providerName && it.expiresAt > clock.now() }
     }
 

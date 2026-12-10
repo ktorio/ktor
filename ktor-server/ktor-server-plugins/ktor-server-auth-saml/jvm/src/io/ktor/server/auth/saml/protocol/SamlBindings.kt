@@ -4,11 +4,8 @@
 
 package io.ktor.server.auth.saml.protocol
 
-import io.ktor.http.*
 import io.ktor.http.auth.*
 import io.ktor.server.auth.saml.*
-import io.ktor.server.response.*
-import io.ktor.server.routing.*
 import io.ktor.utils.io.charsets.name
 import org.opensaml.core.xml.XMLObject
 import org.opensaml.saml.common.SignableSAMLObject
@@ -70,24 +67,6 @@ internal fun SamlContext.encode(
 }
 
 /**
- * Responds with this message: a redirect with [redirectStatus], or the page produced by [postHandler].
- */
-context(ctx: RoutingContext)
-internal suspend fun SamlOutboundMessage.send(
-    postHandler: SamlPostBindingHandler,
-    redirectStatus: HttpStatusCode = HttpStatusCode.Found,
-) {
-    when (this) {
-        is SamlOutboundMessage.Redirect -> {
-            ctx.call.response.headers.append(HttpHeaders.Location, redirectUrl)
-            ctx.call.respond(redirectStatus)
-        }
-
-        is SamlOutboundMessage.Post -> postHandler(ctx, message)
-    }
-}
-
-/**
  * A SAML message received from the identity provider, with the parts of the request its signature is verified with.
  *
  * @property encoded the Base64-encoded message, deflated for the HTTP-Redirect binding.
@@ -102,9 +81,9 @@ internal class SamlInboundMessage(
     val signature: String? = null,
     val signatureAlgorithm: String? = null,
 ) {
-    /** @throws SamlValidationException when the message is malformed or is not a [T]. */
-    inline fun <reified T : XMLObject> parse(): T = withValidationException {
-        val xml = encoded.decodeSamlMessage(isDeflated = binding == SamlBinding.HttpRedirect)
+    inline fun <reified T : XMLObject> parse(maxInflatedSize: Int): T = withValidationException {
+        val isDeflated = binding == SamlBinding.HttpRedirect
+        val xml = encoded.decodeSamlMessage(isDeflated, maxInflatedSize)
         parseSamlMessage(xml.toByteArray())
     }
 }

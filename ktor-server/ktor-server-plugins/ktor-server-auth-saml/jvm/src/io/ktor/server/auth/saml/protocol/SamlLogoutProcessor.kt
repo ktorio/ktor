@@ -10,7 +10,6 @@ import org.opensaml.saml.saml2.core.LogoutRequest
 import org.opensaml.saml.saml2.core.LogoutResponse
 import org.opensaml.saml.saml2.core.StatusCode
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 
 /** A validated LogoutRequest: its ID and the session it asks to end. */
 internal class LogoutRequestResult(
@@ -28,32 +27,27 @@ internal class LogoutResult(
 }
 
 /**
- * Maximum acceptable age for LogoutRequest/LogoutResponse IssueInstant.
- */
-private val LOGOUT_MESSAGE_LIFETIME = 5.minutes
-
-/**
  * Validates LogoutRequest and LogoutResponse messages of the identity provider: issuer, issue instant,
  * destination, signature, and replay.
  */
 internal class SamlLogoutProcessor(private val context: SamlContext) {
     private val clockSkew = context.config.clockSkew
+    private val messageLifetime = context.config.messageLifetime
+    private val maxInflatedSize = context.config.maxInflatedMessageSize
     private val requireSigned = checkNotNull(context.serviceProvider.singleLogout).requireSigned
 
-    private val messageValidator = SamlMessageValidator(context, LOGOUT_MESSAGE_LIFETIME)
+    private val messageValidator = SamlMessageValidator(context, messageLifetime)
 
     /**
      * @param expectedDestination the URL the request must name in `Destination`, or `null` to not check it.
      * @throws SamlValidationException if the request is malformed or invalid
      */
     suspend fun processRequest(message: SamlInboundMessage, expectedDestination: String?): LogoutRequestResult {
-        val logoutRequest = message.parse<LogoutRequest>()
+        val logoutRequest = message.parse<LogoutRequest>(maxInflatedSize)
         val requestId = messageValidator.validateRequest(logoutRequest, expectedDestination, "LogoutRequest")
         verifySignature(logoutRequest, message)
 
-        // The ID is recorded only after the signature is verified, so a forged request cannot use up the ID
-        // of a genuine one.
-        val expirationTime = Clock.System.now() + LOGOUT_MESSAGE_LIFETIME + clockSkew
+        val expirationTime = Clock.System.now() + messageLifetime + clockSkew
         messageValidator.checkReplay(requestId, expirationTime, "LogoutRequest")
 
         val nameId = samlRequire(logoutRequest.nameID?.value) { "LogoutRequest must contain a NameID" }
@@ -71,7 +65,7 @@ internal class SamlLogoutProcessor(private val context: SamlContext) {
         expectedRequestId: String?,
         expectedDestination: String?,
     ): LogoutResult {
-        val logoutResponse = message.parse<LogoutResponse>()
+        val logoutResponse = message.parse<LogoutResponse>(maxInflatedSize)
         verifySignature(logoutResponse, message)
 
         val statusCode = messageValidator

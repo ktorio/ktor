@@ -17,7 +17,7 @@ internal fun SamlContext.buildLogoutRequest(
     relayState: String? = null,
 ): SamlOutboundMessage {
     val builderFactory = LibSaml.builderFactory
-    val requestId = generateSecureSamlId()
+    val requestId = generateSamlId()
     val singleLogoutUrl = requireSingleLogoutUrl()
 
     val nameIdElement = builderFactory.build<NameID>(NameID.DEFAULT_ELEMENT_NAME) {
@@ -43,7 +43,7 @@ internal fun SamlContext.buildLogoutRequest(
 /** Builds a successful LogoutResponse and packages it for the Single Logout binding. */
 internal fun SamlContext.buildLogoutResponse(inResponseTo: String, relayState: String?): SamlOutboundMessage {
     val builderFactory = LibSaml.builderFactory
-    val responseId = generateSecureSamlId()
+    val responseId = generateSamlId()
     val singleLogoutUrl = requireSingleLogoutUrl()
 
     val statusCode = builderFactory.build<StatusCode>(StatusCode.DEFAULT_ELEMENT_NAME) {

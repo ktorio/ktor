@@ -51,7 +51,7 @@ internal object SamlTestApp {
     /** Extracts the ID of the request carried by a redirect to the IdP. */
     fun requestIdOf(redirectLocation: String): String {
         val samlRequest = assertNotNull(Url(redirectLocation).parameters["SAMLRequest"])
-        return requestIdOfXml(samlRequest.decodeSamlMessage(isDeflated = true))
+        return requestIdOfXml(samlRequest.decodeRedirectSamlMessage())
     }
 
     fun requestIdOfXml(xml: String): String = assertNotNull(RequestIdRegex.find(xml)).groupValues[1]

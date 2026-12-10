@@ -45,8 +45,19 @@ internal class SamlMessageValidator(private val context: SamlContext, private va
     }
 
     suspend fun checkReplay(messageId: String, expirationTime: Instant, messageType: String) {
-        val recorded = context.replayCache.tryRecordAssertion(messageId, expirationTime)
-        samlAssert(recorded) { "$messageType has already been processed (replay attack)" }
+        when (context.replayCache.recordAssertion(messageId, expirationTime)) {
+            SamlReplayCheckResult.Recorded -> Unit
+
+            SamlReplayCheckResult.Replayed -> throw SamlValidationException(
+                "$messageType has already been processed (replay attack)"
+            )
+
+            SamlReplayCheckResult.CapacityExceeded -> throw SamlValidationException(
+                "$messageType cannot be checked for replay, because the replay cache is full"
+            )
+
+            else -> throw SamlValidationException("$messageType cannot be checked for replay")
+        }
     }
 
     private fun validateIssuer(issuerValue: String?, messageType: String) {

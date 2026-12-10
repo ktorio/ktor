@@ -95,7 +95,8 @@ public class Saml internal constructor(
                 validate()
             }
             val serviceProvider = providerConfig.buildServiceProvider(config, application.samlRootPath())
-            val trustedMetadata = SamlTrustedMetadata(providerConfig, discoverInitialMetadata(providerConfig))
+            val initialMetadata = discoverInitialMetadata(providerConfig)
+            val trustedMetadata = SamlTrustedMetadata(providerConfig, initialMetadata)
             val refresher = providerConfig.metadataUrl?.let { metadataUrl ->
                 SamlMetadataRefresher(
                     client,
@@ -128,7 +129,6 @@ public class Saml internal constructor(
         }
     }
 
-    /** Ends the registration of [name], whether the provider was committed or the registration failed. */
     private suspend fun releaseProviderName(name: String) {
         withContext(NonCancellable) {
             registrationMutex.withLock {

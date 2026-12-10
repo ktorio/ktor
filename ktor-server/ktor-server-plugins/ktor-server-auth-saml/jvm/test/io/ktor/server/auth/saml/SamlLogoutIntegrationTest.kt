@@ -37,7 +37,7 @@ class SamlLogoutIntegrationTest {
         val location = assertNotNull(response.headers[HttpHeaders.Location])
         assertTrue(location.startsWith(IDP_SLO_URL), "Should redirect to IdP SLO URL")
         val url = Url(location)
-        val xml = assertNotNull(url.parameters["SAMLRequest"]).decodeSamlMessage(isDeflated = true)
+        val xml = assertNotNull(url.parameters["SAMLRequest"]).decodeRedirectSamlMessage()
         assertContains(xml, "alice@example.com")
         assertContains(xml, "_alice_session")
         assertEquals("/goodbye", url.parameters["RelayState"])

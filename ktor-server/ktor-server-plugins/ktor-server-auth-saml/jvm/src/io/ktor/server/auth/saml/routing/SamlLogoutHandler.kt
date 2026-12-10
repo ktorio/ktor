@@ -5,13 +5,13 @@
 package io.ktor.server.auth.saml.routing
 
 import io.ktor.http.*
+import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.auth.saml.*
 import io.ktor.server.auth.saml.protocol.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import io.ktor.server.sessions.*
 import org.slf4j.Logger
 
 /**
@@ -21,34 +21,33 @@ import org.slf4j.Logger
 internal class SamlLogoutHandler(
     private val context: SamlContext,
     private val stateStore: SamlStateStore,
-    private val sessionName: String,
-    private val sessionIndex: SamlSessionIndex,
+    private val sessions: SamlSessions,
     private val logger: Logger,
 ) {
     private val config = context.config
     private val processor = SamlLogoutProcessor(context)
 
     /**
-     * Sends a LogoutRequest to the IdP; the login session is already cleared.
+     * Ends the login session and sends a LogoutRequest to the IdP.
      * Without a Single Logout endpoint at the IdP, the logout is local and completes right away.
      */
     context(ctx: RoutingContext)
     suspend fun startLogout(credential: SamlCredential) {
-        credential.sessionIndex?.let { sessionIndex.forget(credential.nameId, it) }
+        sessions.end(ctx.call, credential)
         if (context.singleLogoutUrl == null) {
             return config.logoutSuccess(ctx)
         }
+        val relayState = ctx.call.request.queryParameters["RelayState"]
         val request = context.buildLogoutRequest(
             nameId = credential.nameId,
             sessionIndex = credential.sessionIndex,
-            relayState = context.validatedRelayState(ctx.call.request.queryParameters["RelayState"]),
+            relayState = context.validatedRelayState(relayState),
         )
         stateStore.writeLogoutRequest(ctx.call, request.messageId)
         // The logout route is a POST, so the browser must switch to GET for the redirect.
-        request.send(postHandler = config.logoutRequestHandler, redirectStatus = HttpStatusCode.SeeOther)
+        ctx.send(request, postHandler = config.logoutRequestHandler, redirectStatus = HttpStatusCode.SeeOther)
     }
 
-    /** Dispatches an inbound Single Logout message (IdP LogoutRequest or LogoutResponse) at the SLO endpoint. */
     context(ctx: RoutingContext)
     suspend fun handleSingleLogout() {
         val call = ctx.call
@@ -64,9 +63,15 @@ internal class SamlLogoutHandler(
             samlRequest != null && samlResponse != null ->
                 call.respond(HttpStatusCode.BadRequest, "Malformed SAML message")
 
-            samlRequest != null -> handleLogoutRequest(inboundMessage(samlRequest, parameters), parameters)
+            samlRequest != null -> {
+                val message = inboundMessage(samlRequest, parameters)
+                handleLogoutRequest(message, parameters)
+            }
 
-            samlResponse != null -> handleLogoutResponse(inboundMessage(samlResponse, parameters))
+            samlResponse != null -> {
+                val message = inboundMessage(samlResponse, parameters)
+                handleLogoutResponse(message)
+            }
 
             else -> call.respond(HttpStatusCode.BadRequest, "Missing SAMLRequest or SAMLResponse parameter")
         }
@@ -84,47 +89,31 @@ internal class SamlLogoutHandler(
         )
     }
 
-    /** The URL that logout messages must name in `Destination`, or `null` when the attribute is not required. */
-    context(ctx: RoutingContext)
-    private fun expectedDestination(): String? {
+    private fun expectedDestination(call: ApplicationCall): String? {
         if (!config.requireDestination) return null
-        return context.serviceProvider.singleLogoutService.url()
+        return context.serviceProvider.singleLogoutService.url(call)
     }
 
-    /** Handles a logout started at the identity provider. */
     context(ctx: RoutingContext)
     private suspend fun handleLogoutRequest(message: SamlInboundMessage, parameters: Parameters) {
+        val expectedDestination = expectedDestination(ctx.call)
         val logoutRequest = try {
-            processor.processRequest(message, expectedDestination())
+            processor.processRequest(message, expectedDestination)
         } catch (cause: SamlValidationException) {
-            logger.warnRejected("SAML LogoutRequest", cause)
-            return ctx.call.respond(HttpStatusCode.BadRequest, "Invalid logout request")
+            logger.debug("SAML LogoutRequest is rejected", cause)
+            return fail("Invalid logout request")
         }
 
-        // The sessions are ended in the storage, because the request may not carry the session cookie.
-        sessionIndex.endSessions(logoutRequest.nameId, logoutRequest.sessionIndexes)
-        clearSessionOf(logoutRequest)
+        sessions.endByIdentityProvider(ctx.call, logoutRequest)
 
+        val relayState = parameters["RelayState"]
         val response = context.buildLogoutResponse(
             inResponseTo = logoutRequest.requestId,
-            relayState = context.validatedRelayState(parameters["RelayState"]),
+            relayState = context.validatedRelayState(relayState),
         )
-        response.send(postHandler = config.logoutResponseHandler)
+        ctx.send(response, postHandler = config.logoutResponseHandler)
     }
 
-    /** Clears the session cookie of the browser that delivered the LogoutRequest when it belongs to its user. */
-    context(ctx: RoutingContext)
-    private fun clearSessionOf(logoutRequest: LogoutRequestResult) {
-        val current = ctx.call.sessions.get(sessionName) as? SamlCredential ?: return
-        val sameSession = logoutRequest.sessionIndexes.isEmpty() ||
-            current.sessionIndex == null ||
-            current.sessionIndex in logoutRequest.sessionIndexes
-        if (current.nameId == logoutRequest.nameId && sameSession) {
-            ctx.call.sessions.clear(sessionName)
-        }
-    }
-
-    /** Completes a logout started by this application. */
     context(ctx: RoutingContext)
     private suspend fun handleLogoutResponse(message: SamlInboundMessage) {
         val call = ctx.call
@@ -134,10 +123,11 @@ internal class SamlLogoutHandler(
             return fail("No pending logout request")
         }
 
+        val expectedDestination = expectedDestination(ctx.call)
         val result = try {
-            processor.processResponse(message, expectedRequestId, expectedDestination())
+            processor.processResponse(message, expectedRequestId, expectedDestination)
         } catch (cause: SamlValidationException) {
-            logger.warnRejected("SAML LogoutResponse", cause)
+            logger.debug("SAML LogoutResponse is rejected", cause)
             return fail("Invalid logout response")
         }
 
@@ -149,6 +139,7 @@ internal class SamlLogoutHandler(
 
     context(ctx: RoutingContext)
     private suspend fun fail(message: String) {
-        ctx.call.authentication.processFailure(AuthenticationFailedCause.Error(message), config.logoutFailure)
+        val failure = AuthenticationFailedCause.Error(message)
+        ctx.call.authentication.processFailure(failure, config.logoutFailure)
     }
 }

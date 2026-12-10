@@ -5,7 +5,6 @@
 package io.ktor.server.auth.saml
 
 import io.ktor.server.auth.saml.protocol.*
-import io.ktor.server.routing.*
 import org.opensaml.core.xml.XMLObjectBuilderFactory
 import org.opensaml.saml.common.xml.SAMLConstants
 import org.opensaml.saml.saml2.metadata.*
@@ -19,22 +18,33 @@ import java.security.cert.X509Certificate as JavaX509Certificate
 /**
  * Generates SAML Service Provider metadata XML.
  *
+ * @param assertionConsumerServiceUrl the URL that the identity provider posts responses to.
+ * @param singleLogoutUrl the URL of the Single Logout endpoint, or `null` when logout is not enabled.
  * @return XML string representing the SP metadata
  * @throws IllegalArgumentException if the entity ID is missing
  */
-context(ctx: RoutingContext)
-internal fun SamlServiceProviderMetadata.toXml(): String {
+internal fun SamlServiceProviderMetadata.toXml(
+    assertionConsumerServiceUrl: String,
+    singleLogoutUrl: String?,
+): String {
     require(!entityId.isNullOrBlank()) { "entityId is required for SP metadata" }
 
     val builderFactory = LibSaml.builderFactory
-    val entityDescriptor = builderFactory.buildEntityDescriptor(metadata = this)
+    val entityDescriptor = builderFactory.buildEntityDescriptor(
+        metadata = this,
+        assertionConsumerServiceUrl,
+        singleLogoutUrl
+    )
     return entityDescriptor.marshalToString()
 }
 
-context(ctx: RoutingContext)
-private fun XMLObjectBuilderFactory.buildEntityDescriptor(metadata: SamlServiceProviderMetadata): EntityDescriptor =
+private fun XMLObjectBuilderFactory.buildEntityDescriptor(
+    metadata: SamlServiceProviderMetadata,
+    assertionConsumerServiceUrl: String,
+    singleLogoutUrl: String?,
+): EntityDescriptor =
     build(EntityDescriptor.DEFAULT_ELEMENT_NAME) {
-        roleDescriptors.add(buildSsoDescriptor(metadata))
+        roleDescriptors.add(buildSsoDescriptor(metadata, assertionConsumerServiceUrl, singleLogoutUrl))
         entityID = metadata.entityId
         metadata.toOrganization()?.let {
             organization = it
@@ -47,11 +57,14 @@ private fun XMLObjectBuilderFactory.buildEntityDescriptor(metadata: SamlServiceP
         }
     }
 
-context(ctx: RoutingContext)
-private fun XMLObjectBuilderFactory.buildSsoDescriptor(metadata: SamlServiceProviderMetadata): SPSSODescriptor {
+private fun XMLObjectBuilderFactory.buildSsoDescriptor(
+    metadata: SamlServiceProviderMetadata,
+    assertionConsumerServiceUrl: String,
+    singleLogoutUrl: String?,
+): SPSSODescriptor {
     val acs = build<AssertionConsumerService>(AssertionConsumerService.DEFAULT_ELEMENT_NAME) {
         binding = SAMLConstants.SAML2_POST_BINDING_URI
-        location = metadata.assertionConsumerService.url()
+        location = assertionConsumerServiceUrl
         index = 0
         setIsDefault(true)
     }
@@ -69,7 +82,7 @@ private fun XMLObjectBuilderFactory.buildSsoDescriptor(metadata: SamlServiceProv
                     SamlBinding.HttpRedirect -> SAMLConstants.SAML2_REDIRECT_BINDING_URI
                     SamlBinding.HttpPost -> SAMLConstants.SAML2_POST_BINDING_URI
                 }
-                location = metadata.singleLogoutService.url()
+                location = checkNotNull(singleLogoutUrl) { "Single Logout is enabled, but its URL is missing" }
             }
             singleLogoutServices.add(service)
         }

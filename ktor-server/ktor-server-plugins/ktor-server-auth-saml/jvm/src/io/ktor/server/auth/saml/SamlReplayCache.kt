@@ -13,10 +13,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
- * Interface for SAML assertion replay protection.
- *
- * Implementations of this interface track processed SAML assertion IDs to prevent
- * replay attacks where an attacker intercepts a valid assertion and reuses it.
+ * SAML assertion replay protection.
  *
  * ## Security Consideration
  *
@@ -28,6 +25,9 @@ import kotlin.time.Instant
  * **Cache TTL**: The cache must retain assertion IDs for at least as long as the assertion's
  * validity period (typically defined by the `NotOnOrAfter` condition). If entries are evicted
  * too early, replay attacks become possible within the remaining validity window.
+ *
+ * **Capacity**: An implementation that cannot keep another record must not evict one that is still valid.
+ * It returns [SamlReplayCheckResult.CapacityExceeded] instead, which rejects the assertion.
  *
  * @see <a href="https://cheatsheetseries.owasp.org/cheatsheets/SAML_Security_Cheat_Sheet.html">OWASP SAML Security</a>
  * @see InMemorySamlReplayCache
@@ -44,9 +44,26 @@ public interface SamlReplayCache : AutoCloseable {
      *
      * @param assertionId The unique assertion ID to check and record
      * @param expirationTime The expiration time of the assertion (used for cache eviction)
-     * @return `true` if the assertion was not seen before and was recorded; `false` if a replay is detected
+     * @return whether the assertion was recorded. Only [SamlReplayCheckResult.Recorded] accepts the assertion.
      */
-    public suspend fun tryRecordAssertion(assertionId: String, expirationTime: Instant): Boolean
+    public suspend fun recordAssertion(assertionId: String, expirationTime: Instant): SamlReplayCheckResult
+}
+
+/**
+ * The outcome of [SamlReplayCache.recordAssertion].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlReplayCheckResult)
+ */
+@ExperimentalKtorApi
+public interface SamlReplayCheckResult {
+    /** The assertion was not seen before and is recorded now. */
+    public object Recorded : SamlReplayCheckResult
+
+    /** The assertion was already recorded, so this is a replay. */
+    public object Replayed : SamlReplayCheckResult
+
+    /** The assertion could not be recorded, because the cache is full of records that are still valid. */
+    public object CapacityExceeded : SamlReplayCheckResult
 }
 
 /**
@@ -74,8 +91,9 @@ public interface SamlReplayCache : AutoCloseable {
  *
  * Assertion IDs are automatically evicted after their expiration time to prevent
  * unbounded memory growth. A background coroutine removes expired entries
- * every 5 minutes. The cache also respects the [maxSize] limit by evicting
- * the oldest entries when capacity is reached.
+ * every 5 minutes. A record that is still valid is never evicted, because its assertion could then be replayed.
+ * When [maxSize] records are valid, new assertions are rejected with [SamlReplayCheckResult.CapacityExceeded]
+ * until some of the records expire.
  *
  * ## Cache TTL
  *
@@ -83,13 +101,13 @@ public interface SamlReplayCache : AutoCloseable {
  * `NotOnOrAfter` condition). This ensures replay protection remains effective
  * for the entire validity period of each assertion.
  *
- * @property maxSize Maximum number of assertion IDs to cache (default: 10,000).
- *                   When this limit is reached, the oldest entries are evicted.
+ * @property maxSize Maximum number of valid assertion IDs to cache (default: 100,000).
+ *                   When this limit is reached, new assertions are rejected until records expire.
  * @param parentScope Optional parent scope for cleanup coroutine lifecycle management
  */
 @ExperimentalKtorApi
 public class InMemorySamlReplayCache(
-    private val maxSize: Int = 10_000,
+    private val maxSize: Int = 100_000,
     parentScope: CoroutineScope? = null
 ) : SamlReplayCache {
 
@@ -117,20 +135,22 @@ public class InMemorySamlReplayCache(
         cleanupJob.cancel()
     }
 
-    override suspend fun tryRecordAssertion(assertionId: String, expirationTime: Instant): Boolean = mutex.withLock {
-        val now = Clock.System.now()
-        val recordedExpiration = cache[assertionId]
-        if (recordedExpiration != null && recordedExpiration > now) return false
-
-        if (cache.size >= maxSize) {
-            removeExpiredEntries(now)
+    override suspend fun recordAssertion(assertionId: String, expirationTime: Instant): SamlReplayCheckResult =
+        mutex.withLock {
+            val now = Clock.System.now()
+            val recordedExpiration = cache[assertionId]
+            if (recordedExpiration != null && recordedExpiration > now) {
+                return SamlReplayCheckResult.Replayed
+            }
+            if (cache.size >= maxSize) {
+                removeExpiredEntries(now)
+            }
+            if (cache.size >= maxSize && assertionId !in cache) {
+                return SamlReplayCheckResult.CapacityExceeded
+            }
+            cache[assertionId] = expirationTime
+            return SamlReplayCheckResult.Recorded
         }
-        if (cache.size >= maxSize) {
-            removeOldestEntries()
-        }
-        cache[assertionId] = expirationTime
-        return true
-    }
 
     private suspend fun cleanupExpiredEntries() = mutex.withLock {
         removeExpiredEntries(Clock.System.now())
@@ -138,13 +158,5 @@ public class InMemorySamlReplayCache(
 
     private fun removeExpiredEntries(now: Instant) {
         cache.values.removeAll { it < now }
-    }
-
-    private fun removeOldestEntries() {
-        val oldest = cache.entries
-            .sortedBy { it.value }
-            .take((maxSize / 10).coerceAtLeast(1))
-            .map { it.key }
-        oldest.forEach { cache.remove(it) }
     }
 }

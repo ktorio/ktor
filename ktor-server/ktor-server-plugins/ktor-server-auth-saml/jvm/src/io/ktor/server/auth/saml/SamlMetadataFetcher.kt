@@ -52,9 +52,6 @@ internal suspend fun HttpClient.fetchSamlIdentityProviderMetadata(url: String): 
 
 /**
  * Fetches IdP metadata from [url], trying up to [maxAttempts] times with [retryDelay] between the attempts.
- *
- * @param onRetry called before each retry with the number of the next attempt and the failure of the last one.
- * @throws SamlMetadataFetchException when the last attempt fails.
  */
 internal suspend fun HttpClient.fetchSamlIdentityProviderMetadata(
     url: String,
@@ -68,10 +65,8 @@ internal suspend fun HttpClient.fetchSamlIdentityProviderMetadata(
             return fetchSamlIdentityProviderMetadata(url)
         } catch (cause: SamlMetadataFetchException) {
             if (attempt >= maxAttempts) {
-                throw SamlMetadataFetchException(
-                    "Failed to fetch SAML IdP metadata after $maxAttempts attempt(s)",
-                    cause
-                )
+                val message = "Failed to fetch SAML IdP metadata after $maxAttempts attempt(s)"
+                throw SamlMetadataFetchException(message, cause)
             }
             attempt++
             onRetry(attempt, cause)
@@ -86,7 +81,6 @@ private val SignatureFailureRefreshTimeout = 10.seconds
  * Refreshes [trustedMetadata] from [metadataUrl].
  *
  * @param signatureFailureRefreshInterval the minimum time between refreshes started by failed signatures.
- * Anyone can send a message with a bad signature, so this bounds the requests they can cause.
  */
 internal class SamlMetadataRefresher(
     private val client: HttpClient,
@@ -98,35 +92,32 @@ internal class SamlMetadataRefresher(
     private val signatureFailureMutex = Mutex()
     private var lastSignatureFailureRefresh: TimeMark? = null
 
-    /**
-     * Fetches the metadata and starts using it.
-     *
-     * @throws SamlMetadataFetchException when the metadata cannot be fetched or parsed, or names another entity ID.
-     */
     suspend fun refresh() {
         val newMetadata = client.fetchSamlIdentityProviderMetadata(metadataUrl)
         val entityId = trustedMetadata.current.entityId
         if (newMetadata.entityId != entityId) {
-            throw SamlMetadataFetchException(
-                "The entity ID in the refreshed metadata changed from $entityId to ${newMetadata.entityId}"
-            )
+            val message = "The entity ID in the refreshed metadata changed from $entityId to ${newMetadata.entityId}"
+            throw SamlMetadataFetchException(message)
         }
         trustedMetadata.update(newMetadata)
     }
 
     /**
-     * Refreshes the metadata after a signature failed with [failedVerifier], unless such a refresh was already
-     * attempted within [signatureFailureRefreshInterval]. Requests that fail at the same time share one refresh.
+     * Refreshes the metadata after a signature failed with [verifier], unless such a refresh was already
+     * attempted within [signatureFailureRefreshInterval].
      *
-     * @return `true` when the metadata was refreshed since [failedVerifier] was created.
+     * @return `true` when the metadata was refreshed since [verifier] was created.
      */
-    suspend fun refreshAfterSignatureFailure(failedVerifier: SamlSignatureVerifier): Boolean {
-        if (!signatureFailureRefreshInterval.isPositive()) return false
+    suspend fun refreshAfterSignatureFailure(verifier: SamlSignatureVerifier): Boolean {
+        if (!signatureFailureRefreshInterval.isPositive()) {
+            return false
+        }
         return signatureFailureMutex.withLock {
-            if (trustedMetadata.signatureVerifier !== failedVerifier) return true
+            if (trustedMetadata.signatureVerifier !== verifier) return true
             val lastRefresh = lastSignatureFailureRefresh
-            if (lastRefresh != null && lastRefresh.elapsedNow() < signatureFailureRefreshInterval) return false
-            // A failed attempt counts too, so an unavailable metadata URL is not requested for every message
+            if (lastRefresh != null && lastRefresh.elapsedNow() < signatureFailureRefreshInterval) {
+                return false
+            }
             lastSignatureFailureRefresh = TimeSource.Monotonic.markNow()
             try {
                 withTimeout(SignatureFailureRefreshTimeout) { refresh() }

@@ -14,6 +14,7 @@ import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.utils.io.*
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -83,6 +84,23 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
     public var clockSkew: Duration = 60.seconds
 
     /**
+     * Maximum acceptable age of the `IssueInstant` of a SAML message received from the identity provider.
+     * It also sets how long the ID of a message without its own expiration is kept for replay detection.
+     * It must be positive. Default is 5 minutes.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.messageLifetime)
+     */
+    public var messageLifetime: Duration = 5.minutes
+
+    /**
+     * Maximum size in bytes of a message received with the HTTP-Redirect binding after it is inflated.
+     * Larger messages are rejected. Default is 1 MiB.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.maxInflatedMessageSize)
+     */
+    public var maxInflatedMessageSize: Int = 1024 * 1024
+
+    /**
      * Whether every assertion must carry its own signature. Default is `false`.
      *
      * Whatever this setting and [requireSignedResponse] are, an assertion is accepted only when a valid signature
@@ -128,7 +146,7 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
     public var relayStateValidator: RelayStateValidator = RelayStateValidator.Default
 
     /**
-     * Whether inbound SAML messages must carry the `Destination` attribute and it must be the URL of
+     * Whether inbound SAML messages must carry the `Destination` attribute, and it must be the URL of
      * the endpoint that received the message. When `false`, the attribute is not checked. Default is `true`.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.requireDestination)
@@ -258,8 +276,9 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.logout)
      *
      * @param path path of the logout route. Default is `/saml/{name}/logout`.
-     * @param onFailure handler invoked when the identity provider reports a failure or its response is invalid.
-     * The login session is already cleared. By default, it responds with `400 Bad Request`.
+     * @param onFailure handler invoked when the identity provider reports a failure or sends an invalid logout
+     * message. After a logout started by the application, the login session is already cleared.
+     * By default, it responds with `400 Bad Request`.
      * @param onSuccess handler invoked after a successful logout. By default, it redirects to the root of
      * the application.
      */
@@ -363,6 +382,10 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
             }
         }
         require(clockSkew.isPositive()) { "clockSkew must be positive, but was $clockSkew" }
+        require(messageLifetime.isPositive()) { "messageLifetime must be positive, but was $messageLifetime" }
+        require(maxInflatedMessageSize > 0) {
+            "maxInflatedMessageSize must be positive, but was $maxInflatedMessageSize"
+        }
         require(sessionConfig != null || onAuthenticated != null) {
             "SAML identity provider '$name' has no sessions and no onAuthenticated handler, so a login would be " +
                 "discarded. Remove disableSessions() or configure onAuthenticated { }."

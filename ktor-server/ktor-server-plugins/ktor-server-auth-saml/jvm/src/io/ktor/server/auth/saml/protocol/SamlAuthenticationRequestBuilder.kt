@@ -16,7 +16,7 @@ internal fun SamlContext.buildAuthenticationRequest(
     relayState: String?,
 ): SamlOutboundMessage {
     val builderFactory = LibSaml.builderFactory
-    val requestId = generateSecureSamlId()
+    val requestId = generateSamlId()
     val singleSignOnUrl = singleSignOnUrl
 
     val nameIDPolicy = config.nameIdFormat?.let { format ->

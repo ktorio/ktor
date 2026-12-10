@@ -34,16 +34,13 @@ public class SamlIdentityProvider internal constructor(
 
     private val stateStore = SamlStateStore(name, config.stateEncryptionKey ?: ephemeralStateEncryptionKey())
 
-    internal val loginHandler = SamlLoginHandler(context, stateStore, logger)
+    private val sessionIndex: SamlSessionIndex? = createSessionIndex()
 
-    /** Present when logout is enabled, which requires the login session. */
-    internal val sessionIndex: SamlSessionIndex? = config.sessionConfig
-        ?.takeIf { context.singleLogoutBinding != null }
-        ?.let { SamlSessionIndex(name, it.storage) }
+    private val sessions: SamlSessions? = createSessions()
 
-    internal val logoutHandler: SamlLogoutHandler? = sessionIndex?.let { index ->
-        SamlLogoutHandler(context, stateStore, checkNotNull(sessionScheme).name, index, logger)
-    }
+    internal val loginHandler = SamlLoginHandler(context, stateStore, sessions, logger)
+
+    internal val logoutHandler: SamlLogoutHandler? = createLogoutHandler()
 
     init {
         if (logoutHandler != null && context.singleLogoutUrl == null) {
@@ -94,6 +91,23 @@ public class SamlIdentityProvider internal constructor(
         refresher.refresh()
     }
 
+    private fun createSessionIndex(): SamlSessionIndex? {
+        val sessionConfig = config.sessionConfig ?: return null
+        if (context.singleLogoutBinding == null) return null
+        return SamlSessionIndex(name, sessionConfig.storage)
+    }
+
+    private fun createSessions(): SamlSessions? {
+        val scheme = sessionScheme ?: return null
+        return SamlSessions(scheme.name, sessionIndex)
+    }
+
+    private fun createLogoutHandler(): SamlLogoutHandler? {
+        val sessions = sessions ?: return null
+        if (sessionIndex == null) return null
+        return SamlLogoutHandler(context, stateStore, sessions, logger)
+    }
+
     private fun ephemeralStateEncryptionKey(): AuthenticationStateEncryptionKey {
         logger.warn(
             "SAML stateEncryptionKey is not configured for provider $name. " +
@@ -116,7 +130,6 @@ public class SamlIdentityProvider internal constructor(
                 cookie.secure = secureCookie
                 cookie.extensions["SameSite"] = "lax"
                 sessionConfig.cookieConfigure?.invoke(this)
-                // The ID is chosen at login, so the session can be found when the identity provider ends it.
                 identity { call -> call.newSessionId() }
             }
             validate { credential -> credential.takeUnless { it.isExpired() } }

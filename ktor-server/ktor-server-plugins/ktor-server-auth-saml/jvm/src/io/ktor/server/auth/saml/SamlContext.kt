@@ -71,7 +71,8 @@ internal class SamlContext(
         try {
             return validate(verifier)
         } catch (cause: SamlSignatureVerificationException) {
-            if (metadataRefresher?.refreshAfterSignatureFailure(verifier) != true) throw cause
+            val refreshed = metadataRefresher?.refreshAfterSignatureFailure(verifier)
+            if (refreshed != true) throw cause
         }
         return validate(signatureVerifier)
     }
@@ -90,30 +91,30 @@ internal class SamlContext(
 
     /** Returns [relayState] when the configured validator accepts it as a redirect target. */
     fun validatedRelayState(relayState: String?): String? =
-        relayState?.takeIf { it.isNotBlank() && config.relayStateValidator.validate(it) }
+        relayState?.takeIf { url -> url.isNotBlank() && config.relayStateValidator.validate(url) }
 }
 
 /**
  * The identity provider metadata in use and the signature verifier that trusts its keys.
- * Both are replaced when the metadata is refreshed.
  */
 internal class SamlTrustedMetadata(
     private val config: SamlIdentityProviderConfig,
-    metadata: SamlIdentityProviderMetadata,
+    initialMetadata: SamlIdentityProviderMetadata,
 ) {
-    @Volatile
-    var signatureVerifier: SamlSignatureVerifier = createSignatureVerifier(metadata)
+    var signatureVerifier: SamlSignatureVerifier = createSignatureVerifier(initialMetadata)
         private set
 
-    val current: SamlIdentityProviderMetadata get() = signatureVerifier.identityProviderMetadata
+    val current: SamlIdentityProviderMetadata
+        get() = signatureVerifier.identityProviderMetadata
 
     fun update(metadata: SamlIdentityProviderMetadata) {
         signatureVerifier = createSignatureVerifier(metadata)
     }
 
-    private fun createSignatureVerifier(metadata: SamlIdentityProviderMetadata) = SamlSignatureVerifier(
-        identityProviderMetadata = metadata,
-        allowedSignatureAlgorithms = config.allowedSignatureAlgorithms,
-        allowedDigestAlgorithms = config.allowedDigestAlgorithms,
-    )
+    private fun createSignatureVerifier(metadata: SamlIdentityProviderMetadata) =
+        SamlSignatureVerifier(
+            identityProviderMetadata = metadata,
+            allowedSignatureAlgorithms = config.allowedSignatureAlgorithms,
+            allowedDigestAlgorithms = config.allowedDigestAlgorithms,
+        )
 }

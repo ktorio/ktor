@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml
 
+import io.ktor.server.auth.saml.SamlReplayCheckResult.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -19,48 +20,49 @@ class InMemorySamlReplayCacheTest {
         InMemorySamlReplayCache().use { cache ->
             val expirationTime = Clock.System.now() + 300.seconds
 
-            assertTrue(cache.tryRecordAssertion("test-assertion-id", expirationTime))
-            assertFalse(cache.tryRecordAssertion("test-assertion-id", expirationTime))
-            assertTrue(cache.tryRecordAssertion("new-assertion-id", expirationTime))
+            assertEquals(Recorded, cache.recordAssertion("test-assertion-id", expirationTime))
+            assertEquals(Replayed, cache.recordAssertion("test-assertion-id", expirationTime))
+            assertEquals(Recorded, cache.recordAssertion("new-assertion-id", expirationTime))
         }
     }
 
     @Test
     fun `test expired assertion is not a replay`() = runTest {
         InMemorySamlReplayCache().use { cache ->
-            assertTrue(cache.tryRecordAssertion("expired-assertion-id", Clock.System.now() - 10.seconds))
-            assertTrue(cache.tryRecordAssertion("expired-assertion-id", Clock.System.now() + 300.seconds))
-            assertFalse(cache.tryRecordAssertion("expired-assertion-id", Clock.System.now() + 300.seconds))
+            assertEquals(Recorded, cache.recordAssertion("expired-assertion-id", Clock.System.now() - 10.seconds))
+            assertEquals(Recorded, cache.recordAssertion("expired-assertion-id", Clock.System.now() + 300.seconds))
+            assertEquals(Replayed, cache.recordAssertion("expired-assertion-id", Clock.System.now() + 300.seconds))
         }
     }
 
     @Test
-    fun `test max size enforcement`() = runTest {
-        val maxSize = 10
-        InMemorySamlReplayCache(maxSize = maxSize).use { cache ->
+    fun `test valid entries are not evicted when the cache is full`() = runTest {
+        InMemorySamlReplayCache(maxSize = 10).use { cache ->
             val expirationTime = Clock.System.now() + 300.seconds
 
-            // Add more than maxSize assertions
-            for (i in 1..15) {
-                assertTrue(cache.tryRecordAssertion("assertion-$i", expirationTime))
+            for (i in 1..10) {
+                assertEquals(Recorded, cache.recordAssertion("assertion-$i", expirationTime))
             }
 
-            assertFalse(cache.tryRecordAssertion("assertion-15", expirationTime), "Recent assertion should be cached")
+            assertEquals(CapacityExceeded, cache.recordAssertion("assertion-11", expirationTime))
+            for (i in 1..10) {
+                assertEquals(Replayed, cache.recordAssertion("assertion-$i", expirationTime))
+            }
         }
 
         assertFailsWith<IllegalArgumentException> { InMemorySamlReplayCache(maxSize = -1) }
     }
 
     @Test
-    fun `test expired entries are evicted before valid ones`() = runTest {
+    fun `test expired entries are evicted before new ones are rejected`() = runTest {
         InMemorySamlReplayCache(maxSize = 2).use { cache ->
             val validTime = Clock.System.now() + 300.seconds
 
-            assertTrue(cache.tryRecordAssertion("expired-assertion", Clock.System.now() - 10.seconds))
-            assertTrue(cache.tryRecordAssertion("valid-assertion", validTime))
-            assertTrue(cache.tryRecordAssertion("another-assertion", validTime))
+            assertEquals(Recorded, cache.recordAssertion("expired-assertion", Clock.System.now() - 10.seconds))
+            assertEquals(Recorded, cache.recordAssertion("valid-assertion", validTime))
+            assertEquals(Recorded, cache.recordAssertion("another-assertion", validTime))
 
-            assertFalse(cache.tryRecordAssertion("valid-assertion", validTime))
+            assertEquals(Replayed, cache.recordAssertion("valid-assertion", validTime))
         }
     }
 
@@ -70,10 +72,10 @@ class InMemorySamlReplayCacheTest {
             val expirationTime = Clock.System.now() + 300.seconds
 
             val results = (0 until 50).map {
-                async(Dispatchers.Default) { cache.tryRecordAssertion("same-assertion", expirationTime) }
+                async(Dispatchers.Default) { cache.recordAssertion("same-assertion", expirationTime) }
             }.awaitAll()
 
-            assertEquals(1, results.count { it })
+            assertEquals(1, results.count { it == Recorded })
         }
     }
 }

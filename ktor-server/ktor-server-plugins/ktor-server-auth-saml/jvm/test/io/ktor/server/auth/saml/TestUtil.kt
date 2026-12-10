@@ -36,6 +36,20 @@ import kotlin.time.toJavaInstant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
+/** Decodes a message of the HTTP-Redirect binding. */
+internal fun String.decodeRedirectSamlMessage(): String =
+    decodeSamlMessage(isDeflated = true, maxInflatedSize = 1024 * 1024)
+
+internal fun readTestResource(name: String): String =
+    checkNotNull(SamlTestUtils::class.java.getResource("/$name")) { "Test resource $name not found" }.readText()
+
+internal fun idpMetadataXml(entityId: String, certificate: String, withSingleLogout: Boolean = false): String {
+    val name = if (withSingleLogout) "idp-metadata-with-logout.xml" else "idp-metadata.xml"
+    return readTestResource(name)
+        .replace("{{ENTITY_ID}}", entityId)
+        .replace("{{CERTIFICATE}}", certificate)
+}
+
 /**
  * Test utilities for SAML tests.
  */
@@ -299,7 +313,7 @@ object SamlTestUtils {
         }
 
         return builderFactory.build(Assertion.DEFAULT_ELEMENT_NAME) {
-            id = generateSecureSamlId()
+            id = generateSamlId()
             issueInstant = Clock.System.now().toJavaInstant()
             this.issuer = issuer
             this.subject = subject
@@ -332,7 +346,7 @@ object SamlTestUtils {
         }
 
         return builderFactory.build(Response.DEFAULT_ELEMENT_NAME) {
-            id = generateSecureSamlId()
+            id = generateSamlId()
             issueInstant = Clock.System.now().toJavaInstant()
             inResponseTo?.let { this.inResponseTo = it }
             destination?.let { this.destination = it }
@@ -372,7 +386,7 @@ object SamlTestUtils {
         }
 
         return builderFactory.build(Response.DEFAULT_ELEMENT_NAME) {
-            id = generateSecureSamlId()
+            id = generateSamlId()
             issueInstant = Clock.System.now().toJavaInstant()
             inResponseTo?.let { this.inResponseTo = it }
             destination?.let { this.destination = it }
@@ -472,7 +486,7 @@ object SamlTestUtils {
         }
 
         val logoutResponse = builderFactory.build<LogoutResponse>(LogoutResponse.DEFAULT_ELEMENT_NAME) {
-            id = generateSecureSamlId()
+            id = generateSamlId()
             this.issueInstant = issueInstant.toJavaInstant()
             this.inResponseTo = inResponseTo
             this.destination = destination
@@ -499,7 +513,7 @@ object SamlTestUtils {
         nameIdFormat: String? = null,
         sessionIndex: String? = null,
         issueInstant: Instant = Clock.System.now(),
-        requestId: String = generateSecureSamlId()
+        requestId: String = generateSamlId()
     ): String {
         LibSaml.ensureInitialized()
         val builderFactory = XMLObjectProviderRegistrySupport.getBuilderFactory()
@@ -602,7 +616,7 @@ object SamlTestUtils {
         sessionIndex: String? = "_session123",
         relayState: String? = null,
         signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_SHA_256,
-        requestId: String = generateSecureSamlId(),
+        requestId: String = generateSamlId(),
     ): SignedRedirectMessage {
         LibSaml.ensureInitialized()
 
