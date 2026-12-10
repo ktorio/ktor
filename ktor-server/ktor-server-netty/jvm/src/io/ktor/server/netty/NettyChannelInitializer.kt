@@ -8,7 +8,10 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.http1.*
 import io.ktor.server.netty.http2.*
+import io.netty.channel.Channel
+import io.netty.channel.ChannelHandler
 import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.channel.ChannelInitializer
 import io.netty.channel.ChannelPipeline
 import io.netty.channel.SimpleChannelInboundHandler
@@ -19,6 +22,7 @@ import io.netty.handler.codec.http.HttpServerExpectContinueHandler
 import io.netty.handler.codec.http.HttpServerUpgradeHandler
 import io.netty.handler.codec.http2.CleartextHttp2ServerUpgradeHandler
 import io.netty.handler.codec.http2.Http2CodecUtil
+import io.netty.handler.codec.http2.Http2MultiplexCodec
 import io.netty.handler.codec.http2.Http2MultiplexCodecBuilder
 import io.netty.handler.codec.http2.Http2SecurityUtil
 import io.netty.handler.codec.http2.Http2ServerUpgradeCodec
@@ -75,6 +79,8 @@ public class NettyChannelInitializer(
     private val allIdleTimeout: Int,
 ) : ChannelInitializer<SocketChannel>() {
     private var sslContext: SslContext? = null
+    private val h2cPriorKnowledgeHandler = H2cPriorKnowledgeHandler()
+    private val h2cHttp1FallbackHandler = H2cHttp1FallbackHandler()
 
     @Deprecated(
         message = "Use main constructor",
@@ -316,27 +322,16 @@ public class NettyChannelInitializer(
             }
 
             Http2CodecUtil.HTTP_UPGRADE_PROTOCOL_NAME.toString() -> {
-                val application = applicationProvider()
-                val handler = NettyHttp2Handler(
-                    enginePipeline,
-                    application,
-                    resolveCallExecutor,
-                    application.coroutineContext + userContext,
-                    runningLimit
-                )
-
-                val multiplexHandler = Http2MultiplexCodecBuilder.forServer(handler).build()
-
                 val codec = httpServerCodec()
 
                 val upgradeHandler = HttpServerUpgradeHandler(codec) {
-                    Http2ServerUpgradeCodec(multiplexHandler)
+                    Http2ServerUpgradeCodec(createH2cMultiplexCodec(pipeline.channel()))
                 }
 
                 val cleartextHttp2ServerUpgradeHandler = CleartextHttp2ServerUpgradeHandler(
                     codec,
                     upgradeHandler,
-                    multiplexHandler
+                    h2cPriorKnowledgeHandler
                 )
 
                 pipeline.addLast("cleartextUpgradeHandler", cleartextHttp2ServerUpgradeHandler)
@@ -349,46 +344,7 @@ public class NettyChannelInitializer(
 
                 // autoRelease = false: channelRead0 always forwards msg via fireChannelRead without
                 // retaining it first, so the default auto-release would drop its refCnt a second time.
-                pipeline.addLast(object : SimpleChannelInboundHandler<HttpMessage>(false) {
-                    @Throws(Exception::class)
-                    override fun channelRead0(ctx: ChannelHandlerContext, msg: HttpMessage) {
-                        val pipe = ctx.pipeline()
-
-                        val http1handler = NettyHttp1Handler(
-                            applicationProvider,
-                            enginePipeline,
-                            environment,
-                            resolveCallExecutor,
-                            engineContext,
-                            userContext,
-                            runningLimit
-                        )
-
-                        if (requestReadTimeout > 0) {
-                            pipe.addAfter(ctx.name(), "readTimeout", KtorReadTimeoutHandler(requestReadTimeout))
-                            pipe.addAfter("readTimeout", "continue", HttpServerExpectContinueHandler())
-                        } else {
-                            pipe.addAfter(ctx.name(), "continue", HttpServerExpectContinueHandler())
-                        }
-                        pipe.addAfter("continue", "timeout", WriteTimeoutHandler(responseWriteTimeout))
-                        val idleHandler = idleStateHandler(http1handler)
-                        if (idleHandler != null) {
-                            pipe.addAfter("timeout", "idle", idleHandler)
-                            pipe.addAfter("idle", "http1", http1handler)
-                        } else {
-                            pipe.addAfter("timeout", "http1", http1handler)
-                        }
-                        pipe.remove(upgradeHandler)
-                        pipe.remove(ctx.name())
-
-                        ctx.fireChannelActive()
-                        ctx.fireChannelRead(msg)
-                    }
-                })
-
-                pipeline.channel().closeFuture().addListener {
-                    handler.onConnectionClose()
-                }
+                pipeline.addLast(h2cHttp1FallbackHandler)
                 channelPipelineConfig(pipeline)
             }
 
@@ -423,6 +379,67 @@ public class NettyChannelInitializer(
                 environment.log.error("Unsupported protocol $protocol")
                 pipeline.close()
             }
+        }
+    }
+
+    private fun createH2cMultiplexCodec(channel: Channel): Http2MultiplexCodec {
+        val application = applicationProvider()
+        val handler = NettyHttp2Handler(
+            enginePipeline,
+            application,
+            resolveCallExecutor,
+            application.coroutineContext + userContext,
+            runningLimit
+        )
+        val codec = Http2MultiplexCodecBuilder.forServer(handler).build()
+        channel.closeFuture().addListener {
+            handler.onConnectionClose()
+        }
+        return codec
+    }
+
+    @ChannelHandler.Sharable
+    private inner class H2cPriorKnowledgeHandler : ChannelInboundHandlerAdapter() {
+        override fun handlerAdded(ctx: ChannelHandlerContext) {
+            ctx.pipeline().replace(this, null, createH2cMultiplexCodec(ctx.channel()))
+        }
+    }
+
+    @ChannelHandler.Sharable
+    private inner class H2cHttp1FallbackHandler : SimpleChannelInboundHandler<HttpMessage>(false) {
+        @Throws(Exception::class)
+        override fun channelRead0(ctx: ChannelHandlerContext, msg: HttpMessage) {
+            val pipe = ctx.pipeline()
+
+            val http1handler = NettyHttp1Handler(
+                applicationProvider,
+                enginePipeline,
+                environment,
+                resolveCallExecutor,
+                engineContext,
+                userContext,
+                runningLimit
+            )
+
+            if (requestReadTimeout > 0) {
+                pipe.addAfter(ctx.name(), "readTimeout", KtorReadTimeoutHandler(requestReadTimeout))
+                pipe.addAfter("readTimeout", "continue", HttpServerExpectContinueHandler())
+            } else {
+                pipe.addAfter(ctx.name(), "continue", HttpServerExpectContinueHandler())
+            }
+            pipe.addAfter("continue", "timeout", WriteTimeoutHandler(responseWriteTimeout))
+            val idleHandler = idleStateHandler(http1handler)
+            if (idleHandler != null) {
+                pipe.addAfter("timeout", "idle", idleHandler)
+                pipe.addAfter("idle", "http1", http1handler)
+            } else {
+                pipe.addAfter("timeout", "http1", http1handler)
+            }
+            pipe.remove(HttpServerUpgradeHandler::class.java)
+            pipe.remove(ctx.name())
+
+            ctx.fireChannelActive()
+            ctx.fireChannelRead(msg)
         }
     }
 
