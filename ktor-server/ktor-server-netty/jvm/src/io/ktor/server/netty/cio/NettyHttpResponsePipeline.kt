@@ -143,11 +143,13 @@ internal class NettyHttpResponsePipeline(
         flushIfNeeded()
         onFailure?.invoke()
         call.response.responseChannel.cancel(t)
-        call.responseWriteJob.cancel()
+        call.responseWriteJob.cancel(t as? CancellationException)
         call.response.cancel()
         call.dispose()
         call.finishedEvent.setFailure(t)
-        context.close()
+        if (context.channel().isOpen) {
+            context.close()
+        }
     }
 
     private fun respondWithUpgrade(call: NettyApplicationCall, responseMessage: Any): ChannelFuture {

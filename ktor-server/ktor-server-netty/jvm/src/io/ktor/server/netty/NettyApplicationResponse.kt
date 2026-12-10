@@ -14,6 +14,10 @@ import io.netty.handler.codec.http.*
 import java.util.concurrent.CancellationException
 import kotlin.coroutines.*
 
+private class ResponseCancelledException : CancellationException("Response was cancelled") {
+    override fun fillInStackTrace(): Throwable = this
+}
+
 public abstract class NettyApplicationResponse(
     call: NettyApplicationCall,
     protected val context: ChannelHandlerContext,
@@ -73,7 +77,7 @@ public abstract class NettyApplicationResponse(
         val channel = ByteChannel()
         val chunked = headers[HttpHeaders.TransferEncoding] == "chunked"
         if (!sendResponse(chunked, content = channel)) {
-            val cause = CancellationException("Response was cancelled")
+            val cause = ResponseCancelledException()
             channel.cancel(cause)
             throw cause
         }
@@ -159,7 +163,7 @@ public abstract class NettyApplicationResponse(
     public fun cancel() {
         if (!responseMessageSent) {
             responseChannel = ByteReadChannel.Empty
-            responseReady.tryFailure(CancellationException("Response was cancelled"))
+            responseReady.tryFailure(ResponseCancelledException())
             markAsSent()
         }
     }
