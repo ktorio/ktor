@@ -6,10 +6,16 @@ package io.ktor.util.pipeline
 
 import kotlin.coroutines.*
 
-@Suppress("UNCHECKED_CAST")
 internal actual fun <TSubject : Any, TContext : Any> pipelineStartCoroutineUninterceptedOrReturn(
     interceptor: PipelineInterceptor<TSubject, TContext>,
     context: PipelineContext<TSubject, TContext>,
     subject: TSubject,
     continuation: Continuation<Unit>
-): Any? = (interceptor as PipelineInterceptorCoroutine<TSubject, TContext>)(context, subject, continuation)
+): Any? = interceptor.uncheckedCast<PipelineInterceptorCoroutine<TSubject, TContext>>()(
+    context,
+    subject,
+    continuation
+)
+
+@Suppress("UNCHECKED_CAST")
+private fun <T> Any.uncheckedCast(): T = this as T
