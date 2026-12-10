@@ -25,32 +25,6 @@ public class SamlIdentityProvider internal constructor(
     internal val context: SamlContext,
     developmentMode: Boolean,
 ) {
-    internal val config: SamlIdentityProviderConfig get() = context.config
-
-    internal val logger: Logger = samlProviderLogger(name)
-
-    internal val sessionScheme: SessionAuthenticationScheme<SamlCredential, SamlCredential>? =
-        config.sessionConfig?.let { createSessionScheme(sessionConfig = it, secureCookie = !developmentMode) }
-
-    private val stateStore = SamlStateStore(name, config.stateEncryptionKey ?: ephemeralStateEncryptionKey())
-
-    private val sessionIndex: SamlSessionIndex? = createSessionIndex()
-
-    private val sessions: SamlSessions? = createSessions()
-
-    internal val loginHandler = SamlLoginHandler(context, stateStore, sessions, logger)
-
-    internal val logoutHandler: SamlLogoutHandler? = createLogoutHandler()
-
-    init {
-        if (logoutHandler != null && context.singleLogoutUrl == null) {
-            logger.warn(
-                "The metadata of SAML identity provider $name has no Single Logout endpoint for " +
-                    "the ${context.singleLogoutBinding} binding. Logout clears only the session of this application."
-            )
-        }
-    }
-
     /**
      * The login session of this provider. Protect routes with `authenticateWith(provider.session)`;
      * their principal is the [SamlCredential] of the user. Use `mapPrincipal` to expose another principal type.
@@ -89,6 +63,32 @@ public class SamlIdentityProvider internal constructor(
             "SAML identity provider $name uses static metadata. Configure metadataUrl to refresh it."
         }
         refresher.refresh()
+    }
+
+    internal val config: SamlIdentityProviderConfig get() = context.config
+
+    internal val logger: Logger = samlProviderLogger(name)
+
+    internal val sessionScheme: SessionAuthenticationScheme<SamlCredential, SamlCredential>? =
+        config.sessionConfig?.let { createSessionScheme(sessionConfig = it, secureCookie = !developmentMode) }
+
+    private val stateStore = SamlStateStore(name, config.stateEncryptionKey ?: ephemeralStateEncryptionKey())
+
+    private val sessionIndex: SamlSessionIndex? = createSessionIndex()
+
+    private val sessions: SamlSessions? = createSessions()
+
+    internal val loginHandler = SamlLoginHandler(context, stateStore, sessions, logger)
+
+    internal val logoutHandler: SamlLogoutHandler? = createLogoutHandler()
+
+    init {
+        if (logoutHandler != null && context.singleLogoutUrl == null) {
+            logger.warn(
+                "The metadata of SAML identity provider $name has no Single Logout endpoint for " +
+                    "the ${context.singleLogoutBinding} binding. Logout clears only the session of this application."
+            )
+        }
     }
 
     private fun createSessionIndex(): SamlSessionIndex? {

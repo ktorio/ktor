@@ -70,8 +70,6 @@ public class SamlPluginConfig {
      */
     public var initialMetadataRetryDelay: Duration = 5.seconds
 
-    internal var sharedServiceProviderConfigure: (SamlServiceProviderMetadata.() -> Unit)? = null
-
     /**
      * Service provider defaults applied to every identity provider registered with [Saml.identityProvider].
      * A provider overrides them with [SamlIdentityProviderConfig.serviceProvider].
@@ -92,6 +90,8 @@ public class SamlPluginConfig {
     public fun serviceProvider(configure: SamlServiceProviderMetadata.() -> Unit) {
         sharedServiceProviderConfigure = configure
     }
+
+    internal var sharedServiceProviderConfigure: (SamlServiceProviderMetadata.() -> Unit)? = null
 
     internal fun validate() {
         require(initialMetadataAttempts >= 1) {

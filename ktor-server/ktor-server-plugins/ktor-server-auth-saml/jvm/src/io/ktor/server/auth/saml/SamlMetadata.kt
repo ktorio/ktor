@@ -16,8 +16,6 @@ import org.opensaml.security.credential.Credential
 @KtorDsl
 @ExperimentalKtorApi
 public class SingleLogoutOptions internal constructor() {
-    internal var url: String = "/saml/slo"
-
     /**
      * Binding used to send logout requests and logout responses to the identity provider.
      * Default is [SamlBinding.HttpRedirect].
@@ -32,6 +30,8 @@ public class SingleLogoutOptions internal constructor() {
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SingleLogoutOptions.requireSigned)
      */
     public var requireSigned: Boolean = true
+
+    internal var url: String = "/saml/slo"
 }
 
 /**
@@ -58,7 +58,6 @@ public class SingleLogoutOptions internal constructor() {
 @KtorDsl
 @ExperimentalKtorApi
 public class SamlServiceProviderMetadata internal constructor() {
-
     /**
      * The Service Provider (SP) entity ID.
      * This is a unique identifier for your application in the SAML federation.
@@ -82,30 +81,12 @@ public class SamlServiceProviderMetadata internal constructor() {
      */
     public var assertionConsumerServiceUrl: String = "/saml/acs"
 
-    /** The application root path, set when the provider is registered. */
-    internal var rootPath: String = ""
-
-    internal val assertionConsumerService: SamlEndpoint by lazy {
-        SamlEndpoint.parse(assertionConsumerServiceUrl, rootPath)
-    }
-
-    internal val singleLogoutService: SamlEndpoint by lazy { SamlEndpoint.parse(singleLogoutOptions.url, rootPath) }
-
     /**
      * Path of the route that serves the service provider metadata document, or `null` to not serve it.
      *
      * Default: `/saml/{name}/metadata`, where `name` is the provider name.
      */
     public var metadataPath: String? = null
-
-    internal val singleLogoutOptions = SingleLogoutOptions()
-
-    /** Whether logout is enabled with [SamlIdentityProviderConfig.logout]. */
-    internal var singleLogoutEnabled: Boolean = false
-
-    /** The Single Logout settings, or `null` when logout is not enabled. */
-    internal val singleLogout: SingleLogoutOptions?
-        get() = singleLogoutOptions.takeIf { singleLogoutEnabled }
 
     /**
      * Configures the Single Logout endpoint, which receives logout requests and logout responses of
@@ -170,9 +151,6 @@ public class SamlServiceProviderMetadata internal constructor() {
      * Optional - only included in metadata if set.
      */
     public var organizationUrl: String? = null
-
-    internal val technicalContacts = mutableListOf<SamlContactPerson>()
-    internal val supportContacts = mutableListOf<SamlContactPerson>()
 
     /**
      * Adds a technical contact to the SP metadata.
@@ -263,6 +241,27 @@ public class SamlServiceProviderMetadata internal constructor() {
      * Optional - defaults to [signingCredential] if not set and the signing key supports encryption.
      */
     public var encryptionCredential: SamlKey? = null
+
+    /** The application root path, set when the provider is registered. */
+    internal var rootPath: String = ""
+
+    internal val assertionConsumerService: SamlEndpoint by lazy {
+        SamlEndpoint.parse(assertionConsumerServiceUrl, rootPath)
+    }
+
+    internal val singleLogoutService: SamlEndpoint by lazy { SamlEndpoint.parse(singleLogoutOptions.url, rootPath) }
+
+    internal val singleLogoutOptions = SingleLogoutOptions()
+
+    /** Whether logout is enabled with [SamlIdentityProviderConfig.logout]. */
+    internal var singleLogoutEnabled: Boolean = false
+
+    /** The Single Logout settings, or `null` when logout is not enabled. */
+    internal val singleLogout: SingleLogoutOptions?
+        get() = singleLogoutOptions.takeIf { singleLogoutEnabled }
+
+    internal val technicalContacts = mutableListOf<SamlContactPerson>()
+    internal val supportContacts = mutableListOf<SamlContactPerson>()
 }
 
 /**
