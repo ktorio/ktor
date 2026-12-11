@@ -1,0 +1,2 @@
+io.ktor:ktor-compiler-plugin-k250/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-compiler-plugin/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

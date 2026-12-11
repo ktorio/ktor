@@ -9,14 +9,17 @@ import ktorbuild.internal.*
 import ktorbuild.internal.gradle.maybeNamed
 import ktorbuild.targets.*
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink
 
 plugins {
     id("ktorbuild.base")
-    kotlin("multiplatform")
     id("ktorbuild.codestyle")
 }
+
+pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+val kotlinExtension = extensions.getByType<KotlinMultiplatformExtension>()
 
 // atomicfu gradle plugin is not compatible with Android KMP plugin
 // see https://github.com/Kotlin/kotlinx-atomicfu/issues/511
@@ -26,7 +29,7 @@ if (!project.hasAndroidPlugin()) {
     }
 }
 
-kotlin {
+with(kotlinExtension) {
     jvmToolchain(KtorBuildExtension.DEFAULT_JDK)
     explicitApi()
 

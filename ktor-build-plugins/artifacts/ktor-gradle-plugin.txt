@@ -1,0 +1,2 @@
+io.ktor.plugin:io.ktor.plugin.gradle.plugin/.pom
+io.ktor.plugin:plugin/.jar,.module,.pom,javadoc.jar,sources.jar

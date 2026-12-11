@@ -42,7 +42,9 @@ val kotlinRepoUrl by lazy {
         ?.also { log("Kotlin Dev repository: $it") }
 }
 val kotlinVersion by lazy {
-    providers.gradleProperty("kotlin_version").orNull
+    providers.gradleProperty("ktorbuild.kotlinVersion")
+        .orElse(providers.gradleProperty("kotlin_version"))
+        .orNull
         ?.also { log("Kotlin version: $it") }
 }
 val kotlinLanguageVersion by lazy {

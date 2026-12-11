@@ -27,10 +27,21 @@ kotlin {
     jvmToolchain(21)
 
     compilerOptions {
-        allWarningsAsErrors = true
+        allWarningsAsErrors = providers.gradleProperty("ktorbuild.kotlinVersion").map { false }.orElse(true)
         freeCompilerArgs.add("-Xcontext-parameters")
+        freeCompilerArgs.add("-Xuse-fir-lt=false")
     }
 }
+
+val kotlinVersion = providers.gradleProperty("ktorbuild.kotlinVersion").orElse(libs.versions.kotlin).get()
+if (kotlinVersion == "2.5.0") {
+    sourceSets.main {
+        kotlin.exclude("**/TrackedKotlinHierarchyKgp23.kt")
+        kotlin.srcDir("src/kotlin25/kotlin")
+    }
+}
+
+// KGP 2.5 has a different hierarchy-builder interface than the root KGP 2.3.21 build.
 
 tasks.validatePlugins {
     enableStricterValidation = true

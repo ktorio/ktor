@@ -26,7 +26,9 @@ dependencyResolutionManagement {
 
             // Make it possible to override Kotlin version
             // See ktorsettings.kotlin-user-project for more details
-            val kotlinVersion = providers.gradleProperty("kotlin_version").orNull
+            val kotlinVersion = providers.gradleProperty("ktorbuild.kotlinVersion")
+                .orElse(providers.gradleProperty("kotlin_version"))
+                .orNull
             if (kotlinVersion != null) version("kotlin", kotlinVersion)
         }
     }

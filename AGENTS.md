@@ -66,6 +66,21 @@ Linting:
 ./gradlew :module-name:lintKotlin        # Lint the module
 ```
 
+### Compiler and Gradle plugin development
+
+`ktor-build-plugins/` is a standalone build. Its compiler and functional tests resolve Ktor libraries from Maven Local, so publish the root JVM/common artifacts before running nested tests. Clear `PUBLISHING_URL` so the aggregate selects Maven Local instead of a configured remote repository:
+
+```bash
+env -u PUBLISHING_URL ./gradlew publishJvmAndCommonPublications
+./gradlew -Pktorbuild.kotlinVersion=2.5.0 -p ktor-build-plugins :ktor-compiler-plugin:defaultTest
+./gradlew -Pktorbuild.kotlinVersion=2.5.0 -p ktor-build-plugins :ktor-compiler-plugin:allTests
+./gradlew -Pktorbuild.kotlinVersion=2.5.0 -p ktor-build-plugins -PupdateTestData :ktor-compiler-plugin:defaultTest
+./gradlew -Pktorbuild.kotlinVersion=2.5.0 -p ktor-build-plugins :ktor-gradle-plugin:test
+./gradlew -Pktorbuild.kotlinVersion=2.5.0 -p ktor-build-plugins :ktor-gradle-plugin:allVersionedFunctionalTests
+```
+
+The nested KGP override is scoped to these commands; do not pass it to regular root Ktor builds. Run `formatKotlin`, `lintKotlin`, `updateKotlinAbi`, and `checkArtifacts` with the same nested-build arguments when validating changes there.
+
 ## Code Style Guidelines
 
 ### Formatting (EditorConfig is authoritative)

@@ -12,11 +12,13 @@ import org.gradle.kotlin.dsl.maven
  * Configure the Maven Central repository only if credentials are present
  */
 internal fun Project.shouldPublishToMavenCentral(): Boolean =
-    providers.gradleProperty("mavenCentralUsername").isPresent &&
+    System.getProperty("ktorbuild.publishToMavenLocal") != "true" &&
+        providers.gradleProperty("mavenCentralUsername").isPresent &&
         providers.gradleProperty("mavenCentralPassword").isPresent
 
 internal fun RepositoryHandler.addTargetRepositoryIfConfigured() {
-    val publishingUrl = System.getenv("PUBLISHING_URL") ?: return
+    if (System.getProperty("ktorbuild.publishToMavenLocal") == "true") return
+    val publishingUrl = System.getenv("PUBLISHING_URL")?.takeIf { it.isNotBlank() } ?: return
 
     maven(url = publishingUrl) {
         name = System.getenv("REPOSITORY_NAME") ?: "maven"
