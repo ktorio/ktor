@@ -5,21 +5,27 @@
 package io.ktor.server.auth
 
 import io.ktor.client.*
+import io.ktor.client.plugins.*
 import io.ktor.client.request.*
+import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.auth.*
 import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
-import io.ktor.server.response.*
 import io.ktor.util.internal.*
 import io.ktor.utils.io.charsets.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
 import kotlinx.io.*
+import kotlinx.serialization.*
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
+
+private const val RequestUriParameter = "request_uri"
+private val RequestUriScheme = Regex("[A-Za-z][A-Za-z0-9+.-]*")
+private val InvalidRequestUriPart = Regex("""[^A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]|%(?![A-Fa-f0-9]{2})""")
 
 internal suspend fun ApplicationCall.oauth2HandleCallback(): OAuthCallback? {
     val params = when (request.contentType()) {
@@ -42,23 +48,131 @@ internal suspend fun ApplicationCall.oauth2HandleCallback(): OAuthCallback? {
     }
 }
 
-internal suspend fun ApplicationCall.redirectAuthenticateOAuth2(
+internal fun ApplicationCall.oauth2AuthorizeUrl(
     settings: OAuthServerSettings.OAuth2ServerSettings,
     callbackRedirectUrl: String,
     state: String,
-    extraParameters: List<Pair<String, String>> = emptyList(),
-    scopes: List<String> = emptyList(),
-    interceptor: URLBuilder.(ApplicationRequest) -> Unit
-) {
-    redirectAuthenticateOAuth2(
-        authenticateUrl = settings.authorizeUrl,
-        callbackRedirectUrl = callbackRedirectUrl,
-        clientId = settings.clientId,
-        state = state,
-        scopes = scopes,
-        parameters = extraParameters,
-        interceptor = interceptor
-    )
+    url: URLBuilder = URLBuilder(settings.authorizeUrl)
+): URLBuilder {
+    url.parameters.apply {
+        append(OAuth2RequestParameters.ClientId, settings.clientId)
+        append(OAuth2RequestParameters.RedirectUri, callbackRedirectUrl)
+        if (settings.defaultScopes.isNotEmpty()) {
+            append(OAuth2RequestParameters.Scope, settings.defaultScopes.joinToString(" "))
+        }
+        append(OAuth2RequestParameters.State, state)
+        append(OAuth2RequestParameters.ResponseType, "code")
+        settings.extraAuthParameters.forEach { (key, value) -> append(key, value) }
+    }
+    settings.authorizeUrlInterceptor(url, request)
+    return url
+}
+
+internal suspend fun ApplicationCall.oauth2PushedAuthorizationUrl(
+    client: HttpClient,
+    settings: OAuthServerSettings.OAuth2ServerSettings,
+    parUrl: String,
+    callbackRedirectUrl: String,
+    state: String
+): Result<URLBuilder> {
+    val url = URLBuilder(settings.authorizeUrl)
+    val endpointQuery = url.encodedParameters
+    url.encodedParameters = ParametersBuilder()
+    oauth2AuthorizeUrl(settings, callbackRedirectUrl, state, url)
+
+    val request = buildOAuth2PushedAuthorizationRequest(parUrl, settings, url.parameters.build())
+    val requestUri = try {
+        readPushedAuthorizationRequestUri(client.request(request))
+    } catch (cause: CancellationException) {
+        throw cause
+    } catch (cause: Throwable) {
+        currentCoroutineContext().ensureActive()
+        return Result.failure(cause)
+    }
+
+    url.encodedParameters = endpointQuery
+    url.parameters[OAuth2RequestParameters.ClientId] = settings.clientId
+    url.parameters[RequestUriParameter] = requestUri
+    return Result.success(url)
+}
+
+private fun buildOAuth2PushedAuthorizationRequest(
+    parUrl: String,
+    settings: OAuthServerSettings.OAuth2ServerSettings,
+    authorizationParameters: Parameters
+): HttpRequestBuilder {
+    require(RequestUriParameter !in authorizationParameters) {
+        "A pushed authorization request must not contain request_uri"
+    }
+    require(authorizationParameters.getAll(OAuth2RequestParameters.ClientId) == listOf(settings.clientId)) {
+        "A pushed authorization request must contain exactly the configured client_id"
+    }
+
+    require(OAuth2RequestParameters.ClientSecret !in authorizationParameters) {
+        "Set the pushed authorization request client_secret through OAuth2ServerSettings.clientSecret"
+    }
+    if (settings.accessTokenRequiresBasicAuth || settings.clientSecret.isNotEmpty()) {
+        require("client_assertion" !in authorizationParameters && "client_assertion_type" !in authorizationParameters) {
+            "A pushed authorization request must use one client authentication method"
+        }
+    }
+
+    return HttpRequestBuilder().apply {
+        method = HttpMethod.Post
+        url.takeFrom(parUrl)
+        expectSuccess = false
+        accept(ContentType.Application.Json)
+        val parameters = ParametersBuilder().apply { appendAll(authorizationParameters) }
+        if (settings.accessTokenRequiresBasicAuth) {
+            oauth2BasicAuth(settings.clientId, settings.clientSecret)
+        } else if (settings.clientSecret.isNotEmpty()) {
+            parameters.append(OAuth2RequestParameters.ClientSecret, settings.clientSecret)
+        }
+        setBody(FormDataContent(parameters.build()))
+    }
+}
+
+private suspend fun readPushedAuthorizationRequestUri(response: HttpResponse): String {
+    if (response.contentType()?.match(ContentType.Application.Json) != true) {
+        throw IOException("PAR endpoint returned HTTP ${response.status} with a non-JSON response")
+    }
+    val content = try {
+        Json.decodeFromString<JsonObject>(response.bodyAsText())
+    } catch (cause: SerializationException) {
+        throw IOException("PAR endpoint returned HTTP ${response.status} with an invalid JSON response", cause)
+    }
+
+    fun stringField(name: String): String? =
+        (content[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    stringField(OAuth2ResponseParameters.Error)?.let { code ->
+        throwOAuthError(code, stringField(OAuth2ResponseParameters.ErrorDescription))
+    }
+    if (response.status != HttpStatusCode.Created) {
+        throw IOException("Expected 201 Created from the PAR endpoint, got ${response.status}")
+    }
+
+    val requestUri = stringField(RequestUriParameter)
+    if (requestUri == null || !requestUri.isAbsoluteRequestUri()) {
+        throw IOException("PAR response must contain an absolute request_uri")
+    }
+    val expiresIn = (content[OAuth2ResponseParameters.ExpiresIn] as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.longOrNull
+    if (expiresIn == null || expiresIn <= 0) {
+        throw IOException("PAR response expires_in must be a positive integer number of seconds")
+    }
+    return requestUri
+}
+
+private fun String.isAbsoluteRequestUri(): Boolean {
+    val schemeEnd = indexOf(':')
+    return schemeEnd in 1 until lastIndex &&
+        RequestUriScheme.matches(substring(0, schemeEnd)) &&
+        !InvalidRequestUriPart.containsMatchIn(this)
+}
+
+private fun HttpRequestBuilder.oauth2BasicAuth(clientId: String, clientSecret: String) {
+    basicAuth(clientId.encodeURLParameter(spaceToPlus = true), clientSecret.encodeURLParameter(spaceToPlus = true))
 }
 
 internal suspend fun ApplicationCall.oauth2RequestAccessToken(
@@ -94,34 +208,9 @@ internal suspend fun ApplicationCall.oauth2RequestAccessToken(
         extraParameters = tokenParameters,
         configure = interceptor,
         useBasicAuth = settings.accessTokenRequiresBasicAuth,
+        encodeBasicAuthCredentials = settings.pushedAuthorizationRequestUrl != null,
         passParamsInURL = settings.passParamsInURL
     )
-}
-
-private suspend fun ApplicationCall.redirectAuthenticateOAuth2(
-    authenticateUrl: String,
-    callbackRedirectUrl: String,
-    clientId: String,
-    state: String,
-    scopes: List<String>,
-    parameters: List<Pair<String, String>>,
-    interceptor: URLBuilder.(ApplicationRequest) -> Unit
-) {
-    val url = URLBuilder()
-    url.takeFrom(authenticateUrl)
-    url.parameters.apply {
-        append(OAuth2RequestParameters.ClientId, clientId)
-        append(OAuth2RequestParameters.RedirectUri, callbackRedirectUrl)
-        if (scopes.isNotEmpty()) {
-            append(OAuth2RequestParameters.Scope, scopes.joinToString(" "))
-        }
-        append(OAuth2RequestParameters.State, state)
-        append(OAuth2RequestParameters.ResponseType, "code")
-        parameters.forEach { (k, v) -> append(k, v) }
-    }
-    url.interceptor(this.request)
-
-    return respondRedirect(url.buildString())
 }
 
 private suspend fun oauth2RequestAccessToken(
@@ -136,6 +225,7 @@ private suspend fun oauth2RequestAccessToken(
     extraParameters: List<Pair<String, String>> = emptyList(),
     configure: HttpRequestBuilder.() -> Unit = {},
     useBasicAuth: Boolean = false,
+    encodeBasicAuthCredentials: Boolean = false,
     passParamsInURL: Boolean = false,
     grantType: String = OAuthGrantTypes.AuthorizationCode
 ): OAuthAccessTokenResponse.OAuth2 {
@@ -187,7 +277,9 @@ private suspend fun oauth2RequestAccessToken(
             HttpHeaders.Accept,
             listOf(ContentType.Application.FormUrlEncoded, ContentType.Application.Json).joinToString(",")
         )
-        if (useBasicAuth) {
+        if (useBasicAuth && encodeBasicAuthCredentials) {
+            oauth2BasicAuth(clientId, clientSecret)
+        } else if (useBasicAuth) {
             header(
                 HttpHeaders.Authorization,
                 HttpAuthHeader.Single(
@@ -222,7 +314,7 @@ private suspend fun oauth2RequestAccessToken(
 
     // try error code first
     errorCode.getOrNull()?.let {
-        throwOAuthError(it, contentDecodeResult.getOrThrow())
+        throwOAuthError(it, contentDecodeResult.getOrThrow()[OAuth2ResponseParameters.ErrorDescription])
     }
 
     // ensure status code is successful
@@ -346,8 +438,8 @@ public object OAuth2ResponseParameters {
     public const val ErrorDescription: String = "error_description"
 }
 
-private fun throwOAuthError(errorCode: String, parameters: Parameters): Nothing {
-    val errorDescription = parameters["error_description"] ?: "OAuth2 Server responded with $errorCode"
+private fun throwOAuthError(errorCode: String, description: String?): Nothing {
+    val errorDescription = description ?: "OAuth2 Server responded with $errorCode"
 
     throw when (errorCode) {
         "invalid_grant" -> OAuth2Exception.InvalidGrant(errorDescription)

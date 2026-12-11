@@ -5,7 +5,9 @@
 package io.ktor.server.auth
 
 import io.ktor.client.*
+import io.ktor.client.plugins.*
 import io.ktor.server.application.*
+import io.ktor.server.response.*
 import io.ktor.util.*
 import io.ktor.util.logging.*
 import io.ktor.utils.io.*
@@ -52,6 +54,7 @@ public class OAuthAuthenticationProvider internal constructor(config: Config) : 
     ) : AuthenticationProvider.Config(name, description) {
         /**
          * An HTTP client instance used to make requests to the OAuth server.
+         * For PAR, set `followRedirects = false` and keep engine-level redirects disabled.
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthAuthenticationProvider.Config.client)
          */
@@ -81,13 +84,14 @@ public class OAuthAuthenticationProvider internal constructor(config: Config) : 
         /**
          * Specifies a fallback function invoked when OAuth flow fails
          * with an [AuthenticationFailedCause.Error], e.g., a token exchange error, network/parse failure, or `invalid_grant` error.
+         * A failed pushed authorization request also invokes this fallback.
          *
-         * If `invalid_grant` occurs, this fallback is invoked. If the fallback handles the call (e.g., by responding),
+         * If the token endpoint returns `invalid_grant` and the fallback handles the call (e.g., by responding),
          * Ktor completes the authentication flow. If the fallback does not handle the call, Ktor falls back to
          * the redirect challenge to try to automatically recover the authentication flow.
          *
-         * For other errors, or if the fallback handles the call, Ktor will not execute the redirect challenge and
-         * will respond with `401 Unauthorized` if the call remains unhandled by the fallback.
+         * Other errors skip the OAuth redirect. If the call is still unhandled after the remaining authentication
+         * challenges, Ktor responds with `401 Unauthorized`.
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthAuthenticationProvider.Config.fallback)
          */
@@ -97,6 +101,7 @@ public class OAuthAuthenticationProvider internal constructor(config: Config) : 
             require(settings != null || providerLookup != null) {
                 "Either settings or providerLookup should be specified"
             }
+            client.validateParClient(settings)
             return OAuthAuthenticationProvider(this)
         }
     }
@@ -158,7 +163,7 @@ public class OAuth2InvalidGrantError(public val cause: OAuth2Exception.InvalidGr
 
 internal suspend fun OAuthAuthenticationProvider.oauth2(authProviderName: String?, context: AuthenticationContext) {
     val call = context.call
-    val provider = providerLookup?.invoke(call) ?: settings
+    val provider = providerLookup?.invoke(call)?.also { client.validateParClient(it) } ?: settings
     if (provider !is OAuthServerSettings.OAuth2ServerSettings) return
 
     val callbackResponse = call.oauth2HandleCallback()
@@ -195,15 +200,32 @@ internal suspend fun OAuthAuthenticationProvider.oauth2(authProviderName: String
     context.challenge(OAuthKey, cause) { challenge, call ->
         val state = provider.nonceManager.newNonce()
         provider.onStateCreated(call, state)
-        call.redirectAuthenticateOAuth2(
-            provider,
-            callbackRedirectUrl,
-            state = state,
-            scopes = provider.defaultScopes,
-            extraParameters = provider.extraAuthParameters,
-            interceptor = provider.authorizeUrlInterceptor
-        )
+        val parUrl = provider.pushedAuthorizationRequestUrl
+        val authorizeUrl = if (parUrl == null) {
+            call.oauth2AuthorizeUrl(provider, callbackRedirectUrl, state)
+        } else {
+            call.oauth2PushedAuthorizationUrl(client, provider, parUrl, callbackRedirectUrl, state).getOrElse { cause ->
+                Logger.trace("OAuth2 pushed authorization request failed", cause)
+                val failure = AuthenticationFailedCause.Error(
+                    "Failed to push OAuth2 authorization request due to $cause"
+                )
+                this@oauth2.fallback.invoke(call, failure)
+                context.error(OAuthKey, failure)
+                if (call.isHandled) challenge.complete()
+                return@challenge
+            }
+        }
+        call.respondRedirect(authorizeUrl.buildString())
         challenge.complete()
+    }
+}
+
+private fun HttpClient.validateParClient(settings: OAuthServerSettings?) {
+    if ((settings as? OAuthServerSettings.OAuth2ServerSettings)?.pushedAuthorizationRequestUrl != null) {
+        // Ktor installs HttpRedirect when followRedirects is enabled, including on the Fetch engines.
+        require(pluginOrNull(HttpRedirect) == null) {
+            "Pushed authorization requests require an HTTP client with redirects disabled (followRedirects = false)"
+        }
     }
 }
 
