@@ -1182,6 +1182,31 @@ class SessionTest {
             )
         }
     }
+
+    @Test
+    fun `session id loaded for one provider is not reused by another provider`() = testApplication {
+        val otherCookieName = "other_session"
+
+        install(Sessions) {
+            cookie<TestUserSession>(cookieName, SessionStorageMemory())
+            cookie<TestUserSessionB>(otherCookieName, SessionStorageMemory())
+        }
+        routing {
+            post("/other") {
+                call.sessions.set(TestUserSessionB("attacker", emptyList()))
+                call.respondText("ok")
+            }
+            post("/login") {
+                call.sessions.set(TestUserSession("victim", emptyList()))
+                call.respondText("ok")
+            }
+        }
+
+        val otherId = client.post("/other").cookies[otherCookieName]!!.value
+        val loginResponse = client.post("/login") { header(HttpHeaders.Cookie, "$otherCookieName=$otherId") }
+
+        assertNotEquals(otherId, loginResponse.cookies[cookieName]!!.value)
+    }
 }
 
 @Serializable
