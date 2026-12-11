@@ -37,9 +37,9 @@ okio = "3.18.2"
 json-simple = "1.1.1"
 gson = "2.14.0"
 
-jackson = "2.22.2"
-jackson3 = "3.2.2"
-jackson-annotations = "2.22"
+jackson = "2.23.0"
+jackson3 = "3.3.0"
+jackson-annotations = "2.23"
 
 junit = "5.14.5"
 slf4j = "2.0.20"
