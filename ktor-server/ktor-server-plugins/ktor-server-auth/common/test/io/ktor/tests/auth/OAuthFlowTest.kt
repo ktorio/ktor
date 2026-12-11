@@ -596,4 +596,15 @@ class OAuthFlowTest {
         val response = testClient.get("/login")
         assertEquals(HttpStatusCode.InternalServerError, response.status)
     }
+
+    @Test
+    fun `repeated callback path parameter is substituted in order`() = testApplication {
+        val testClient = createClient { install(HttpCookies) }
+        val scheme = oauthWithCallbackPath(testClient, "/login/{x}/b/{x}", "/callback/{x}/b/{x}")
+        val redirectUris = mutableListOf<String>()
+        mockOAuthServices(redirectUris = redirectUris)
+        routing { install(scheme) }
+        performOAuthFlow(testClient, loginPath = "/login/1/b/2", callbackPath = "/callback/1/b/2")
+        assertEquals(List(2) { "http://localhost/callback/1/b/2" }, redirectUris)
+    }
 }

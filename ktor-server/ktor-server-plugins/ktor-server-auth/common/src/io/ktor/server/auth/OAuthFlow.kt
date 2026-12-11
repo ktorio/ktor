@@ -113,9 +113,9 @@ public abstract class OAuthFlowConfigBase internal constructor() {
             config.client = oauthClient
             config.settings = settings
             config.providerLookup = providerLookup?.let { lookup -> { toRoutingContext().lookup() } }
-            config.urlProvider = {
+            config.urlProvider = call@{
                 url {
-                    encodedPath = resolveCallbackPath(callbackPath)
+                    encodedPath = toRoutingContext().call.resolveCallbackPath(callbackPath)
                     parameters.clear()
                     fragment = ""
                 }
@@ -133,15 +133,26 @@ public abstract class OAuthFlowConfigBase internal constructor() {
 
 private val CallbackPathPlaceholder = Regex("""\{([^}]+)}""")
 
-private fun ApplicationCall.resolveCallbackPath(callbackPath: String): String {
-    val pathParameters = toRoutingContext().call.pathParameters
+/**
+ * A parameter that appears several times, as in `/a/{x}/b/{x}`, is filled in order.
+ * A tailcard `{name...}` takes all values that are still unused.
+ */
+private fun RoutingCall.resolveCallbackPath(callbackPath: String): String {
+    val unusedValues = mutableMapOf<String, ArrayDeque<String>>()
+
     return CallbackPathPlaceholder.replace(callbackPath) { placeholder ->
         val name = PathSegmentSelectorBuilder.parseName(placeholder.value)
-        val values = pathParameters.getAll(name)?.takeIf { it.isNotEmpty() } ?: error(
+        val values = unusedValues.getOrPut(name) {
+            ArrayDeque(pathParameters.getAll(name).orEmpty())
+        }
+        require(values.isNotEmpty()) {
             "OAuth callback path '$callbackPath' references path parameter '$name', which is missing from " +
                 "the current request '${request.path()}'. Declare the same parameter in loginPath."
-        )
-        values.joinToString("/") { it.encodeURLPathPart() }
+        }
+
+        val isTailcard = placeholder.value.endsWith("...}")
+        val count = if (isTailcard) values.size else 1
+        List(count) { values.removeFirst() }.joinToString("/") { it.encodeURLPathPart() }
     }
 }
 
