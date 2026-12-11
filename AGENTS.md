@@ -66,6 +66,16 @@ Linting:
 ./gradlew :module-name:lintKotlin        # Lint the module
 ```
 
+### Gradle plugin development
+
+`ktor-build-plugins/` is a standalone build:
+
+```bash
+./gradlew -p ktor-build-plugins :ktor-gradle-plugin:test
+```
+
+Run `formatKotlin`, `lintKotlin`, `updateKotlinAbi`, and `checkArtifacts` with `-p ktor-build-plugins` when validating changes there.
+
 ## Code Style Guidelines
 
 ### Formatting (EditorConfig is authoritative)

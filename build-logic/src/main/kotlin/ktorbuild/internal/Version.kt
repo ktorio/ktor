@@ -14,8 +14,13 @@ import org.gradle.api.Project
  * ```
  */
 internal fun Project.resolveVersion(): String {
+    val versionFile = if (rootProject.name == "ktor-build-plugins") {
+        rootProject.layout.projectDirectory.file("../VERSION")
+    } else {
+        rootProject.layout.projectDirectory.file("VERSION")
+    }
     val projectVersion = providers.gradleProperty("version")
-        .orElse(providers.fileContents(layout.settingsDirectory.file("VERSION")).asText.map { it.trim() })
+        .orElse(providers.fileContents(versionFile).asText.map { it.trim() })
     val releaseVersion = providers.gradleProperty("releaseVersion")
     val eapVersion = projectVersion.zip(providers.gradleProperty("eapVersion")) { projectVersion, eapVersion ->
         "${projectVersion.removeSuffix("-SNAPSHOT")}-eap-$eapVersion"
