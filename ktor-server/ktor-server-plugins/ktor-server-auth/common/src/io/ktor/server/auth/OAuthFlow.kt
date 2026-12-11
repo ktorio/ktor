@@ -9,6 +9,7 @@ package io.ktor.server.auth
 import io.ktor.client.*
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
@@ -112,9 +113,9 @@ public abstract class OAuthFlowConfigBase internal constructor() {
             config.client = oauthClient
             config.settings = settings
             config.providerLookup = providerLookup?.let { lookup -> { toRoutingContext().lookup() } }
-            config.urlProvider = {
+            config.urlProvider = call@{
                 url {
-                    encodedPath = callbackPath
+                    encodedPath = toRoutingContext().call.resolveCallbackPath(callbackPath)
                     parameters.clear()
                     fragment = ""
                 }
@@ -127,6 +128,31 @@ public abstract class OAuthFlowConfigBase internal constructor() {
                 }
             }
         }.build()
+    }
+}
+
+private val CallbackPathPlaceholder = Regex("""\{([^}]+)}""")
+
+/**
+ * A parameter that appears several times, as in `/a/{x}/b/{x}`, is filled in order.
+ * A tailcard `{name...}` takes all values that are still unused.
+ */
+private fun RoutingCall.resolveCallbackPath(callbackPath: String): String {
+    val unusedValues = mutableMapOf<String, ArrayDeque<String>>()
+
+    return CallbackPathPlaceholder.replace(callbackPath) { placeholder ->
+        val name = PathSegmentSelectorBuilder.parseName(placeholder.value)
+        val values = unusedValues.getOrPut(name) {
+            ArrayDeque(pathParameters.getAll(name).orEmpty())
+        }
+        require(values.isNotEmpty()) {
+            "OAuth callback path '$callbackPath' references path parameter '$name', which is missing from " +
+                "the current request '${request.path()}'. Declare the same parameter in loginPath."
+        }
+
+        val isTailcard = placeholder.value.endsWith("...}")
+        val count = if (isTailcard) values.size else 1
+        List(count) { values.removeFirst() }.joinToString("/") { it.encodeURLPathPart() }
     }
 }
 
@@ -152,6 +178,8 @@ public class OAuth2FlowConfig internal constructor() : OAuthFlowConfigBase() {
      * Configures the OAuth callback route and success handler.
      *
      * The redirect URI sent to the OAuth provider is derived automatically from [path].
+     * `{param}` segments in [path] are replaced with the matching path parameters of the current request. The login
+     * request builds the redirect URI too, so [loginPath] must contain a segment with the same name for each one.
      * The initial OAuth redirect is triggered by visiting [loginPath], not this route.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2FlowConfig.callback)
@@ -199,6 +227,8 @@ public class OAuthSessionFlowConfig<S : Any, P : Any> @InternalAPI constructor()
      * Configures the OAuth callback route and success handler for a session-backed flow.
      *
      * The redirect URI sent to the OAuth provider is derived automatically from [path].
+     * `{param}` segments in [path] are replaced with the matching path parameters of the current request. The login
+     * request builds the redirect URI too, so [loginPath] must contain a segment with the same name for each one.
      * The initial OAuth redirect is triggered by visiting [loginPath], not this route.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthSessionFlowConfig.callback)
