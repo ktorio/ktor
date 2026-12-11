@@ -1,7 +1,7 @@
 [versions]
 
 kotlin = "2.3.21"
-android-gradlePlugin = "9.5.1"
+android-gradlePlugin = "9.5.3"
 androidx-test = "1.7.0"
 kotlinx-html = "0.12.0"
 kotlinx-datetime = "0.6.2"
@@ -9,9 +9,9 @@ kotlinx-io = "0.9.3"
 coroutines = "1.11.0"
 atomicfu = "0.33.0"
 serialization = "1.11.0"
-dokka = "2.3.0"
+dokka = "2.3.1"
 kover = "0.9.11"
-kotlinter = "5.7.0"
+kotlinter = "5.7.1"
 kotlinx-browser = "0.5.0"
 
 netty = "4.2.22.Final"
@@ -41,9 +41,9 @@ jackson = "2.22.2"
 jackson3 = "3.2.2"
 jackson-annotations = "2.22"
 
-junit = "5.14.4"
+junit = "5.14.5"
 slf4j = "2.0.20"
-logback = "1.6.7"
+logback = "1.6.8"
 
 dropwizard = "4.2.40"
 micrometer = "1.17.2"
