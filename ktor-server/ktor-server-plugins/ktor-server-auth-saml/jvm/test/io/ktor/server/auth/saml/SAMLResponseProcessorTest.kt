@@ -228,6 +228,28 @@ class SamlResponseProcessorTest {
     }
 
     @Test
+    fun `response nested deeper than the configured limit is rejected before it is processed`() = runTest {
+        val assertion = SamlTestUtils.createTestAssertion(
+            issuerEntityId = IDP_ENTITY_ID,
+            audienceEntityId = SP_ENTITY_ID,
+            recipientUrl = ACS_URL,
+        )
+        val response = SamlTestUtils.createTestResponse(assertion = assertion, issuerEntityId = IDP_ENTITY_ID)
+        val processor = SamlResponseProcessor(
+            SamlTestUtils.createTestContext(
+                spEntityId = SP_ENTITY_ID,
+                idpMetadata = identityProviderMetadata(idpCredentials),
+                configure = {
+                    maxXmlDepth = 2
+                    replayCache(replayCache)
+                },
+            )
+        )
+
+        assertFailsWith<SamlValidationException> { processor.processResponse(encode(response), null) }
+    }
+
+    @Test
     fun `test response with invalid signature is rejected`() = runTest {
         val processor = createProcessor(requireSignedAssertions = false, requireSignedResponse = true)
 

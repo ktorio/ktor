@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth.saml.protocol
 
+import net.shibboleth.shared.xml.ParserPool
 import org.opensaml.core.xml.XMLObject
 import org.opensaml.core.xml.XMLObjectBuilderFactory
 import org.opensaml.core.xml.io.MarshallingException
@@ -49,11 +50,8 @@ internal inline fun <reified T : XMLObject> Element.unmarshall(): T {
     return unmarshaller.unmarshall(this) as T
 }
 
-/**
- * Parses [xml] with the secure parser pool and unmarshalls its root element to a SAML object of type [T].
- */
-internal inline fun <reified T : XMLObject> parseSamlMessage(xml: ByteArray): T =
-    LibSaml.parserPool.parse(xml.inputStream()).documentElement.unmarshall()
+internal inline fun <reified T : XMLObject> ParserPool.parseXmlBytes(xml: ByteArray): T =
+    parse(xml.inputStream()).documentElement.unmarshall()
 
 internal fun String.encodeSamlMessage(deflate: Boolean): String {
     val bytes = toByteArray(Charsets.UTF_8)

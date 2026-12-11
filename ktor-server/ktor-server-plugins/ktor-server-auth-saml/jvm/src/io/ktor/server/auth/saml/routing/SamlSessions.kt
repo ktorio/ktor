@@ -24,7 +24,11 @@ internal class SamlSessions(private val name: String, private val index: SamlSes
         val provider = call.sessionProvider(name)
         val tracker = provider?.tracker as? SessionTrackerById
         if (tracker != null) {
-            call.sessions.get(name) // Sessions are loaded on first access
+            val previous = call.sessions.get(name) as? SamlCredential // Sessions are loaded on first access
+            val previousId = provider.transport.receive(call)
+            if (previous != null && previousId != null) {
+                index?.forget(previous.nameId, previousId)
+            }
             tracker.clear(call)
         }
         val sessionId = generateSessionId()

@@ -43,7 +43,7 @@ internal class SamlLogoutProcessor(private val context: SamlContext) {
      * @throws SamlValidationException if the request is malformed or invalid
      */
     suspend fun processRequest(message: SamlInboundMessage, expectedDestination: String?): LogoutRequestResult {
-        val logoutRequest = message.parse<LogoutRequest>(maxInflatedSize)
+        val logoutRequest = context.parserPool.parse<LogoutRequest>(message, maxInflatedSize)
         val requestId = messageValidator.validateRequest(logoutRequest, expectedDestination, "LogoutRequest")
         verifySignature(logoutRequest, message)
 
@@ -65,7 +65,7 @@ internal class SamlLogoutProcessor(private val context: SamlContext) {
         expectedRequestId: String?,
         expectedDestination: String?,
     ): LogoutResult {
-        val logoutResponse = message.parse<LogoutResponse>(maxInflatedSize)
+        val logoutResponse = context.parserPool.parse<LogoutResponse>(message, maxInflatedSize)
         verifySignature(logoutResponse, message)
 
         val statusCode = messageValidator

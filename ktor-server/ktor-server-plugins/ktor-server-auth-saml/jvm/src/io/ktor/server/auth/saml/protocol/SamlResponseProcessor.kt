@@ -40,13 +40,15 @@ internal class SamlResponseProcessor(private val context: SamlContext) {
      * @throws SamlValidationException if validation fails
      */
     suspend fun processResponse(
-        samlResponseBase64: String,
+        responseBase64: String,
         expectedRequestId: String?,
         assertionConsumerServiceUrl: String,
     ): SamlCredential {
         val expectedDestination = assertionConsumerServiceUrl.takeIf { config.requireDestination }
         val assertions = context.withSignatureVerifier { verifier ->
-            val response = parseResponse(samlResponseBase64)
+            val response = withValidationException<Response> {
+                context.parserPool.parseXmlBytes(responseBase64.decodeSamlBase64())
+            }
             val responseSigned = response.validate(verifier, expectedRequestId, expectedDestination)
             response.extractAssertions().onEach { assertion ->
                 assertion.requireSignature(responseSigned)
@@ -57,12 +59,7 @@ internal class SamlResponseProcessor(private val context: SamlContext) {
         return SamlCredential.from(assertions.first())
     }
 
-    private fun parseResponse(samlResponseBase64: String): Response = withValidationException {
-        parseSamlMessage(samlResponseBase64.decodeSamlBase64())
-    }
-
-    /** Validates the response envelope. Returns `true` when the response is signed; its signature is then verified. */
-    private fun Response.validate(
+    fun Response.validate(
         verifier: SamlSignatureVerifier,
         expectedRequestId: String?,
         expectedDestination: String?,

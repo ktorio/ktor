@@ -11,31 +11,25 @@ import org.opensaml.core.xml.XMLObjectBuilderFactory
 import org.opensaml.core.xml.config.XMLObjectProviderRegistrySupport
 import org.opensaml.core.xml.io.MarshallerFactory
 import org.opensaml.core.xml.io.UnmarshallerFactory
-import org.slf4j.Logger
-import org.slf4j.LoggerFactory
 import javax.xml.XMLConstants
 
 /**
  * Initializes the OpenSAML library once and gives access to its registries and its secure XML parser pool.
  */
 internal object LibSaml {
-    private val logger: Logger = LoggerFactory.getLogger(LibSaml::class.java)
+    const val DEFAULT_MAX_XML_DEPTH: Int = 50
+    const val DEFAULT_MAX_XML_ATTRIBUTES: Int = 100
 
-    /** XML parser pool with XXE protection. Its first use initializes OpenSAML; a failed attempt is repeated. */
+    private val initialization: Unit by lazy { InitializationService.initialize() }
+
     val parserPool: ParserPool by lazy {
-        try {
-            logger.info("Initializing OpenSAML library...")
-            InitializationService.initialize()
-            createSecureParserPool().also { logger.info("OpenSAML library initialized successfully") }
-        } catch (e: Exception) {
-            logger.error("Failed to initialize OpenSAML library", e)
-            throw InitializationException("OpenSAML initialization failed", e)
-        }
+        createParserPool(DEFAULT_MAX_XML_DEPTH, DEFAULT_MAX_XML_ATTRIBUTES)
     }
 
-    /*
-     * The OpenSAML registries are available only after initialization, so they are read through these accessors.
-     */
+    fun createParserPool(maxDepth: Int, maxAttributes: Int): ParserPool {
+        ensureInitialized()
+        return createSecureParserPool(maxDepth, maxAttributes)
+    }
 
     val builderFactory: XMLObjectBuilderFactory
         get() {
@@ -55,13 +49,9 @@ internal object LibSaml {
             return XMLObjectProviderRegistrySupport.getUnmarshallerFactory()
         }
 
-    /** Initializes OpenSAML once. Thread-safe and idempotent. */
-    fun ensureInitialized() {
-        parserPool
-    }
+    fun ensureInitialized() = initialization
 
-    /** Creates a parser pool that rejects DOCTYPE declarations, external entities, and external DTDs. */
-    private fun createSecureParserPool(): BasicParserPool = BasicParserPool().apply {
+    private fun createSecureParserPool(maxDepth: Int, maxAttributes: Int): BasicParserPool = BasicParserPool().apply {
         maxPoolSize = 50
         isCoalescing = true
         isIgnoreComments = true
@@ -79,16 +69,16 @@ internal object LibSaml {
             )
         )
 
-        // No access to external DTDs and schemas
+        // No access to external DTDs and schemas, and limits on the shape of the document
         setBuilderAttributes(
             mapOf(
                 XMLConstants.ACCESS_EXTERNAL_DTD to "",
-                XMLConstants.ACCESS_EXTERNAL_SCHEMA to ""
+                XMLConstants.ACCESS_EXTERNAL_SCHEMA to "",
+                "jdk.xml.maxElementDepth" to maxDepth.toString(),
+                "jdk.xml.elementAttributeLimit" to maxAttributes.toString(),
             )
         )
 
         initialize()
     }
-
-    class InitializationException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 }

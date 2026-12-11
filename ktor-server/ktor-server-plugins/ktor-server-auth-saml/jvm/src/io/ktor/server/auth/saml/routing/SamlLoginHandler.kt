@@ -38,7 +38,7 @@ internal class SamlLoginHandler(
     suspend fun handleAssertionConsumerService() {
         val call = ctx.call
         val parameters = call.receiveParameters()
-        val samlResponse = parameters["SAMLResponse"]
+        val response = parameters["SAMLResponse"]
             ?: return fail(AuthenticationFailedCause.NoCredentials)
         val relayState = parameters["RelayState"]
         val expectedRequestId = stateStore.read(call)?.authenticationRequestId
@@ -50,7 +50,7 @@ internal class SamlLoginHandler(
 
         val credential = try {
             val assertionConsumerServiceUrl = asc.url(ctx.call)
-            responseProcessor.processResponse(samlResponse, expectedRequestId, assertionConsumerServiceUrl)
+            responseProcessor.processResponse(response, expectedRequestId, assertionConsumerServiceUrl)
         } catch (cause: SamlValidationException) {
             logger.debug("SAML response rejected", cause)
             return fail(cause = AuthenticationFailedCause.Error(cause.message ?: "Invalid SAML response"))

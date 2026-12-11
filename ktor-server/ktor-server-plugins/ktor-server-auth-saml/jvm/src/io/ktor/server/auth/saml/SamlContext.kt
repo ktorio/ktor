@@ -7,6 +7,7 @@ package io.ktor.server.auth.saml
 import io.ktor.http.auth.*
 import io.ktor.server.auth.saml.protocol.*
 import io.ktor.server.auth.saml.routing.*
+import net.shibboleth.shared.xml.ParserPool
 import org.opensaml.security.credential.Credential
 
 /**
@@ -36,6 +37,10 @@ internal class SamlContext(
     val signingCredential: Credential? = serviceProvider.signingCredential?.credential
 
     val signatureAlgorithm: SignatureAlgorithm get() = config.signatureAlgorithm
+
+    val parserPool: ParserPool by lazy {
+        LibSaml.createParserPool(config.maxXmlDepth, config.maxXmlAttributes)
+    }
 
     val replayCache: SamlReplayCache = config.replayCacheInstance ?: InMemorySamlReplayCache()
 

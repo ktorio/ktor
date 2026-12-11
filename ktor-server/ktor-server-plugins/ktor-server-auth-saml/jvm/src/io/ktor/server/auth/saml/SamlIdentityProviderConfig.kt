@@ -7,6 +7,7 @@ package io.ktor.server.auth.saml
 import io.ktor.http.*
 import io.ktor.http.auth.*
 import io.ktor.server.auth.*
+import io.ktor.server.auth.saml.protocol.LibSaml
 import io.ktor.server.auth.saml.routing.*
 import io.ktor.server.plugins.csrf.*
 import io.ktor.server.response.*
@@ -107,6 +108,22 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.maxInflatedMessageSize)
      */
     public var maxInflatedMessageSize: Int = 1024 * 1024
+
+    /**
+     * Maximum accepted nesting depth of the XML of a message received from the identity provider.
+     * Default is 50.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.maxXmlDepth)
+     */
+    public var maxXmlDepth: Int = LibSaml.DEFAULT_MAX_XML_DEPTH
+
+    /**
+     * Maximum accepted number of attributes of one XML element of a message received from the identity provider,
+     * including namespace declarations. Default is 100.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.maxXmlAttributes)
+     */
+    public var maxXmlAttributes: Int = LibSaml.DEFAULT_MAX_XML_ATTRIBUTES
 
     /**
      * Whether every assertion must carry its own signature. Default is `false`.
@@ -394,6 +411,8 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
         require(pendingRequestTimeout.isPositive()) {
             "pendingRequestTimeout must be positive, but was $pendingRequestTimeout"
         }
+        require(maxXmlDepth > 0) { "maxXmlDepth must be positive, but was $maxXmlDepth" }
+        require(maxXmlAttributes > 0) { "maxXmlAttributes must be positive, but was $maxXmlAttributes" }
         require(maxInflatedMessageSize > 0) {
             "maxInflatedMessageSize must be positive, but was $maxInflatedMessageSize"
         }
@@ -487,6 +506,8 @@ public class SamlSessionsConfig internal constructor() {
     /**
      * Maximum number of sessions that one user can have at the same time, for example in different browsers.
      * When a new login exceeds it, the oldest sessions of the user are ended. Default is 10.
+     *
+     * The limit applies only when logout is enabled with [SamlIdentityProviderConfig.logout].
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlSessionsConfig.maxSessionsPerUser)
      */

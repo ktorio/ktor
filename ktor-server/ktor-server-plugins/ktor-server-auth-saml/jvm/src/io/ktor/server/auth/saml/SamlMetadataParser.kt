@@ -34,7 +34,7 @@ public fun parseSamlIdentityProviderMetadata(
     xml: String,
     validateCertificateExpiration: Boolean = true
 ): SamlIdentityProviderMetadata {
-    val entityDescriptor = parseSamlMessage<EntityDescriptor>(xml.toByteArray())
+    val entityDescriptor = LibSaml.parserPool.parseXmlBytes<EntityDescriptor>(xml.toByteArray())
     return entityDescriptor.extractIdPMetadata(validateCertificateExpiration)
 }
 

@@ -71,4 +71,13 @@ class LibSamlTest {
         val rootElement = document.documentElement
         assertTrue(rootElement.nodeName.contains("Assertion"))
     }
+
+    @Test
+    fun `test parser pool rejects documents deeper than the limit or with too many attributes`() {
+        val pool = LibSaml.createParserPool(maxDepth = 3, maxAttributes = 2)
+
+        pool.parse(ByteArrayInputStream("<a x=\"1\" y=\"2\"><b><c/></b></a>".toByteArray()))
+        assertFailsWith<Exception> { pool.parse(ByteArrayInputStream("<a><b><c><d/></c></b></a>".toByteArray())) }
+        assertFailsWith<Exception> { pool.parse(ByteArrayInputStream("<a x=\"1\" y=\"2\" z=\"3\"/>".toByteArray())) }
+    }
 }

@@ -7,6 +7,7 @@ package io.ktor.server.auth.saml.protocol
 import io.ktor.http.auth.*
 import io.ktor.server.auth.saml.*
 import io.ktor.utils.io.charsets.name
+import net.shibboleth.shared.xml.ParserPool
 import org.opensaml.core.xml.XMLObject
 import org.opensaml.saml.common.SignableSAMLObject
 import org.opensaml.saml.saml2.core.Issuer
@@ -80,12 +81,15 @@ internal class SamlInboundMessage(
     val queryString: String? = null,
     val signature: String? = null,
     val signatureAlgorithm: String? = null,
-) {
-    inline fun <reified T : XMLObject> parse(maxInflatedSize: Int): T = withValidationException {
-        val isDeflated = binding == SamlBinding.HttpRedirect
-        val xml = encoded.decodeSamlMessage(isDeflated, maxInflatedSize)
-        parseSamlMessage(xml.toByteArray())
-    }
+)
+
+internal inline fun <reified T : XMLObject> ParserPool.parse(
+    message: SamlInboundMessage,
+    maxInflatedSize: Int,
+): T = withValidationException {
+    val isDeflated = message.binding == SamlBinding.HttpRedirect
+    val xml = message.encoded.decodeSamlMessage(isDeflated, maxInflatedSize)
+    parseXmlBytes(xml.toByteArray())
 }
 
 private fun SamlContext.buildRedirectUrl(
