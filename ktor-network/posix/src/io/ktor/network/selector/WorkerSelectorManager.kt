@@ -4,9 +4,12 @@
 
 package io.ktor.network.selector
 
-import kotlinx.coroutines.*
-import kotlinx.io.*
-import kotlin.coroutines.*
+import io.ktor.network.sockets.*
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.io.IOException
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resumeWithException
 
 internal class WorkerSelectorManager(context: CoroutineContext) : SelectorManager {
     override val coroutineContext: CoroutineContext = context + CoroutineName("selector")
@@ -21,13 +24,28 @@ internal class WorkerSelectorManager(context: CoroutineContext) : SelectorManage
         selector.notifyClosed(selectable.descriptor)
     }
 
-    override suspend fun select(
-        selectable: Selectable,
-        interest: SelectInterest
-    ) {
-        return suspendCancellableCoroutine { continuation ->
-            val selectorState = EventInfo(selectable.descriptor, interest, continuation)
-            if (!selector.interest(selectorState)) {
+    override suspend fun select(selectable: Selectable, interest: SelectInterest) {
+        suspendCancellableCoroutine<Unit> { continuation ->
+            val event = EventInfo(
+                selectable.descriptor,
+                interest,
+                continuation
+            )
+
+            // Register before close can release the descriptor. The CLOSE event is part of releasing it.
+            val registered = if (selectable is SocketBase && interest != SelectInterest.CLOSE) {
+                selectable.useDescriptor { selector.interest(event) }
+            } else {
+                selector.interest(event)
+            }
+
+            if (registered) {
+                continuation.invokeOnCancellation {
+                    // Requeue the same cancelled event to wake the selector.
+                    // Its loop will discard it rather than register it again.
+                    selector.interest(event)
+                }
+            } else {
                 continuation.resumeWithException(IOException("Selector closed."))
             }
         }
