@@ -21,11 +21,23 @@ public final class io/ktor/server/auth/saml/NameIdFormat {
 	public final synthetic fun unbox-impl ()Ljava/lang/String;
 }
 
+public final synthetic class io/ktor/server/auth/saml/NameIdFormat$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lio/ktor/server/auth/saml/NameIdFormat$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun deserialize-tWV5T4M (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/String;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public final fun serialize-d_mXy4M (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/String;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
 public final class io/ktor/server/auth/saml/NameIdFormat$Companion {
 	public final fun getEmail-yVcJgns ()Ljava/lang/String;
 	public final fun getPersistent-yVcJgns ()Ljava/lang/String;
 	public final fun getTransient-yVcJgns ()Ljava/lang/String;
 	public final fun getUnspecified-yVcJgns ()Ljava/lang/String;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
 public abstract interface class io/ktor/server/auth/saml/RelayStateValidator {
@@ -112,13 +124,17 @@ public final class io/ktor/server/auth/saml/SamlContactPerson {
 }
 
 public final class io/ktor/server/auth/saml/SamlCredential {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlin/time/Instant;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAttribute (Ljava/lang/String;)Ljava/lang/String;
 	public final fun getAttributeValues (Ljava/lang/String;)Ljava/util/List;
 	public final fun getAttributes ()Ljava/util/Map;
 	public final fun getIssuer ()Ljava/lang/String;
 	public final fun getNameId ()Ljava/lang/String;
+	public final fun getNameIdFormat-W8VwlJw ()Ljava/lang/String;
+	public final fun getNameQualifier ()Ljava/lang/String;
 	public final fun getSessionExpiresAt ()Lkotlin/time/Instant;
 	public final fun getSessionIndex ()Ljava/lang/String;
+	public final fun getSpNameQualifier ()Ljava/lang/String;
 	public final fun hasAttribute (Ljava/lang/String;)Z
 }
 

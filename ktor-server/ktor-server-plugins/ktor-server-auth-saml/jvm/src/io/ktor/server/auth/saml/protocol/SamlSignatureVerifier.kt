@@ -23,9 +23,10 @@ import org.opensaml.security.credential.MutableCredential
 import org.opensaml.security.credential.impl.CollectionCredentialResolver
 import org.opensaml.xmlsec.config.impl.DefaultSecurityConfigurationBootstrap
 import org.opensaml.xmlsec.signature.Signature
+import org.opensaml.xmlsec.signature.support.SignatureConstants
 import org.opensaml.xmlsec.signature.support.SignatureValidator
 import org.opensaml.xmlsec.signature.support.impl.ExplicitKeySignatureTrustEngine
-import org.opensaml.xmlsec.signature.support.impl.SignatureAlgorithmValidator
+import org.w3c.dom.Element
 import kotlin.io.encoding.Base64
 
 /**
@@ -35,7 +36,7 @@ import kotlin.io.encoding.Base64
 internal class SamlSignatureVerifier(
     val identityProviderMetadata: SamlIdentityProviderMetadata,
     private val allowedSignatureAlgorithms: Set<SignatureAlgorithm>? = null,
-    private val allowedDigestAlgorithms: Set<DigestAlgorithm>? = null,
+    allowedDigestAlgorithms: Set<DigestAlgorithm>? = null,
 ) {
     init {
         LibSaml.ensureInitialized()
@@ -50,16 +51,11 @@ internal class SamlSignatureVerifier(
         }
     }
 
-    private val algorithmValidator: SignatureAlgorithmValidator? =
-        if (allowedSignatureAlgorithms != null || allowedDigestAlgorithms != null) {
-            val whitelistAlgorithms = buildSet {
-                allowedSignatureAlgorithms?.let { algorithms -> addAll(algorithms.map { it.requireXmlUri() }) }
-                allowedDigestAlgorithms?.let { algorithms -> addAll(algorithms.map { it.requireXmlUri() }) }
-            }
-            SignatureAlgorithmValidator(whitelistAlgorithms, null)
-        } else {
-            null
-        }
+    private val allowedSignatureUris: Set<String>? =
+        allowedSignatureAlgorithms?.mapTo(HashSet()) { it.requireXmlUri() }
+
+    private val allowedDigestUris: Set<String>? =
+        allowedDigestAlgorithms?.mapTo(HashSet()) { it.requireXmlUri() }
 
     private val signatureProfileValidator = SAMLSignatureProfileValidator()
 
@@ -94,21 +90,25 @@ internal class SamlSignatureVerifier(
     }
 
     private fun requireAllowedAlgorithms(signature: Signature) {
-        val validator = algorithmValidator ?: return
-        try {
-            validator.validate(signature)
-        } catch (e: Exception) {
-            val signatureAlgorithm = signature.signatureAlgorithm
-            val signatureAlgorithmAllowed = allowedSignatureAlgorithms == null ||
-                allowedSignatureAlgorithms.any { it.xmlUri == signatureAlgorithm }
-            val message = if (signatureAlgorithmAllowed) {
-                "The signature uses a digest algorithm that is not allowed: ${e.message}. " +
-                    "Change allowedDigestAlgorithms to accept it."
-            } else {
-                "The signature algorithm $signatureAlgorithm is not allowed. " +
-                    "Change allowedSignatureAlgorithms to accept it."
-            }
-            throw SamlValidationException(message, e)
+        val signatureAlgorithm = signature.signatureAlgorithm.orEmpty()
+        if (allowedSignatureUris != null && signatureAlgorithm !in allowedSignatureUris) {
+            val message = "The signature algorithm $signatureAlgorithm is not allowed. " +
+                "Change allowedSignatureAlgorithms to accept it."
+            throw SamlValidationException(message)
+        }
+        if (allowedDigestUris == null) return
+
+        val digestAlgorithm = signature.digestAlgorithms().firstOrNull { it !in allowedDigestUris } ?: return
+        val message =
+            "The digest algorithm $digestAlgorithm is not allowed. Change allowedDigestAlgorithms to accept it."
+        throw SamlValidationException(message)
+    }
+
+    private fun Signature.digestAlgorithms(): List<String> {
+        val signature = samlRequire(dom) { "The signature has no DOM element" }
+        val signedInfo = signature.descendant("SignedInfo") ?: return emptyList()
+        return signedInfo.descendants("Reference").map { reference ->
+            reference.descendant("DigestMethod")?.getAttribute("Algorithm").orEmpty()
         }
     }
 
@@ -206,3 +206,10 @@ internal class SamlSignatureVerifier(
 
 private val MessageParameters = listOf("SAMLRequest", "SAMLResponse")
 private val RedirectBindingParameters = MessageParameters + listOf("RelayState", "SigAlg", "Signature")
+
+private fun Element.descendants(name: String): List<Element> {
+    val nodes = getElementsByTagNameNS(SignatureConstants.XMLSIG_NS, name)
+    return List(nodes.length) { nodes.item(it) as Element }
+}
+
+private fun Element.descendant(name: String): Element? = descendants(name).firstOrNull()

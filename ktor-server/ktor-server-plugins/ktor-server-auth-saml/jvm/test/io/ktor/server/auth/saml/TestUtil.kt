@@ -4,8 +4,7 @@
 
 package io.ktor.server.auth.saml
 
-import io.ktor.http.*
-import io.ktor.http.auth.SignatureAlgorithm
+import io.ktor.http.auth.*
 import io.ktor.network.tls.certificates.*
 import io.ktor.server.auth.saml.protocol.*
 import org.opensaml.core.xml.config.XMLObjectProviderRegistrySupport
@@ -227,6 +226,9 @@ object SamlTestUtils {
      */
     fun createTestAssertion(
         nameId: String = "test-user@example.com",
+        nameIdFormat: String = NameIDType.EMAIL,
+        nameQualifier: String? = null,
+        spNameQualifier: String? = null,
         issuerEntityId: String = "test-idp",
         audienceEntityId: String? = null,
         recipientUrl: String? = null,
@@ -245,7 +247,9 @@ object SamlTestUtils {
 
         val nameIDObj = builderFactory.build<NameID>(NameID.DEFAULT_ELEMENT_NAME) {
             value = nameId
-            format = NameIDType.EMAIL
+            format = nameIdFormat
+            this.nameQualifier = nameQualifier
+            this.spNameQualifier = spNameQualifier
         }
 
         // Note: SubjectConfirmationData for Bearer method should NOT have NotBefore

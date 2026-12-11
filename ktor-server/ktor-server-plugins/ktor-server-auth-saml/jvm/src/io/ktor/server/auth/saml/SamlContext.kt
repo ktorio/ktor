@@ -88,10 +88,6 @@ internal class SamlContext(
     /** The IdP's Single Logout endpoint, or `null` when logout is off or the IdP has none for the binding. */
     val singleLogoutUrl: String?
         get() = singleLogoutBinding?.let { identityProviderMetadata.singleLogoutUrl(it) }
-
-    /** Returns [relayState] when the configured validator accepts it as a redirect target. */
-    fun validatedRelayState(relayState: String?): String? =
-        relayState?.takeIf { url -> url.isNotBlank() && config.relayStateValidator.validate(url) }
 }
 
 /**

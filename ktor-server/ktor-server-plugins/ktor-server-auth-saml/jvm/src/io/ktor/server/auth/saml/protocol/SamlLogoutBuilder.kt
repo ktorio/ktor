@@ -10,10 +10,8 @@ import org.opensaml.saml.saml2.core.*
 import kotlin.time.Clock
 import kotlin.time.toJavaInstant
 
-/** Builds a LogoutRequest and packages it for the Single Logout binding. */
 internal fun SamlContext.buildLogoutRequest(
-    nameId: String,
-    sessionIndex: String? = null,
+    credential: SamlCredential,
     relayState: String? = null,
 ): SamlOutboundMessage {
     val builderFactory = LibSaml.builderFactory
@@ -21,10 +19,12 @@ internal fun SamlContext.buildLogoutRequest(
     val singleLogoutUrl = requireSingleLogoutUrl()
 
     val nameIdElement = builderFactory.build<NameID>(NameID.DEFAULT_ELEMENT_NAME) {
-        value = nameId
-        config.nameIdFormat?.let { format = it.uri }
+        value = credential.nameId
+        format = credential.nameIdFormat?.uri
+        nameQualifier = credential.nameQualifier
+        spNameQualifier = credential.spNameQualifier
     }
-    val sessionIndexElement = sessionIndex?.let {
+    val sessionIndexElement = credential.sessionIndex?.let {
         builderFactory.build<SessionIndex>(SessionIndex.DEFAULT_ELEMENT_NAME) {
             value = it
         }

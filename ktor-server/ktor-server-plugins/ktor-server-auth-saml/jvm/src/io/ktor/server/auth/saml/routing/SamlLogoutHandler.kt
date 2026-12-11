@@ -38,11 +38,7 @@ internal class SamlLogoutHandler(
             return config.logoutSuccess(ctx)
         }
         val relayState = ctx.call.request.queryParameters["RelayState"]
-        val request = context.buildLogoutRequest(
-            nameId = credential.nameId,
-            sessionIndex = credential.sessionIndex,
-            relayState = context.validatedRelayState(relayState),
-        )
+        val request = context.buildLogoutRequest(credential, relayState)
         stateStore.writeLogoutRequest(ctx.call, request.messageId)
         // The logout route is a POST, so the browser must switch to GET for the redirect.
         ctx.send(request, postHandler = config.logoutRequestHandler, redirectStatus = HttpStatusCode.SeeOther)
@@ -107,10 +103,7 @@ internal class SamlLogoutHandler(
         sessions.endByIdentityProvider(ctx.call, logoutRequest)
 
         val relayState = parameters["RelayState"]
-        val response = context.buildLogoutResponse(
-            inResponseTo = logoutRequest.requestId,
-            relayState = context.validatedRelayState(relayState),
-        )
+        val response = context.buildLogoutResponse(inResponseTo = logoutRequest.requestId, relayState = relayState)
         ctx.send(response, postHandler = config.logoutResponseHandler)
     }
 

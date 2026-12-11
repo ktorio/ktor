@@ -79,7 +79,9 @@ internal class SamlLoginHandler(
     }
 
     private fun defaultRedirectTarget(relayState: String?): String {
-        val target = context.validatedRelayState(relayState) ?: return context.homePath
+        val target = relayState
+            ?.takeIf { it.isNotBlank() && config.relayStateValidator.validate(it) }
+            ?: return context.homePath
         val isLocalPath = target.startsWith("/")
         val isExplicitlyAllowed = config.relayStateValidator !== RelayStateValidator.Default
         return if (isLocalPath || isExplicitlyAllowed) target else context.homePath

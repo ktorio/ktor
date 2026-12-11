@@ -193,6 +193,41 @@ class SamlResponseProcessorTest {
     }
 
     @Test
+    fun `turning off one allow list does not restrict the other category`() = runTest {
+        fun processor(configure: SamlIdentityProviderConfig.() -> Unit) = SamlResponseProcessor(
+            SamlTestUtils.createTestContext(
+                spEntityId = SP_ENTITY_ID,
+                idpMetadata = identityProviderMetadata(idpCredentials),
+                configure = {
+                    replayCache(replayCache)
+                    configure()
+                },
+            )
+        )
+
+        fun signedResponse(algorithm: String): String {
+            val assertion = SamlTestUtils.createTestAssertion(
+                issuerEntityId = IDP_ENTITY_ID,
+                audienceEntityId = SP_ENTITY_ID,
+                recipientUrl = ACS_URL,
+            )
+            SamlTestUtils.signAssertion(assertion, idpCredentials.credential, algorithm)
+            val response = SamlTestUtils.createTestResponse(assertion = assertion, issuerEntityId = IDP_ENTITY_ID)
+            return encode(response, signResponse = false)
+        }
+
+        val sha256 = SignatureConstants.ALGO_ID_SIGNATURE_RSA_SHA256
+        val sha1 = SignatureConstants.ALGO_ID_SIGNATURE_RSA_SHA1
+
+        val anyDigest = processor { allowedDigestAlgorithms = null }
+        assertNotNull(anyDigest.processResponse(signedResponse(sha256), null))
+        assertFailsWith<SamlValidationException> { anyDigest.processResponse(signedResponse(sha1), null) }
+
+        val anySignature = processor { allowedSignatureAlgorithms = null }
+        assertNotNull(anySignature.processResponse(signedResponse(sha1), null))
+    }
+
+    @Test
     fun `test response with invalid signature is rejected`() = runTest {
         val processor = createProcessor(requireSignedAssertions = false, requireSignedResponse = true)
 

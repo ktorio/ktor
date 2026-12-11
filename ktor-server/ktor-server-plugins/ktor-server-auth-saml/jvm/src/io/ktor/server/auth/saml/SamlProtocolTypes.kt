@@ -6,6 +6,7 @@ package io.ktor.server.auth.saml
 
 import io.ktor.http.auth.*
 import io.ktor.utils.io.*
+import kotlinx.serialization.Serializable
 import org.opensaml.saml.saml2.core.NameIDType
 
 /**
@@ -17,6 +18,7 @@ import org.opensaml.saml.saml2.core.NameIDType
  * @property uri The URI string representing the NameID format
  */
 @JvmInline
+@Serializable
 @ExperimentalKtorApi
 public value class NameIdFormat(
     public val uri: String

@@ -8,6 +8,7 @@ import io.ktor.http.*
 import io.ktor.network.tls.certificates.*
 import io.ktor.server.auth.saml.protocol.*
 import kotlinx.coroutines.test.runTest
+import org.opensaml.saml.saml2.core.NameIDType
 import org.opensaml.saml.saml2.core.StatusCode
 import kotlin.io.encoding.Base64
 import kotlin.test.*
@@ -22,8 +23,7 @@ class SamlLogoutTest {
         val credentials = SamlTestUtils.generateTestCredentials()
 
         val unsignedResult = logoutContext().buildLogoutRequest(
-            nameId = "user@example.com",
-            sessionIndex = "_session123",
+            credential = credential(sessionIndex = "_session123"),
             relayState = "/dashboard",
         )
         assertIs<SamlOutboundMessage.Redirect>(unsignedResult)
@@ -33,14 +33,31 @@ class SamlLogoutTest {
         assertTrue(unsignedResult.redirectUrl.contains("RelayState="))
         assertFalse(unsignedResult.redirectUrl.contains("Signature="))
 
-        val signedResult = logoutContext(signingCredential = credentials.credential).buildLogoutRequest(
-            nameId = "user@example.com",
-            sessionIndex = null,
-        )
+        val signedResult = logoutContext(
+            signingCredential = credentials.credential
+        ).buildLogoutRequest(credential(sessionIndex = null))
         assertIs<SamlOutboundMessage.Redirect>(signedResult)
         assertTrue(signedResult.redirectUrl.contains("SAMLRequest="))
         assertTrue(signedResult.redirectUrl.contains("SigAlg="))
         assertTrue(signedResult.redirectUrl.contains("Signature="))
+    }
+
+    @Test
+    fun `logout request names the subject as the identity provider issued it`() {
+        val assertion = SamlTestUtils.createTestAssertion(
+            nameId = "persistent-id",
+            nameIdFormat = NameIDType.PERSISTENT,
+            nameQualifier = "https://idp.example.com",
+            spNameQualifier = "https://sp.example.com",
+        )
+
+        val result = logoutContext().buildLogoutRequest(SamlCredential.from(assertion))
+
+        assertIs<SamlOutboundMessage.Redirect>(result)
+        val message = assertNotNull(Url(result.redirectUrl).parameters["SAMLRequest"]).decodeRedirectSamlMessage()
+        assertContains(message, "Format=\"${NameIDType.PERSISTENT}\"")
+        assertContains(message, "NameQualifier=\"https://idp.example.com\"")
+        assertContains(message, "SPNameQualifier=\"https://sp.example.com\"")
     }
 
     @Test
@@ -51,7 +68,7 @@ class SamlLogoutTest {
             sloUrl = "https://idp.example.com/saml/slo?tenant=123",
         )
 
-        val result = context.buildLogoutRequest(nameId = "user@example.com", relayState = "/dashboard")
+        val result = context.buildLogoutRequest(credential(), relayState = "/dashboard")
 
         assertIs<SamlOutboundMessage.Redirect>(result)
         val url = Url(result.redirectUrl)
@@ -84,8 +101,7 @@ class SamlLogoutTest {
         val credentials = SamlTestUtils.generateTestCredentials()
 
         val unsignedResult = logoutContext(binding = SamlBinding.HttpPost).buildLogoutRequest(
-            nameId = "user@example.com",
-            sessionIndex = "_session123",
+            credential = credential(sessionIndex = "_session123"),
             relayState = "/dashboard",
         )
         assertIs<SamlOutboundMessage.Post>(unsignedResult)
@@ -98,9 +114,7 @@ class SamlLogoutTest {
         assertTrue(html.contains("name=\"SAMLRequest\""))
         assertTrue(html.contains("name=\"RelayState\""))
 
-        val signedResult = logoutContext(SamlBinding.HttpPost, credentials.credential).buildLogoutRequest(
-            nameId = "user@example.com",
-        )
+        val signedResult = logoutContext(SamlBinding.HttpPost, credentials.credential).buildLogoutRequest(credential())
         assertIs<SamlOutboundMessage.Post>(signedResult)
         assertTrue(signedResult.message.parameterValue.isNotBlank())
     }
@@ -119,6 +133,13 @@ class SamlLogoutTest {
         assertTrue(html.contains("name=\"SAMLResponse\""))
         assertTrue(html.contains("name=\"RelayState\""))
     }
+
+    private fun credential(sessionIndex: String? = null) = SamlCredential(
+        nameId = "user@example.com",
+        sessionIndex = sessionIndex,
+        issuer = null,
+        attributes = emptyMap(),
+    )
 
     private fun logoutContext(
         binding: SamlBinding = SamlBinding.HttpRedirect,

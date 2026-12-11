@@ -220,14 +220,14 @@ class SamlLogoutIntegrationTest {
         val response = browser().post(SLO_URL) {
             contentType(ContentType.Application.FormUrlEncoded)
             setBody(
-                "SAMLRequest=${SamlTestUtils.encodeForPost(requestXml).encodeURLParameter()}&RelayState=/post-logout"
+                "SAMLRequest=${SamlTestUtils.encodeForPost(requestXml).encodeURLParameter()}&RelayState=urn:uuid:5f1c"
             )
         }
 
         assertEquals(HttpStatusCode.Found, response.status)
         val url = Url(assertNotNull(response.headers[HttpHeaders.Location]))
         assertNotNull(url.parameters["SAMLResponse"])
-        assertEquals("/post-logout", url.parameters["RelayState"])
+        assertEquals("urn:uuid:5f1c", url.parameters["RelayState"])
     }
 
     @Test

@@ -21,9 +21,12 @@ import kotlin.time.toKotlinInstant
  * stored in the login session and the principal of routes protected with [SamlIdentityProvider.session].
  *
  * @property nameId the subject's NameID — the unique identifier of the authenticated user.
- * @property sessionIndex the session index from the AuthnStatement, used for Single Logout. May be `null`.
+ * @property nameIdFormat the `Format` of the NameID as the identity provider issued it, if present.
+ * @property nameQualifier the `NameQualifier` of the NameID, if present.
+ * @property spNameQualifier the `SPNameQualifier` of the NameID, if present.
  * @property issuer the assertion issuer (the IdP entity ID), if present.
  * @property attributes all attributes from the assertion's AttributeStatement, keyed by attribute name.
+ * @property sessionIndex the session index from the AuthnStatement, used for Single Logout.
  * @property sessionExpiresAt the time after which the IdP no longer considers the session valid
  * (`SessionNotOnOrAfter`), if the IdP sent one. The login session is rejected after this time.
  *
@@ -37,6 +40,9 @@ public class SamlCredential internal constructor(
     public val issuer: String?,
     public val attributes: Map<String, List<String>>,
     public val sessionExpiresAt: Instant? = null,
+    public val nameIdFormat: NameIdFormat? = null,
+    public val nameQualifier: String? = null,
+    public val spNameQualifier: String? = null,
 ) {
     /**
      * Returns the first value of the attribute named [name], or `null` if it is not present.
@@ -57,13 +63,20 @@ public class SamlCredential internal constructor(
         sessionExpiresAt?.let { it <= clock.now() } ?: false
 
     internal companion object {
-        fun from(assertion: Assertion): SamlCredential = SamlCredential(
-            nameId = samlRequire(assertion.subject?.nameID?.value) { "SAML assertion must contain a NameID" },
-            sessionIndex = assertion.authnStatements.firstOrNull()?.sessionIndex,
-            issuer = assertion.issuer?.value,
-            attributes = assertion.buildAttributesMap(),
-            sessionExpiresAt = assertion.authnStatements.firstOrNull()?.sessionNotOnOrAfter?.toKotlinInstant(),
-        )
+        fun from(assertion: Assertion): SamlCredential {
+            val nameId = samlRequire(assertion.subject?.nameID) { "SAML assertion must contain a NameID" }
+            val nameIdValue = samlRequire(nameId.value) { "SAML assertion must contain a NameID" }
+            return SamlCredential(
+                nameId = nameIdValue,
+                sessionIndex = assertion.authnStatements.firstOrNull()?.sessionIndex,
+                issuer = assertion.issuer?.value,
+                attributes = assertion.buildAttributesMap(),
+                sessionExpiresAt = assertion.authnStatements.firstOrNull()?.sessionNotOnOrAfter?.toKotlinInstant(),
+                nameIdFormat = nameId.format?.let(::NameIdFormat),
+                nameQualifier = nameId.nameQualifier,
+                spNameQualifier = nameId.spNameQualifier,
+            )
+        }
     }
 }
 
