@@ -12,7 +12,7 @@ import io.ktor.util.pipeline.*
 internal object ContentEncoding : Hook<suspend ContentEncoding.Context.(PipelineCall) -> Unit> {
 
     class Context(private val pipelineContext: PipelineContext<Any, PipelineCall>) {
-        fun transformBody(block: (OutgoingContent) -> OutgoingContent?) {
+        suspend fun transformBody(block: suspend (OutgoingContent) -> OutgoingContent?) {
             val transformedContent = block(pipelineContext.subject as OutgoingContent)
             if (transformedContent != null) {
                 pipelineContext.subject = transformedContent
