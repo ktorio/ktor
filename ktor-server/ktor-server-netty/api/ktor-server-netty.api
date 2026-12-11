@@ -101,6 +101,8 @@ public final class io/ktor/server/netty/NettyApplicationEngine$Configuration : i
 	public final fun getResponseWriteTimeoutSeconds ()I
 	public final fun getRunningLimit ()I
 	public final fun getShareWorkGroup ()Z
+	public final fun getTcpDeferAcceptSeconds ()I
+	public final fun getTcpFastOpenQueueLength ()I
 	public final fun getTcpKeepAlive ()Z
 	public final fun getWriterIdleTimeoutSeconds ()I
 	public final fun setAllIdleTimeoutSeconds (I)V
@@ -118,6 +120,8 @@ public final class io/ktor/server/netty/NettyApplicationEngine$Configuration : i
 	public final fun setResponseWriteTimeoutSeconds (I)V
 	public final fun setRunningLimit (I)V
 	public final fun setShareWorkGroup (Z)V
+	public final fun setTcpDeferAcceptSeconds (I)V
+	public final fun setTcpFastOpenQueueLength (I)V
 	public final fun setTcpKeepAlive (Z)V
 	public final fun setWriterIdleTimeoutSeconds (I)V
 }

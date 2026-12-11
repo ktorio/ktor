@@ -18,6 +18,7 @@ import io.netty.channel.ChannelOption
 import io.netty.channel.ChannelPipeline
 import io.netty.channel.EventLoopGroup
 import io.netty.channel.epoll.Epoll
+import io.netty.channel.epoll.EpollChannelOption
 import io.netty.channel.epoll.EpollDatagramChannel
 import io.netty.channel.epoll.EpollServerSocketChannel
 import io.netty.channel.kqueue.KQueue
@@ -141,6 +142,39 @@ public class NettyApplicationEngine(
         public var tcpKeepAlive: Boolean = false
 
         /**
+         * Enables Linux TCP deferred accept when positive. The value is the minimum number of seconds the kernel
+         * waits for request data before passing a connection to the server; connections that do not send data may
+         * be dropped by the kernel without reaching Ktor's read timeout. The default `0` disables this option.
+         *
+         * Applied automatically only when the default epoll server channel is selected. With a custom channel
+         * factory, the option is passed through and an unsupported channel may log a warning.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.tcpDeferAcceptSeconds)
+         */
+        public var tcpDeferAcceptSeconds: Int = 0
+            set(value) {
+                require(value >= 0) { "tcpDeferAcceptSeconds must be non-negative, got $value" }
+                field = value
+            }
+
+        /**
+         * Enables TCP Fast Open on supported native server channels when positive. On epoll, the value sets the
+         * maximum queue length for Fast Open requests; on kqueue, any positive value enables Fast Open without
+         * tuning its queue length. Clients must support TCP Fast Open, and the operating system must have it
+         * enabled; otherwise this option has no effect. The default `0` disables this option.
+         *
+         * Applied automatically to default epoll and kqueue server channels. With a custom channel factory, the
+         * option is passed through and an unsupported channel may log a warning.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.tcpFastOpenQueueLength)
+         */
+        public var tcpFastOpenQueueLength: Int = 0
+            set(value) {
+                require(value >= 0) { "tcpFastOpenQueueLength must be non-negative, got $value" }
+                field = value
+            }
+
+        /**
          * The url limit including query parameters
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.maxInitialLineLength)
@@ -244,7 +278,11 @@ public class NettyApplicationEngine(
      * [EventLoopGroupProxy] for accepting connections
      */
     private val connectionEventGroup: EventLoopGroup by lazy {
-        customBootstrap.config().group() ?: EventLoopGroupProxy.create(configuration.connectionGroupSize)
+        customBootstrap.config().group() ?: if (configuration.shareWorkGroup) {
+            workerEventGroup
+        } else {
+            EventLoopGroupProxy.create(configuration.connectionGroupSize)
+        }
     }
 
     /**
@@ -312,8 +350,27 @@ public class NettyApplicationEngine(
                 group(connectionEventGroup, workerEventGroup)
             }
 
-            if (config().channelFactory() == null) {
-                channel(getChannelClass().java)
+            val usesCustomChannelFactory = config().channelFactory() != null
+            val selectedChannelClass = if (usesCustomChannelFactory) {
+                null
+            } else {
+                getChannelClass().also { channel(it.java) }
+            }
+
+            if (configuration.tcpDeferAcceptSeconds > 0 &&
+                (usesCustomChannelFactory || selectedChannelClass == EpollServerSocketChannel::class)
+            ) {
+                option(EpollChannelOption.TCP_DEFER_ACCEPT, configuration.tcpDeferAcceptSeconds)
+            }
+
+            if (configuration.tcpFastOpenQueueLength > 0 &&
+                (
+                    usesCustomChannelFactory ||
+                        selectedChannelClass == EpollServerSocketChannel::class ||
+                        selectedChannelClass == KQueueServerSocketChannel::class
+                    )
+            ) {
+                option(ChannelOption.TCP_FASTOPEN, configuration.tcpFastOpenQueueLength)
             }
 
             val userContext =

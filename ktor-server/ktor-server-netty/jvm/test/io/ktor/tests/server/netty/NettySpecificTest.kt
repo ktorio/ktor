@@ -34,9 +34,13 @@ import io.mockk.verify
 import io.netty.channel.Channel
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
+import io.netty.channel.ChannelOption
 import io.netty.channel.EventLoopGroup
 import io.netty.channel.MultiThreadIoEventLoopGroup
 import io.netty.channel.embedded.EmbeddedChannel
+import io.netty.channel.epoll.EpollChannelOption
+import io.netty.channel.epoll.EpollServerSocketChannel
+import io.netty.channel.kqueue.KQueueServerSocketChannel
 import io.netty.channel.nio.NioIoHandler
 import io.netty.util.concurrent.EventExecutor
 import io.netty.util.concurrent.ScheduledFuture
@@ -56,6 +60,66 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class NettySpecificTest {
+
+    @Test
+    fun `tcp deferred accept and fast open are disabled by default`() {
+        val server = embeddedServer(
+            factory = Netty,
+            rootConfig = serverConfig {},
+            configure = { connector { port = 0 } }
+        )
+
+        try {
+            val options = server.engine.bootstraps.single().config().options()
+            assertFalse(options.containsKey(EpollChannelOption.TCP_DEFER_ACCEPT))
+            assertFalse(options.containsKey(ChannelOption.TCP_FASTOPEN))
+        } finally {
+            server.stop(0, 0)
+        }
+    }
+
+    @Test
+    fun `tcp deferred accept and fast open are configured for supported channels`() {
+        val server = embeddedServer(
+            factory = Netty,
+            rootConfig = serverConfig {},
+            configure = {
+                connector { port = 0 }
+                tcpDeferAcceptSeconds = 5
+                tcpFastOpenQueueLength = 256
+            }
+        )
+
+        try {
+            val options = server.engine.bootstraps.single().config().options()
+            val channelClass = getChannelClass()
+
+            assertEquals(
+                if (channelClass == EpollServerSocketChannel::class) 5 else null,
+                options[EpollChannelOption.TCP_DEFER_ACCEPT]
+            )
+            assertEquals(
+                if (channelClass == EpollServerSocketChannel::class ||
+                    channelClass == KQueueServerSocketChannel::class
+                ) {
+                    256
+                } else {
+                    null
+                },
+                options[ChannelOption.TCP_FASTOPEN]
+            )
+        } finally {
+            server.stop(0, 0)
+        }
+    }
+
+    @Test
+    fun `tcp deferred accept and fast open reject negative values`() {
+        val configuration = NettyApplicationEngine.Configuration()
+
+        assertFailsWith<IllegalArgumentException> { configuration.tcpDeferAcceptSeconds = -1 }
+        assertFailsWith<IllegalArgumentException> { configuration.tcpFastOpenQueueLength = -1 }
+    }
 
     @Test
     fun testNoLeakWithoutStartAndStop() = runTestWithRealTime {
