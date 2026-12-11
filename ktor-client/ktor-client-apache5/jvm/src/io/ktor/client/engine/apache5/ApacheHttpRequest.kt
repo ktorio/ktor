@@ -13,23 +13,25 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import org.apache.hc.client5.http.ConnectTimeoutException
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient
+import org.apache.hc.client5.http.protocol.HttpClientContext
 import org.apache.hc.core5.concurrent.FutureCallback
 import org.apache.hc.core5.http.message.StatusLine
-import org.apache.hc.core5.http.nio.AsyncRequestProducer
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import kotlin.coroutines.CoroutineContext
 
 @OptIn(InternalAPI::class)
 internal suspend fun CloseableHttpAsyncClient.sendRequest(
-    request: AsyncRequestProducer,
+    requestData: HttpRequestData,
+    config: Apache5EngineConfig,
     callContext: CoroutineContext,
-    requestData: HttpRequestData
 ): HttpResponseData {
     val requestTime = GMTDate()
 
     val bodyConsumer = ApacheResponseConsumer(callContext, requestData)
     val responseConsumer = BasicResponseConsumer(bodyConsumer)
+    val request = ApacheRequestProducer(requestData, config, callContext, bodyConsumer.socketTimeout)
+    val context = HttpClientContext.create().also { bodyConsumer.socketTimeout.attachTo(it) }
 
     val callback = object : FutureCallback<Unit> {
         override fun failed(exception: Exception) {}
@@ -37,7 +39,7 @@ internal suspend fun CloseableHttpAsyncClient.sendRequest(
         override fun cancelled() {}
     }
 
-    val future = execute(request, responseConsumer, callback)!!
+    val future = execute(request, responseConsumer, null, context, callback)!!
     bodyConsumer.attachFuture(future)
 
     try {
