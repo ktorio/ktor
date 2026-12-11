@@ -1,0 +1,92 @@
+// Klib ABI Dump
+// Targets: [androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86, iosArm64, iosSimulatorArm64, iosX64, js, linuxArm64, linuxX64, macosArm64, macosX64, mingwX64, tvosArm64, tvosSimulatorArm64, tvosX64, wasmJs, watchosArm32, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64, watchosX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.ktor:ktor-server-validation>
+final enum class io.ktor.server.validation/ParameterLocation : kotlin/Enum<io.ktor.server.validation/ParameterLocation> { // io.ktor.server.validation/ParameterLocation|null[0]
+    enum entry Cookie // io.ktor.server.validation/ParameterLocation.Cookie|null[0]
+    enum entry Form // io.ktor.server.validation/ParameterLocation.Form|null[0]
+    enum entry Header // io.ktor.server.validation/ParameterLocation.Header|null[0]
+    enum entry Path // io.ktor.server.validation/ParameterLocation.Path|null[0]
+    enum entry Query // io.ktor.server.validation/ParameterLocation.Query|null[0]
+
+    final val entries // io.ktor.server.validation/ParameterLocation.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.ktor.server.validation/ParameterLocation> // io.ktor.server.validation/ParameterLocation.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.ktor.server.validation/ParameterLocation // io.ktor.server.validation/ParameterLocation.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.ktor.server.validation/ParameterLocation> // io.ktor.server.validation/ParameterLocation.values|values#static(){}[0]
+}
+
+abstract fun interface <#A: kotlin/Any?, #B: kotlin/Any?> io.ktor.server.validation/ParsingValidator { // io.ktor.server.validation/ParsingValidator|null[0]
+    abstract suspend fun validate(#A): #B // io.ktor.server.validation/ParsingValidator.validate|validate(1:0){}[0]
+}
+
+sealed interface io.ktor.server.validation/ViolationLocation { // io.ktor.server.validation/ViolationLocation|null[0]
+    final class Body : io.ktor.server.validation/ViolationLocation { // io.ktor.server.validation/ViolationLocation.Body|null[0]
+        constructor <init>(kotlin/String) // io.ktor.server.validation/ViolationLocation.Body.<init>|<init>(kotlin.String){}[0]
+
+        final val pointer // io.ktor.server.validation/ViolationLocation.Body.pointer|{}pointer[0]
+            final fun <get-pointer>(): kotlin/String // io.ktor.server.validation/ViolationLocation.Body.pointer.<get-pointer>|<get-pointer>(){}[0]
+
+        final fun toString(): kotlin/String // io.ktor.server.validation/ViolationLocation.Body.toString|toString(){}[0]
+    }
+
+    final class Parameter : io.ktor.server.validation/ViolationLocation { // io.ktor.server.validation/ViolationLocation.Parameter|null[0]
+        constructor <init>(kotlin/String, io.ktor.server.validation/ParameterLocation) // io.ktor.server.validation/ViolationLocation.Parameter.<init>|<init>(kotlin.String;io.ktor.server.validation.ParameterLocation){}[0]
+
+        final val location // io.ktor.server.validation/ViolationLocation.Parameter.location|{}location[0]
+            final fun <get-location>(): io.ktor.server.validation/ParameterLocation // io.ktor.server.validation/ViolationLocation.Parameter.location.<get-location>|<get-location>(){}[0]
+        final val name // io.ktor.server.validation/ViolationLocation.Parameter.name|{}name[0]
+            final fun <get-name>(): kotlin/String // io.ktor.server.validation/ViolationLocation.Parameter.name.<get-name>|<get-name>(){}[0]
+
+        final fun toString(): kotlin/String // io.ktor.server.validation/ViolationLocation.Parameter.toString|toString(){}[0]
+    }
+}
+
+final class <#A: kotlin/Any?> io.ktor.server.validation/Parsed { // io.ktor.server.validation/Parsed|null[0]
+    final fun getValue(kotlin/Any?, kotlin.reflect/KProperty<*>): #A // io.ktor.server.validation/Parsed.getValue|getValue(kotlin.Any?;kotlin.reflect.KProperty<*>){}[0]
+}
+
+final class io.ktor.server.validation/ValidationException : io.ktor.server.plugins/BadRequestException { // io.ktor.server.validation/ValidationException|null[0]
+    constructor <init>(io.ktor.server.validation/ValidationFailed) // io.ktor.server.validation/ValidationException.<init>|<init>(io.ktor.server.validation.ValidationFailed){}[0]
+
+    final val error // io.ktor.server.validation/ValidationException.error|{}error[0]
+        final fun <get-error>(): io.ktor.server.validation/ValidationFailed // io.ktor.server.validation/ValidationException.error.<get-error>|<get-error>(){}[0]
+}
+
+final class io.ktor.server.validation/ValidationFailed { // io.ktor.server.validation/ValidationFailed|null[0]
+    constructor <init>(kotlin.collections/List<io.ktor.server.validation/Violation>) // io.ktor.server.validation/ValidationFailed.<init>|<init>(kotlin.collections.List<io.ktor.server.validation.Violation>){}[0]
+
+    final val violations // io.ktor.server.validation/ValidationFailed.violations|{}violations[0]
+        final fun <get-violations>(): kotlin.collections/List<io.ktor.server.validation/Violation> // io.ktor.server.validation/ValidationFailed.violations.<get-violations>|<get-violations>(){}[0]
+}
+
+final class io.ktor.server.validation/ValidationScope { // io.ktor.server.validation/ValidationScope|null[0]
+    final fun ensure(kotlin/Boolean, kotlin/String? = ..., kotlin/String? = ..., kotlin/Function0<kotlin/String>) // io.ktor.server.validation/ValidationScope.ensure|ensure(kotlin.Boolean;kotlin.String?;kotlin.String?;kotlin.Function0<kotlin.String>){}[0]
+    final fun invalid(): kotlin/Nothing // io.ktor.server.validation/ValidationScope.invalid|invalid(){}[0]
+    final fun violation(kotlin/String? = ..., kotlin/String? = ..., kotlin/Function0<kotlin/String>) // io.ktor.server.validation/ValidationScope.violation|violation(kotlin.String?;kotlin.String?;kotlin.Function0<kotlin.String>){}[0]
+    final suspend fun <#A1: kotlin/Any> field(kotlin/String, kotlin/String? = ..., kotlin/Function0<kotlin/String>, kotlin.coroutines/SuspendFunction0<#A1?>): io.ktor.server.validation/Parsed<#A1> // io.ktor.server.validation/ValidationScope.field|field(kotlin.String;kotlin.String?;kotlin.Function0<kotlin.String>;kotlin.coroutines.SuspendFunction0<0:0?>){0§<kotlin.Any>}[0]
+    final suspend fun <#A1: kotlin/Any?, #B1: kotlin/Any?> nested(#A1, io.ktor.server.validation/ParsingValidator<#A1, #B1>, kotlin/String): io.ktor.server.validation/Parsed<#B1> // io.ktor.server.validation/ValidationScope.nested|nested(0:0;io.ktor.server.validation.ParsingValidator<0:0,0:1>;kotlin.String){0§<kotlin.Any?>;1§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> build(kotlin.coroutines/SuspendFunction0<#A1>): #A1 // io.ktor.server.validation/ValidationScope.build|build(kotlin.coroutines.SuspendFunction0<0:0>){0§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> each(kotlin.collections/Iterable<#A1>, kotlin/String, kotlin.coroutines/SuspendFunction2<io.ktor.server.validation/ValidationScope, #A1, kotlin/Unit>) // io.ktor.server.validation/ValidationScope.each|each(kotlin.collections.Iterable<0:0>;kotlin.String;kotlin.coroutines.SuspendFunction2<io.ktor.server.validation.ValidationScope,0:0,kotlin.Unit>){0§<kotlin.Any?>}[0]
+}
+
+final class io.ktor.server.validation/Violation { // io.ktor.server.validation/Violation|null[0]
+    constructor <init>(io.ktor.server.validation/ViolationLocation?, kotlin/String, kotlin/String? = ...) // io.ktor.server.validation/Violation.<init>|<init>(io.ktor.server.validation.ViolationLocation?;kotlin.String;kotlin.String?){}[0]
+
+    final val code // io.ktor.server.validation/Violation.code|{}code[0]
+        final fun <get-code>(): kotlin/String? // io.ktor.server.validation/Violation.code.<get-code>|<get-code>(){}[0]
+    final val location // io.ktor.server.validation/Violation.location|{}location[0]
+        final fun <get-location>(): io.ktor.server.validation/ViolationLocation? // io.ktor.server.validation/Violation.location.<get-location>|<get-location>(){}[0]
+    final val message // io.ktor.server.validation/Violation.message|{}message[0]
+        final fun <get-message>(): kotlin/String // io.ktor.server.validation/Violation.message.<get-message>|<get-message>(){}[0]
+
+    final fun toString(): kotlin/String // io.ktor.server.validation/Violation.toString|toString(){}[0]
+}
+
+final fun <#A: kotlin/Any?, #B: kotlin/Any?> io.ktor.server.validation/validator(kotlin.coroutines/SuspendFunction2<io.ktor.server.validation/ValidationScope, #A, #B>): io.ktor.server.validation/ParsingValidator<#A, #B> // io.ktor.server.validation/validator|validator(kotlin.coroutines.SuspendFunction2<io.ktor.server.validation.ValidationScope,0:0,0:1>){0§<kotlin.Any?>;1§<kotlin.Any?>}[0]
+final fun <#A: kotlin/Any?> io.ktor.server.validation/validator(kotlin.coroutines/SuspendFunction2<io.ktor.server.validation/ValidationScope, #A, kotlin/Unit>): io.ktor.server.validation/ParsingValidator<#A, #A> // io.ktor.server.validation/validator|validator(kotlin.coroutines.SuspendFunction2<io.ktor.server.validation.ValidationScope,0:0,kotlin.Unit>){0§<kotlin.Any?>}[0]
+final suspend inline fun <#A: reified kotlin/Any?, #B: kotlin/Any?> (io.ktor.server.application/ApplicationCall).io.ktor.server.validation/receive(io.ktor.server.validation/ParsingValidator<#A, #B>): #B // io.ktor.server.validation/receive|receive@io.ktor.server.application.ApplicationCall(io.ktor.server.validation.ParsingValidator<0:0,0:1>){0§<kotlin.Any?>;1§<kotlin.Any?>}[0]
