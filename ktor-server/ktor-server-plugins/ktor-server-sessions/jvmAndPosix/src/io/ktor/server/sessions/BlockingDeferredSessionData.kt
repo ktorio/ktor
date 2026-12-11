@@ -5,8 +5,11 @@
 package io.ktor.server.sessions
 
 import io.ktor.server.application.ApplicationCall
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlin.coroutines.CoroutineContext
 import kotlin.reflect.KClass
@@ -17,9 +20,17 @@ import kotlin.reflect.KClass
  * All access to the deferred providers is done through blocking calls.
  */
 internal class BlockingDeferredSessionData(
-    val callContext: CoroutineContext,
-    val providerData: Map<String, Deferred<SessionProviderData<*>>>,
+    call: ApplicationCall,
+    override val providers: List<SessionProvider<*>>,
 ) : StatefulSession {
+
+    private val callContext: CoroutineContext = call.coroutineContext
+
+    private val providerData: Map<String, Deferred<SessionProviderData<*>>> = providers.associateBy({ it.name }) {
+        CoroutineScope(callContext).async(start = CoroutineStart.LAZY) {
+            it.receiveSessionData(call)
+        }
+    }
 
     private var committed = false
 
@@ -36,13 +47,7 @@ internal class BlockingDeferredSessionData(
     }
 
     override fun findName(type: KClass<*>): String {
-        val entry = providerData.values.map {
-            it.awaitBlocking()
-        }.firstOrNull {
-            it.provider.type == type
-        } ?: throw IllegalArgumentException("Session data for type `$type` was not registered")
-
-        return entry.provider.name
+        return providerData.values.map { it.awaitBlocking().provider }.findNameFor(type)
     }
 
     override fun set(name: String, value: Any?) {

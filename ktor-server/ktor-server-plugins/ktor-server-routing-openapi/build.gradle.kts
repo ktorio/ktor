@@ -9,6 +9,13 @@ plugins {
 }
 
 kotlin {
+    // Tests use typed authentication schemes, which require context parameters
+    jvm().compilations.named("test") {
+        compileTaskProvider.configure {
+            compilerOptions.freeCompilerArgs.add("-Xcontext-parameters")
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             api(projects.ktorOpenapiSchema)

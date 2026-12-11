@@ -125,8 +125,10 @@ private fun Application.inferSecurityScheme(provider: AuthenticationProvider): S
         )
 
         is SessionAuthenticationProvider<*> -> {
-            val sessionProvider =
-                attributes.getOrNull(SessionProvidersKey)?.firstOrNull { it.type == provider.type } ?: return null
+            val sessionName = provider.sessionName
+            val sessionProvider = attributes.getOrNull(SessionProvidersKey)
+                ?.lastOrNull { it.type == provider.type && (sessionName == null || it.name == sessionName) }
+                ?: return null
             val keyLocation = when (sessionProvider.transport) {
                 is SessionTransportCookie -> SecuritySchemeIn.COOKIE
                 is SessionTransportHeader -> SecuritySchemeIn.HEADER
