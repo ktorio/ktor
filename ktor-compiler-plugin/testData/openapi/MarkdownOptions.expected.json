@@ -196,10 +196,7 @@
     "components": {
         "schemas": {
             "OpenApiInfo.Contact": {
-                "type": [
-                    "object",
-                    "null"
-                ],
+                "type": "object",
                 "title": "OpenApiInfo.Contact",
                 "properties": {
                     "name": {
@@ -223,10 +220,7 @@
                 }
             },
             "OpenApiInfo.License": {
-                "type": [
-                    "object",
-                    "null"
-                ],
+                "type": "object",
                 "title": "OpenApiInfo.License",
                 "required": [
                     "name"
@@ -276,10 +270,24 @@
                         ]
                     },
                     "contact": {
-                        "$ref": "#/components/schemas/OpenApiInfo.Contact"
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/OpenApiInfo.Contact"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
                     },
                     "license": {
-                        "$ref": "#/components/schemas/OpenApiInfo.License"
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/OpenApiInfo.License"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
                     },
                     "extensions": {
                         "type": [
