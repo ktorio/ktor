@@ -80,12 +80,11 @@ public abstract class BaseApplicationEngine(
     }
 }
 
-private suspend fun PipelineContext<Unit, PipelineCall>.verifyHostHeader() {
-    val hostHeaders = call.request.headers.getAll(HttpHeaders.Host) ?: return
-    if (hostHeaders.size > 1) {
-        call.respond(HttpStatusCode.BadRequest)
-        finish()
-    }
+private suspend fun PipelineContext<Unit, PipelineCall>.verifyHostHeader(strict: Boolean) {
+    if (call.hasValidHostHeader(strict)) return
+
+    call.respond(HttpStatusCode.BadRequest)
+    finish()
 }
 
 private class StartupInfo {
@@ -105,8 +104,14 @@ private fun Application.installDefaultInterceptors() {
         call.respond(status)
     }
 
+    val strictHostHeader = environment.config
+        .propertyOrNull(STRICT_HOST_HEADER_PROPERTY)
+        ?.getString()
+        ?.toBooleanStrictOrNull()
+        ?: true
+
     intercept(ApplicationCallPipeline.Call) {
-        verifyHostHeader()
+        verifyHostHeader(strictHostHeader)
     }
 }
 
