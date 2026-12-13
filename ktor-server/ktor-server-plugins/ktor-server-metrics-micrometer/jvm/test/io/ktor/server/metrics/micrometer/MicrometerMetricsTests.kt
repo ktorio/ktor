@@ -155,6 +155,34 @@ class MicrometerMetricsTests {
     }
 
     @Test
+    fun `configured HTTP methods replace the default monitored methods`() = testApplication {
+        val testRegistry = SimpleMeterRegistry()
+
+        install(MicrometerMetrics) {
+            registry = testRegistry
+            monitoredHttpMethods = setOf(HttpMethod.Query)
+        }
+
+        routing {
+            get("/uri") {
+                call.respond("hello")
+            }
+            query("/uri") {
+                call.respond("hello")
+            }
+        }
+
+        client.get("/uri")
+        client.request("/uri") {
+            method = HttpMethod.Query
+        }
+
+        val timers = testRegistry.find(requestTimeTimerName).timers()
+        assertEquals(1, timers.size)
+        assertEquals("QUERY", timers.single().id.getTag("method"))
+    }
+
+    @Test
     fun `errors are recorded`() = testApplication {
         val testRegistry = SimpleMeterRegistry()
 
