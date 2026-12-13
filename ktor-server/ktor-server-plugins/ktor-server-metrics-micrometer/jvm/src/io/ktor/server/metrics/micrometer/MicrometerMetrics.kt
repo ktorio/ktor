@@ -4,7 +4,7 @@
 
 package io.ktor.server.metrics.micrometer
 
-import io.ktor.http.HttpMethod.Companion.DefaultMethods
+import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.application.hooks.*
 import io.ktor.server.request.*
@@ -148,6 +148,7 @@ public class MicrometerMetricsConfig {
      * By default, metrics are collected only for [HttpMethod.DefaultMethods].
      * Add non-default methods, such as [HttpMethod.Query], to collect metrics
      * for routes that use them.
+     * Setting this property replaces the default set of monitored methods.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.monitoredHttpMethods)
      *
