@@ -30,6 +30,13 @@ internal actual fun FileSystem.byteReadChannelNative(path: Path): ByteReadChanne
         ?: RawSourceChannel(source(path), ioDispatcher())
 }
 
+@OptIn(InternalAPI::class)
+internal actual fun FileSystem.byteReadChannelNative(path: Path, range: LongRange): ByteReadChannel {
+    val ring = IoUringWorkerPool.nextOrNull()
+    return ring?.let { IoUringByteReadChannel(path, it, range) }
+        ?: byteReadChannelFallback(path, range)
+}
+
 @OptIn(ExperimentalForeignApi::class)
 private fun ioUringEnabled(): Boolean {
     val configuredValue = getenv("io.ktor.io.uring.enabled")?.toKString()

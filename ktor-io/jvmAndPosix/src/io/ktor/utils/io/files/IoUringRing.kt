@@ -26,7 +26,7 @@ internal class IoUringRing(
     private val freeSlots = IntArray(entryCount) { it }
     private val completionSlots = IntArray(entryCount)
     private val completionResults = IntArray(entryCount)
-    private val readBufferPool = ArrayDeque<Long>()
+    private val readBufferPool = ArrayDeque<PooledReadBuffer>()
     private val pendingRequests = ArrayDeque<PendingRequest>()
     private var freeSlotCount = entryCount
     private var stopped = false
@@ -146,23 +146,23 @@ internal class IoUringRing(
         driver.destroyRing(handle)
         failPending(-125)
         val buffers = synchronized(lock) { readBufferPool.toList().also { readBufferPool.clear() } }
-        buffers.forEach(driver::free)
+        buffers.forEach { driver.free(it.address) }
     }
 
     fun acquireReadBuffer(size: Int): Long {
         val pooled = synchronized(lock) {
             check(!closed) { "The async file ring has been closed" }
-            readBufferPool.removeFirstOrNull()
+            readBufferPool.firstOrNull { it.size == size }?.also(readBufferPool::remove)
         }
-        return pooled ?: driver.allocate(size)
+        return pooled?.address ?: driver.allocate(size)
     }
 
-    fun releaseReadBuffer(address: Long) {
+    fun releaseReadBuffer(address: Long, size: Int) {
         val shouldFree = synchronized(lock) {
             if (closed || readBufferPool.size >= MAX_IDLE_READ_BUFFERS) {
                 true
             } else {
-                readBufferPool.addLast(address)
+                readBufferPool.addLast(PooledReadBuffer(address, size))
                 false
             }
         }
@@ -317,6 +317,15 @@ internal class IoUringRing(
                     return
                 }
                 if (processCompletions(count)) return
+                while (true) {
+                    val drained = driver.drainCompletions(handle, completionSlots, completionResults)
+                    if (drained < 0) {
+                        failPending(drained)
+                        return
+                    }
+                    if (drained == 0) break
+                    if (processCompletions(drained)) return
+                }
             }
         } catch (_: Throwable) {
             failPending(-5)
@@ -402,6 +411,8 @@ internal class IoUringRing(
         var queued: Boolean = false
     }
 
+    private data class PooledReadBuffer(val address: Long, val size: Int)
+
     private companion object {
         const val CANCEL_SLOT: Int = -1
         const val WAKE_SLOT: Int = -2
@@ -409,6 +420,6 @@ internal class IoUringRing(
         const val QUEUED_SLOT: Int = -126
         const val STOPPED_SLOT: Int = -125
         const val EAGAIN: Int = -11
-        const val MAX_IDLE_READ_BUFFERS: Int = 8
+        const val MAX_IDLE_READ_BUFFERS: Int = 64
     }
 }

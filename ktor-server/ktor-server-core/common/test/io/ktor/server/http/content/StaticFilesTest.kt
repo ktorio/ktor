@@ -10,6 +10,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.testing.testApplication
 import io.ktor.utils.io.ExperimentalKtorApi
 import kotlinx.io.buffered
@@ -38,6 +39,23 @@ class StaticFilesTest {
                 ContentType.Text.Plain.toString(),
                 response.headers[HttpHeaders.ContentType]?.substringBefore(';')
             )
+            assertEquals("13", response.headers[HttpHeaders.ContentLength])
+        }
+    }
+
+    @Test
+    fun `serves requested byte range`() = testApplication {
+        withTemporaryDirectory { root ->
+            writeFile(Path(root, "file.txt"), "file contents")
+            routing { staticFiles("/static", root).install(PartialContent) }
+
+            val response = client.get("/static/file.txt") {
+                header(HttpHeaders.Range, "bytes=2-6")
+            }
+
+            assertEquals(HttpStatusCode.PartialContent, response.status)
+            assertEquals("bytes 2-6/13", response.headers[HttpHeaders.ContentRange])
+            assertEquals("le co", response.bodyAsText())
         }
     }
 

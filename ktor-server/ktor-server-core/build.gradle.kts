@@ -32,6 +32,7 @@ kotlin {
 
         commonTest.dependencies {
             implementation(projects.ktorServerTestBase)
+            implementation(projects.ktorServerPartialContent)
         }
 
         jvmTest.dependencies {

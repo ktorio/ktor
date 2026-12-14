@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.io.Buffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class IoUringRingTest {
@@ -152,14 +153,17 @@ class IoUringRingTest {
         val ring = IoUringRing(driver, 1, entryCount = 8, pollerThread = false)
 
         val first = ring.acquireReadBuffer(128 * 1024)
-        ring.releaseReadBuffer(first)
+        ring.releaseReadBuffer(first, 128 * 1024)
+        val smaller = ring.acquireReadBuffer(1024)
+        assertNotEquals(first, smaller)
+        ring.releaseReadBuffer(smaller, 1024)
         val reused = ring.acquireReadBuffer(128 * 1024)
 
         assertEquals(first, reused)
-        assertEquals(1, driver.allocationCount)
+        assertEquals(2, driver.allocationCount)
         ring.close()
-        ring.releaseReadBuffer(reused)
-        assertEquals(1, driver.freeCount)
+        ring.releaseReadBuffer(reused, 128 * 1024)
+        assertEquals(2, driver.freeCount)
     }
 
     private class FakeIoUringDriver : IoUringDriver {

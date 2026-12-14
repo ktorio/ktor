@@ -9,6 +9,7 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
 import io.ktor.utils.io.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
@@ -22,22 +23,23 @@ class StaticFilesPerformanceTest {
 
     @OptIn(ExperimentalKtorApi::class)
     @Test
-    fun `profile kotlinx io staticFiles`() = testApplication {
+    fun `profile kotlinx io staticFiles`() = testApplication(Dispatchers.Default) {
         val directory = createTempDirectory("ktor-static-files-performance").toFile()
         try {
             createFiles(directory)
             routing { staticFiles("/static", Path(directory.path)) }
             startApplication()
 
+            // warm up
+            for (i in 0..20) {
+                checkResponse(i)
+            }
+
             val duration = measureTime {
                 coroutineScope {
                     repeat(REQUEST_COUNT) { requestIndex ->
                         launch {
-                            val response = client.get("/static/file${requestIndex % FILE_COUNT}.txt") {
-                                header(HttpHeaders.AcceptEncoding, "gzip")
-                            }
-                            assertEquals(HttpStatusCode.OK, response.status)
-                            response.bodyAsText()
+                            checkResponse(requestIndex)
                         }
                     }
                 }
@@ -49,7 +51,7 @@ class StaticFilesPerformanceTest {
     }
 
     @Test
-    fun `profile java io staticFiles`() = testApplication {
+    fun `profile java io staticFiles`() = testApplication(Dispatchers.Default) {
         val directory = createTempDirectory("ktor-static-files-performance").toFile()
         try {
             createFiles(directory)
@@ -60,15 +62,16 @@ class StaticFilesPerformanceTest {
             }
             startApplication()
 
+            // warm up
+            for (i in 0..20) {
+                checkResponse(i)
+            }
+
             val duration = measureTime {
                 coroutineScope {
                     repeat(REQUEST_COUNT) { requestIndex ->
                         launch {
-                            val response = client.get("/static/file${requestIndex % FILE_COUNT}.txt") {
-                                header(HttpHeaders.AcceptEncoding, "gzip")
-                            }
-                            assertEquals(HttpStatusCode.OK, response.status)
-                            response.bodyAsText()
+                            checkResponse(requestIndex)
                         }
                     }
                 }
@@ -77,6 +80,14 @@ class StaticFilesPerformanceTest {
         } finally {
             directory.deleteRecursively()
         }
+    }
+
+    private suspend fun ApplicationTestBuilder.checkResponse(requestIndex: Int) {
+        val response = client.get("/static/file${requestIndex % FILE_COUNT}.txt") {
+            header(HttpHeaders.AcceptEncoding, "gzip")
+        }
+        assertEquals(HttpStatusCode.OK, response.status)
+        response.bodyAsText()
     }
 
     private fun createFiles(directory: File) {

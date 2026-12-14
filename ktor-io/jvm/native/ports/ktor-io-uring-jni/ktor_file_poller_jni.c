@@ -8,6 +8,8 @@
 
 #include "ktor_file_poller.h"
 
+#define KTOR_FILE_POLLER_JNI_MAX_COMPLETIONS 256
+
 static char *to_utf8(JNIEnv *env, jstring value) {
     if (value == NULL) return NULL;
 
@@ -137,16 +139,13 @@ JNIEXPORT jint JNICALL Java_io_ktor_utils_io_files_FilePollerNative_waitCompleti
 ) {
     if (slots == NULL || results == NULL || (*env)->GetArrayLength(env, slots) == 0 ||
         (*env)->GetArrayLength(env, results) == 0) return -EINVAL;
-    jint *slot_values = (*env)->GetIntArrayElements(env, slots, NULL);
-    if (slot_values == NULL) return -ENOMEM;
-    jint *result_values = (*env)->GetIntArrayElements(env, results, NULL);
-    if (result_values == NULL) {
-        (*env)->ReleaseIntArrayElements(env, slots, slot_values, JNI_ABORT);
-        return -ENOMEM;
+    jint slot_value;
+    jint result_value;
+    int count = ktor_file_poller_wait((uintptr_t) value, &slot_value, &result_value);
+    if (count > 0) {
+        (*env)->SetIntArrayRegion(env, slots, 0, count, &slot_value);
+        (*env)->SetIntArrayRegion(env, results, 0, count, &result_value);
     }
-    int count = ktor_file_poller_wait((uintptr_t) value, slot_values, result_values);
-    (*env)->ReleaseIntArrayElements(env, slots, slot_values, 0);
-    (*env)->ReleaseIntArrayElements(env, results, result_values, 0);
     return count;
 }
 
@@ -169,17 +168,15 @@ JNIEXPORT jint JNICALL Java_io_ktor_utils_io_files_FilePollerNative_drainComplet
     jsize capacity = (*env)->GetArrayLength(env, slots);
     jsize result_capacity = (*env)->GetArrayLength(env, results);
     if (capacity > result_capacity) capacity = result_capacity;
+    if (capacity > KTOR_FILE_POLLER_JNI_MAX_COMPLETIONS) capacity = KTOR_FILE_POLLER_JNI_MAX_COMPLETIONS;
     if (capacity == 0) return 0;
-    jint *slot_values = (*env)->GetIntArrayElements(env, slots, NULL);
-    if (slot_values == NULL) return -ENOMEM;
-    jint *result_values = (*env)->GetIntArrayElements(env, results, NULL);
-    if (result_values == NULL) {
-        (*env)->ReleaseIntArrayElements(env, slots, slot_values, JNI_ABORT);
-        return -ENOMEM;
-    }
+    jint slot_values[KTOR_FILE_POLLER_JNI_MAX_COMPLETIONS];
+    jint result_values[KTOR_FILE_POLLER_JNI_MAX_COMPLETIONS];
     int count = ktor_file_poller_drain((uintptr_t) value, slot_values, result_values, capacity);
-    (*env)->ReleaseIntArrayElements(env, slots, slot_values, 0);
-    (*env)->ReleaseIntArrayElements(env, results, result_values, 0);
+    if (count > 0) {
+        (*env)->SetIntArrayRegion(env, slots, 0, count, slot_values);
+        (*env)->SetIntArrayRegion(env, results, 0, count, result_values);
+    }
     return count;
 }
 

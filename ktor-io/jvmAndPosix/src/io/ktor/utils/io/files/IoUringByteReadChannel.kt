@@ -20,15 +20,18 @@ import kotlinx.io.Source
 internal class IoUringByteReadChannel(
     private val path: kotlinx.io.files.Path,
     private val ring: IoUringRing,
+    range: LongRange = 0L..Long.MAX_VALUE,
 ) : ByteReadChannel {
     private val driver = ring.driver
     private val buffer = Buffer()
     private val stateLock = SynchronizedObject()
+    private val rangeEndInclusive = range.last
+    private val readBufferSize = range.readBufferSize()
     private var bufferReleased = false
     private var nativeBufferAddress = 0L
     private var fileDescriptor = -1
-    private var offset = 0L
-    private var eofReached = false
+    private var offset = range.first
+    private var eofReached = range.isEmpty()
     private var stopped = false
     private var closing = false
     private var activeSlot = -1
@@ -54,21 +57,38 @@ internal class IoUringByteReadChannel(
         try {
             openFileIfNeeded()
             while (buffer.size < min.toLong()) {
-                val state = synchronized(stateLock) { Triple(stopped, eofReached, fileDescriptor) }
-                if (state.first) break
-                if (state.second) {
+                var shouldStop = false
+                var shouldClose = false
+                var descriptor = -1
+                var readOffset = 0L
+                var readLength = 0
+                var address = 0L
+                synchronized(stateLock) {
+                    shouldStop = stopped
+                    shouldClose = eofReached
+                    descriptor = fileDescriptor
+                    readOffset = offset
+                    if (!shouldStop && !shouldClose) {
+                        readLength = rangeReadLength(offset)
+                        if (nativeBufferAddress == 0L) {
+                            nativeBufferAddress = ring.acquireReadBuffer(readBufferSize)
+                        }
+                        address = nativeBufferAddress
+                    }
+                }
+                if (shouldStop) break
+                if (shouldClose) {
                     closeFileAtEof()
                     break
                 }
 
-                val address = readBufferAddress()
                 val result = ring.submitRead(
-                    fd = state.third,
+                    fd = descriptor,
                     address = address,
-                    length = READ_BUFFER_SIZE,
-                    offset = synchronized(stateLock) { offset },
+                    length = readLength,
+                    offset = readOffset,
                     onSlot = { setActiveOperation(it, Operation.READ) },
-                    onCompletion = ::readCompleted,
+                    onCompletion = { result, cancelled -> readCompleted(result, cancelled) },
                     owner = this,
                 )
 
@@ -148,6 +168,7 @@ internal class IoUringByteReadChannel(
 
     private fun readCompleted(result: Int, cancelled: Boolean) {
         var closeDescriptor = -1
+        var closeAtEof = false
         synchronized(stateLock) {
             clearActiveOperation(Operation.READ)
             if (stopped || cancelled) {
@@ -160,12 +181,19 @@ internal class IoUringByteReadChannel(
                 }
             } else if (result > 0) {
                 driver.copyToBuffer(nativeBufferAddress, result, buffer)
-                offset += result
+                if (result.toLong() > rangeEndInclusive - offset) {
+                    eofReached = true
+                    closeAtEof = true
+                } else {
+                    offset += result
+                }
             } else if (result == 0) {
                 eofReached = true
+                closeAtEof = true
             }
         }
         if (closeDescriptor >= 0) closeFileAsync(closeDescriptor)
+        if (closeAtEof) closeFileAtEof()
     }
 
     private fun closeFileAtEof() {
@@ -238,13 +266,16 @@ internal class IoUringByteReadChannel(
     private fun releaseBuffer() {
         if (bufferReleased) return
         bufferReleased = true
-        if (nativeBufferAddress != 0L) ring.releaseReadBuffer(nativeBufferAddress)
+        if (nativeBufferAddress != 0L) ring.releaseReadBuffer(nativeBufferAddress, readBufferSize)
     }
 
-    private fun readBufferAddress(): Long = synchronized(stateLock) {
-        check(!bufferReleased) { "The async file read buffer has already been released" }
-        if (nativeBufferAddress == 0L) nativeBufferAddress = ring.acquireReadBuffer(READ_BUFFER_SIZE)
-        nativeBufferAddress
+    private fun rangeReadLength(offset: Long): Int {
+        val remainingAfterCurrentByte = rangeEndInclusive - offset
+        return if (remainingAfterCurrentByte >= READ_BUFFER_SIZE - 1L) {
+            READ_BUFFER_SIZE
+        } else {
+            remainingAfterCurrentByte.toInt() + 1
+        }
     }
 
     private fun rethrowCloseCauseIfNeeded() {
@@ -267,5 +298,11 @@ internal class IoUringByteReadChannel(
 
     private companion object {
         const val READ_BUFFER_SIZE = 128 * 1024
+    }
+
+    private fun LongRange.readBufferSize(): Int {
+        if (isEmpty()) return 0
+        val difference = last - first
+        return if (difference >= READ_BUFFER_SIZE - 1L) READ_BUFFER_SIZE else difference.toInt() + 1
     }
 }

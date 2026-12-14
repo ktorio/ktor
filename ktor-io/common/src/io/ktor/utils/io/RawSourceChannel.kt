@@ -52,6 +52,7 @@ internal class RawSourceChannel(
             rethrowCloseCauseIfNeeded()
             return buffer.remaining >= min
         }
+        if (buffer.remaining >= min) return true
 
         withContext(coroutineContext) {
             var result = 0L

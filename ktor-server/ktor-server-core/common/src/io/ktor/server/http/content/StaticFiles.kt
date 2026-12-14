@@ -7,7 +7,9 @@ package io.ktor.server.http.content
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.LastModifiedVersion
 import io.ktor.http.content.OutgoingContent
+import io.ktor.http.content.versions
 import io.ktor.http.defaultForFilePath
 import io.ktor.server.request.acceptEncodingItems
 import io.ktor.server.response.respond
@@ -50,23 +52,26 @@ public fun Route.staticFiles(remotePath: String, localPath: Path, fileSystem: Fi
             fun CompressedFileEncoding.isRefused() =
                 acceptedEncodings.none { it.quality > 0.0 && it.value.equals(encoding, ignoreCase = true) }
             var selectedEncoding: CompressedFileEncoding? = null
-            var channel: ByteReadChannel? = null
+            var responsePath = path
+            var responseMetadata = fileSystem.regularFileMetadataOrNull(path)
             for (encoding in compressedEncodings) {
                 if (encoding.isRefused()) {
                     continue
                 }
 
-                val encodedPath = Path("$path.${encoding.extension}")
+                val encodedPath = Path("$path${encoding.suffix}")
                 if (encodedPath !in compressedFiles.paths) continue
 
-                channel = fileSystem.openFileChannel(encodedPath)
-                if (channel != null) {
+                val encodedMetadata = fileSystem.regularFileMetadataOrNull(encodedPath)
+                if (encodedMetadata != null) {
+                    responsePath = encodedPath
+                    responseMetadata = encodedMetadata
                     selectedEncoding = encoding
                     break
                 }
             }
 
-            val responseChannel = channel ?: fileSystem.openFileChannel(path) ?: run {
+            val metadata = responseMetadata ?: run {
                 call.respond(HttpStatusCode.NotFound)
                 return@get
             }
@@ -81,13 +86,25 @@ public fun Route.staticFiles(remotePath: String, localPath: Path, fileSystem: Fi
 
             call.respond(object : OutgoingContent.ReadChannelContent() {
                 override val contentType: ContentType = ContentType.defaultForFilePath(segments.last())
-                override fun readFrom(): ByteReadChannel = responseChannel
+                override val contentLength: Long = metadata.size
+
+                init {
+                    fileSystem.lastModifiedVersion(responsePath)?.let { versions += it }
+                }
+
+                override fun readFrom(): ByteReadChannel =
+                    fileSystem.byteReadChannel(responsePath, 0L..<metadata.size)
+
+                override fun readFrom(range: LongRange): ByteReadChannel =
+                    fileSystem.byteReadChannel(responsePath, range)
             })
         }
     }
 }
 
-private data class CompressedFileEncoding(val extension: String, val encoding: String)
+private data class CompressedFileEncoding(val extension: String, val encoding: String) {
+    val suffix: String = ".$extension"
+}
 
 private data class CompressedFileSizes(var compressed: Long = 0L, var original: Long = 0L)
 
@@ -126,7 +143,7 @@ private fun findCompressedEncodings(fileSystem: FileSystem, localPath: Path): Co
 
             val entryName = entry.toString()
             for (encoding in supportedCompressedEncodings) {
-                val suffix = ".${encoding.extension}"
+                val suffix = encoding.suffix
                 if (!entryName.endsWith(suffix)) continue
                 paths += entry
 
@@ -164,22 +181,12 @@ private fun findCompressedEncodings(fileSystem: FileSystem, localPath: Path): Co
     )
 }
 
-@OptIn(ExperimentalKtorApi::class)
-private suspend fun FileSystem.openFileChannel(path: Path): ByteReadChannel? {
-    val channel = try {
-        byteReadChannel(path)
-    } catch (_: IOException) {
-        return null
-    }
-
-    try {
-        channel.awaitContent(1)
-    } catch (cause: IOException) {
-        channel.cancel(cause)
-        return null
-    }
-
-    return channel
+private fun FileSystem.regularFileMetadataOrNull(path: Path) = try {
+    metadataOrNull(path)?.takeIf { it.isRegularFile }
+} catch (_: IOException) {
+    null
 }
+
+internal expect fun FileSystem.lastModifiedVersion(path: Path): LastModifiedVersion?
 
 private const val staticFilesPathParameter = "static-files-path"

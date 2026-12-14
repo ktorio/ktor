@@ -12,3 +12,6 @@ internal actual fun FileSystem.supportsAsyncFileIo(): Boolean = false
 
 internal actual fun FileSystem.byteReadChannelNative(path: Path): ByteReadChannel =
     error("Asynchronous file I/O is not supported for $path")
+
+internal actual fun FileSystem.byteReadChannelNative(path: Path, range: LongRange): ByteReadChannel =
+    error("Asynchronous file I/O is not supported for $path")

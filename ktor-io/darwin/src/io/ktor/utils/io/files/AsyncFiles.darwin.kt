@@ -19,3 +19,8 @@ internal actual fun FileSystem.supportsAsyncFileIo(): Boolean =
 internal actual fun FileSystem.byteReadChannelNative(path: Path): ByteReadChannel =
     IoUringWorkerPool.nextOrNull()?.let { IoUringByteReadChannel(path, it) }
         ?: RawSourceChannel(source(path), ioDispatcher())
+
+@OptIn(InternalAPI::class)
+internal actual fun FileSystem.byteReadChannelNative(path: Path, range: LongRange): ByteReadChannel =
+    IoUringWorkerPool.nextOrNull()?.let { IoUringByteReadChannel(path, it, range) }
+        ?: byteReadChannelFallback(path, range)

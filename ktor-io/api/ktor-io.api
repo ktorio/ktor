@@ -587,6 +587,7 @@ public final class io/ktor/utils/io/core/internal/NumbersKt {
 
 public final class io/ktor/utils/io/files/AsyncFilesKt {
 	public static final fun byteReadChannel (Lkotlinx/io/files/FileSystem;Lkotlinx/io/files/Path;)Lio/ktor/utils/io/ByteReadChannel;
+	public static final fun byteReadChannel (Lkotlinx/io/files/FileSystem;Lkotlinx/io/files/Path;Lkotlin/ranges/LongRange;)Lio/ktor/utils/io/ByteReadChannel;
 }
 
 public final class io/ktor/utils/io/files/IoUringEventLoopRing {
