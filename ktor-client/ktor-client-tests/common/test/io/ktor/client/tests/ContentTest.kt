@@ -75,7 +75,7 @@ class ContentTest : ClientLoader(timeout = 1.minutes) {
 
     @Flaky("KTOR-9789")
     @Test
-    fun testByteArray_flaky() = clientTests(only("WinHttp")) { echoByteArrays() }
+    fun testByteArrayOnWinHttp() = clientTests(only("WinHttp")) { echoByteArrays() }
 
     private fun TestClientBuilder<*>.echoByteArrays() {
         test { client ->
@@ -96,7 +96,7 @@ class ContentTest : ClientLoader(timeout = 1.minutes) {
 
     @Flaky("KTOR-9789")
     @Test
-    fun testByteReadChannel_flaky() = clientTests(only("WinHttp")) { echoByteReadChannels() }
+    fun testByteReadChannelOnWinHttp() = clientTests(only("WinHttp")) { echoByteReadChannels() }
 
     private fun TestClientBuilder<HttpClientEngineConfig>.echoByteReadChannels() {
         config {

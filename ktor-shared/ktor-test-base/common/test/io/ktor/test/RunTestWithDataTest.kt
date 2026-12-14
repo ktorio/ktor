@@ -77,6 +77,23 @@ class RunTestWithDataTest {
     }
 
     @Test
+    fun testChildCoroutineFailureIsNotRetried(): TestResult {
+        var attempts = 0
+        return runTestWithData(
+            singleTestCase,
+            retries = 3,
+            test = {
+                attempts++
+                launch { fail("Deterministic failure from a child coroutine") }
+            },
+            handleFailures = {
+                assertEquals(1, it.size)
+                assertEquals(1, attempts, "A child's assertion failure should not be retried either")
+            },
+        )
+    }
+
+    @Test
     fun testZeroRetries() = runTestWithData(
         singleTestCase,
         retries = 0,

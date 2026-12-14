@@ -4,6 +4,7 @@
 
 package io.ktor.server.test.base
 
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -32,6 +33,20 @@ class BaseTestRetryJvmTest {
         }
 
         assertEquals(1, attempts, "An assertion failure is deterministic and must not be retried")
+    }
+
+    @Test
+    fun `child coroutine assertion failure is not retried`() {
+        var attempts = 0
+
+        assertFailsWith<AssertionError> {
+            Fixture().runTest(retries = 3) {
+                attempts++
+                launch { fail("Deterministic failure from a child coroutine") }
+            }
+        }
+
+        assertEquals(1, attempts, "A child's assertion failure is deterministic too and must not be retried")
     }
 
     @Test

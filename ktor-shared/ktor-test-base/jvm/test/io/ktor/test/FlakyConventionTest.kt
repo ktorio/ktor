@@ -5,54 +5,18 @@
 package io.ktor.test
 
 import com.lemonappdev.konsist.api.Konsist
-import com.lemonappdev.konsist.api.declaration.KoBaseDeclaration
-import com.lemonappdev.konsist.api.declaration.KoFileDeclaration
-import com.lemonappdev.konsist.api.declaration.KoFunctionDeclaration
-import com.lemonappdev.konsist.api.provider.KoAnnotationProvider
-import com.lemonappdev.konsist.api.provider.KoContainingDeclarationProvider
 import com.lemonappdev.konsist.api.verify.assertTrue
-import io.ktor.test.constants.FLAKY_NAME_TOKEN
+import java.io.File
 import kotlin.test.Test
 
 private const val FLAKY_ANNOTATION = "Flaky"
 
-private const val TEST_ANNOTATION = "Test"
-
 private val FLAKY_TICKET_PATTERN = Regex("""[A-Z]+-\d+""")
 
-/**
- * Enforces that the two flaky-test selectors agree wherever both apply.
- *
- * `@Flaky` is acted on by `FlakyTestCondition`, which needs a JUnit Platform and so exists only on
- * the JVM; the [FLAKY_NAME_TOKEN] suffix is filtered by Gradle on every target. A test compiled for
- * any non-JVM target therefore needs both, and one without the other silently does the wrong thing:
- * an annotation alone leaves the test running in the default Native/JS/Wasm suites, and a name token
- * alone leaves it running in the default JVM suite.
- *
- * Only `jvm/test` is exempt, because nothing there is compiled for another target. Everything else —
- * `common/test`, `jvmAndPosix/test`, `android/test` and the rest — is checked. Android host tests
- * are `Test` tasks that never receive the condition, so they need the token as well.
- */
+private const val FLAKY_TESTS_PLUGIN_ID = "ktorbuild.project.flaky-tests"
+
+/** Enforces conventions on `@Flaky` usages. */
 class FlakyConventionTest {
-
-    @Test
-    fun `Flaky annotation and name token agree outside jvm-only test sources`() {
-        val functions = nonJvmTestFunctions().filter { it.isTest() }
-
-        functions
-            .filter { it.isFlaky() }
-            .assertTrue(
-                additionalMessage = "A @Flaky test compiled for a non-JVM target also needs the " +
-                    "'$FLAKY_NAME_TOKEN' name token, which is the only selector those targets have.",
-            ) { it.name.endsWith(FLAKY_NAME_TOKEN) }
-
-        functions
-            .filter { it.name.endsWith(FLAKY_NAME_TOKEN) }
-            .assertTrue(
-                additionalMessage = "A test named '*$FLAKY_NAME_TOKEN' also needs @Flaky, which is " +
-                    "what keeps it out of the default JVM run and records the tracking ticket.",
-            ) { it.isFlaky() }
-    }
 
     @Test
     fun `Flaky ticket references a tracked issue`() {
@@ -73,20 +37,34 @@ class FlakyConventionTest {
         }
     }
 
-    private fun nonJvmTestFunctions(): List<KoFunctionDeclaration> = Konsist
-        .scopeFromProject()
-        .files
-        .filter { "/test/" in it.path && "/jvm/test/" !in it.path }
-        .flatMap { it.functions(includeNested = true) }
+    // Without the plugin, `@Flaky` is inert metadata: the test still runs in the default gate.
+    @Test
+    fun `Flaky usages live in a module that applies the flaky-tests plugin`() {
+        val flakyUsages = Konsist.scopeFromProject()
+            .files
+            .flatMap { file ->
+                file.classes(includeNested = true, includeLocal = true) +
+                    file.functions(includeNested = true, includeLocal = true)
+            }
+            .filter { declaration -> declaration.annotations.any { it.name == FLAKY_ANNOTATION } }
+
+        flakyUsages.assertTrue(
+            additionalMessage = "This module must apply id(\"$FLAKY_TESTS_PLUGIN_ID\") in its " +
+                "build.gradle.kts for `@Flaky` to be excluded from the default test run and picked up " +
+                "by the quarantine build.",
+        ) { declaration -> moduleAppliesFlakyTestsPlugin(declaration.path) }
+    }
 }
 
-private fun KoFunctionDeclaration.isFlaky(): Boolean = hasFlakyAnnotationInChain()
-
-private fun KoFunctionDeclaration.isTest(): Boolean = annotations.any { it.name == TEST_ANNOTATION }
-
-private tailrec fun KoBaseDeclaration.hasFlakyAnnotationInChain(): Boolean {
-    if (this is KoFileDeclaration) return false
-    if (this is KoAnnotationProvider && annotations.any { it.name == FLAKY_ANNOTATION }) return true
-    val parent = (this as? KoContainingDeclarationProvider)?.containingDeclaration ?: return false
-    return parent.hasFlakyAnnotationInChain()
+/** Walks up from [filePath] to the nearest `build.gradle.kts`, the file's enclosing module. */
+private fun moduleAppliesFlakyTestsPlugin(filePath: String): Boolean {
+    var dir = File(filePath).parentFile
+    while (dir != null) {
+        val buildFile = File(dir, "build.gradle.kts")
+        if (buildFile.isFile) {
+            return buildFile.readText().contains(FLAKY_TESTS_PLUGIN_ID)
+        }
+        dir = dir.parentFile
+    }
+    return false
 }

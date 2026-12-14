@@ -4,43 +4,35 @@
 
 package io.ktor.test
 
+import org.testmetadata.TestMetadata
+
 /**
  * Marks a test (method or class) as flaky (non-deterministic).
  *
- * Flaky tests are **excluded from the default test run** and executed only by the dedicated
- * flaky/nightly task, so they stay tracked in Develocity instead of being deleted or silently
- * retried.
+ * Flaky tests are **excluded from the default test run** and stay tracked in Develocity instead of
+ * being deleted or silently retried.
  *
- * On JVM this is enforced by `io.ktor.test.junit.FlakyTestCondition` (auto-registered via JUnit
- * extension autodetection). There is no JUnit Platform on Native/JS/Wasm, so annotations can't be
- * used for selection there. **For a test in common code, also add the `_flaky` token to its name**,
- * which the build filters out on every target:
+ * This is a [TestMetadata]-tagged annotation: the TestMetadata compiler plugin resolves, for every
+ * test, every `@Flaky` usage that applies to it — directly, via an overridden function, via a
+ * superclass, or via an enclosing class — and tags it `flaky` accordingly. Tagging works the same
+ * way on every target (JVM, Native, JS, Wasm), unlike the old JUnit-condition-plus-name-token
+ * convention it replaces, so a module only needs to apply the `io.ktor.test.metadata` Gradle plugin and
+ * declare `testTags { excludeByDefault("flaky") }` once for the tag to be honored everywhere.
  *
- * ```
- * @Flaky("KTOR-1234")
- * @Test
- * fun testReconnectsAfterClose_flaky() { ... }
- * ```
+ * Selection is driven by `-PtestTags.include` / `-PtestTags.exclude`, applied to every target's
+ * normal test task:
  *
- * Both selectors are driven by one property, `ktor.tests.flaky`, applied to every target:
- *
- * | Command                                                   | Runs                    |
- * |-----------------------------------------------------------|-------------------------|
- * | `./gradlew :module:jvmTest`                               | everything except flaky |
- * | `./gradlew :module:jsNodeTest -Pktor.tests.flaky=only`    | flaky only              |
- * | `./gradlew :module:macosArm64Test -Pktor.tests.flaky=all` | everything              |
- *
- * The JVM-only `flakyTest` task runs **only** the `@Flaky` tests: it pins the same property to
- * `only` for the test JVM, so `FlakyTestCondition` skips everything else. It exists because the
- * annotation is resolved at execution time rather than during selection, which is what lets it
- * catch JVM tests that carry no `_flaky` token.
+ * | Command                                                     | Runs                    |
+ * |---------------------------------------------------------------|----------------------|
+ * | `./gradlew :module:jvmTest`                                 | everything except flaky |
+ * | `./gradlew :module:jsNodeTest -PtestTags.include=flaky`     | flaky only              |
+ * | `./gradlew :module:macosArm64Test -PtestTags.exclude=`      | everything              |
  *
  * ### Flakiness confined to one engine
  *
- * This annotation quarantines a whole test method. Both selectors act on the method — the JUnit
- * condition before the body runs, the name token during Gradle's test selection — so neither can see
- * which engine `clientTests` would have picked. Annotating a `clientTests` method that only flips on
- * one engine therefore drops the coverage for every *other* engine and every other target too.
+ * This annotation quarantines a whole test method, which can't see which engine `clientTests`
+ * would have picked. Annotating a `clientTests` method that only flips on one engine therefore
+ * drops the coverage for every *other* engine and every other target too.
  *
  * Until `ClientLoader` can express the scope directly, split the test and quarantine only the
  * affected engine:
@@ -51,7 +43,7 @@ package io.ktor.test
  *
  * @Flaky("KTOR-1234")
  * @Test
- * fun testEcho_flaky() = clientTests(only("WinHttp")) { echo() }
+ * fun testEchoOnWinHttp() = clientTests(only("WinHttp")) { echo() }
  *
  * private fun TestClientBuilder<*>.echo() { test { client -> /* ... */ } }
  * ```
@@ -63,9 +55,7 @@ package io.ktor.test
  *
  * @property ticket The YouTrack issue tracking the flakiness, e.g. `"KTOR-1234"`.
  */
+@TestMetadata(tags = ["flaky"])
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
-// Inherited so that a test class extending an annotated base class is quarantined too — the shared
-// test suite pattern used across Ktor. JUnit walks superclasses only for inherited annotations.
-@JvmInherited
 annotation class Flaky(val ticket: String)

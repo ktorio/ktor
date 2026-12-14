@@ -6,6 +6,7 @@ description = "Common extensions for testing Ktor"
 
 plugins {
     id("ktorbuild.project.internal")
+    id("ktorbuild.project.flaky-tests")
 }
 
 kotlin {
@@ -14,7 +15,7 @@ kotlin {
             api(libs.kotlin.test)
             api(projects.ktorUtils)
             api(projects.ktorTestDispatcher)
-            api(projects.ktorTestConstants)
+            api(libs.testmetadata.pluginAnnotations)
         }
 
         jvmMain.dependencies {

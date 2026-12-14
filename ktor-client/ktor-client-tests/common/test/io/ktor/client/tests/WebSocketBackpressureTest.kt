@@ -92,7 +92,7 @@ class WebSocketBackpressureTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
 
     @Flaky("KTOR-9789")
     @Test
-    fun `test incoming frame channel overflow_flaky`() =
+    fun `test incoming frame channel overflow on jvm CIO`() =
         clientTests(only("jvm:CIO")) { assertIncomingOverflowClosesChannel() }
 
     private fun TestClientBuilder<HttpClientEngineConfig>.assertIncomingOverflowClosesChannel() {

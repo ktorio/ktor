@@ -101,7 +101,7 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
     // completes. Only the WinHttp branch is quarantined; every other engine keeps the coverage.
     @Flaky("KTOR-9789")
     @Test
-    fun testParallelWebsocketSessions_flaky() = clientTests(only("WinHttp")) { runParallelWebsocketSessions() }
+    fun testParallelWebsocketSessionsOnWinHttp() = clientTests(only("WinHttp")) { runParallelWebsocketSessions() }
 
     private fun TestClientBuilder<HttpClientEngineConfig>.runParallelWebsocketSessions() {
         config {
@@ -380,10 +380,9 @@ class WebSocketTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
         }
     }
 
-    // The `_flaky` token is what excludes this on Native/JS/Wasm, where @Flaky isn't enforced.
     @Test
     @Flaky("KTOR-7088")
-    fun testImmediateReceiveAfterConnect_flaky() = clientTests(except("Darwin", "WinHttp")) {
+    fun testImmediateReceiveAfterConnect() = clientTests(except("Darwin", "WinHttp")) {
         config {
             install(WebSockets)
         }

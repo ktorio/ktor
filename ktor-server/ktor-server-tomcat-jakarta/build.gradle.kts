@@ -6,6 +6,7 @@ description = ""
 
 plugins {
     id("ktorbuild.project.library")
+    id("ktorbuild.project.flaky-tests")
 }
 
 kotlin {

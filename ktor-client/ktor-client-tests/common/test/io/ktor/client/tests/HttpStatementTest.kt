@@ -220,7 +220,7 @@ class HttpStatementTest : ClientLoader(timeout = 5.seconds) {
 
     @Flaky("KTOR-8570")
     @Test
-    fun `body block propagates failure without waiting for the body_flaky`() =
+    fun `body block propagates failure without waiting for the body on Android`() =
         clientTests(only("Android"), timeout = GUARD_TIMEOUT) { throwFromStreamingBodyBlock() }
 
     private fun TestClientBuilder<*>.throwFromStreamingBodyBlock() {

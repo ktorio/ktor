@@ -7,6 +7,7 @@ import ktorbuild.createCInterop
 plugins {
     id("ktorbuild.project.library")
     id("kotlinx-serialization")
+    id("ktorbuild.project.flaky-tests")
 }
 
 kotlin {

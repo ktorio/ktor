@@ -53,6 +53,19 @@ private fun RepositoryHandler.configureRepositories(configure: RepositoryHandler
         }
         filter { includeVersionByRegex("io.ktor", ".+", ".+-eap-\\d+") }
     }
+
+    exclusiveContent {
+        forRepository {
+            maven("https://packages.jetbrains.team/maven/p/ktor/test-metadata") {
+                name = "KtorTestMetadata"
+                credentials {
+                    username = providers.gradleProperty("spaceUsername").orNull
+                    password = providers.gradleProperty("spaceToken").orNull
+                }
+            }
+        }
+        filter { includeGroup("io.ktor.test.metadata") }
+    }
 }
 
 private fun VersionCatalogBuilder.downgradeTestDependencies() {

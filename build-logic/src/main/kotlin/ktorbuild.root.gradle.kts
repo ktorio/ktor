@@ -15,6 +15,12 @@ printSyncModeNotice()
 
 wirePackageJsonAggregationTasks()
 
+// Deferred until every subproject's build.gradle.kts has run, so configureFlakyTests() has had a
+// chance to apply the plugin and register the per-target test tasks this depends on.
+gradle.projectsEvaluated {
+    wireFlakyTestAggregationTasks()
+}
+
 tasks.register("annotateKDocs") {
     group = "documentation"
     description = "Adds feedback links to public API KDocs."

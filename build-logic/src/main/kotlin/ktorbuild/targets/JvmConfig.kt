@@ -4,8 +4,6 @@
 
 package ktorbuild.targets
 
-import io.ktor.test.constants.FLAKY_MODE_PROPERTY
-import io.ktor.test.constants.FlakyTestsMode
 import ktorbuild.ProjectTag
 import ktorbuild.addProjectTag
 import ktorbuild.internal.java
@@ -22,7 +20,8 @@ import org.gradle.jvm.toolchain.JavaToolchainService
 import org.gradle.kotlin.dsl.*
 import org.jetbrains.kotlin.gradle.targets.jvm.tasks.KotlinJvmTest
 
-private const val TEST_BASE_MODULE = "ktor-test-base"
+/** Test tasks configured with JUnit Platform execution settings (heap, toolchain, ...). */
+private val JVM_TEST_TASKS = setOf("jvmTest", "stressTest")
 
 internal fun Project.configureJvm() {
     addProjectTag(ProjectTag.Jvm)
@@ -46,7 +45,7 @@ internal fun Project.configureJvm() {
 }
 
 private fun Project.configureTests() {
-    tasks.withType<Test>().matching { it.name in ANNOTATION_DRIVEN_TEST_TASKS }.configureEach {
+    tasks.withType<Test>().matching { it.name in JVM_TEST_TASKS }.configureEach {
         maxHeapSize = "2g"
         useJUnitPlatform()
         configureJavaToolchain(java.toolchain.languageVersion, ktorBuild.jvmTestToolchain)
@@ -63,22 +62,6 @@ private fun Project.configureTests() {
         systemProperty("enable.stress.tests", "true")
         include("**/*StressTest*")
     }
-
-    tasks.register<Test>(FLAKY_TEST_TASK) {
-        inheritTestFilesFrom(jvmTest)
-        inheritExecutionSettingsFrom(jvmTest)
-
-        val classpath = classpath
-
-        onlyIf("FlakyTestCondition is on the test runtime classpath") {
-            classpath.any { it.invariantSeparatorsPath.contains(TEST_BASE_MODULE) }
-        }
-
-        ignoreFailures = true
-        outputs.upToDateWhen { false }
-        systemProperty(FLAKY_MODE_PROPERTY, FlakyTestsMode.ONLY.propertyValue)
-        exclude("**/*StressTest*")
-    }
 }
 
 /** Copies the test classpath and classes directories of [source] onto this task. */
@@ -86,16 +69,6 @@ private fun Test.inheritTestFilesFrom(source: TaskProvider<KotlinJvmTest>) {
     val jvmTest = source.get()
     classpath = jvmTest.classpath
     testClassesDirs = jvmTest.testClassesDirs
-}
-
-/**
- * Copies the execution environment of [source] onto this task: the system properties and JVM
- * arguments a module set on its own `jvmTest`, which decide how that module's tests behave.
- */
-private fun Test.inheritExecutionSettingsFrom(source: TaskProvider<KotlinJvmTest>) {
-    val jvmTest = source.get()
-    systemProperties(jvmTest.systemProperties)
-    jvmArgs(jvmTest.jvmArgs.orEmpty())
 }
 
 private fun Project.configureJarManifest() {

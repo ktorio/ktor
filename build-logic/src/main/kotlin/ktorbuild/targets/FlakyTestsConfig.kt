@@ -4,54 +4,42 @@
 
 package ktorbuild.targets
 
-import io.ktor.test.constants.FLAKY_MODE_PROPERTY
-import io.ktor.test.constants.FLAKY_NAME_TOKEN
-import io.ktor.test.constants.FlakyTestsMode
 import org.gradle.api.Project
-import org.gradle.api.tasks.testing.AbstractTestTask
-import org.gradle.api.tasks.testing.Test
-import org.gradle.kotlin.dsl.withType
+import org.gradle.kotlin.dsl.configure
+import org.testmetadata.gradle.TestTagsExtension
 
-/** Matches the token anywhere in the test name, which also covers the `[target]` name suffixes. */
-private const val FLAKY_TEST_PATTERN = "*$FLAKY_NAME_TOKEN*"
+/** Convention plugin id applied by [configureFlakyTests]. */
+internal const val FLAKY_TESTS_PLUGIN_ID = "ktorbuild.project.flaky-tests"
 
-internal const val FLAKY_TEST_TASK = "flakyTest"
-
-internal fun Project.flakyTestsMode(): FlakyTestsMode =
-    FlakyTestsMode.of(providers.gradleProperty(FLAKY_MODE_PROPERTY).orNull)
-
-/** Test tasks that select `@Flaky` by annotation and must therefore *not* also get the name filter. */
-internal val ANNOTATION_DRIVEN_TEST_TASKS = setOf("jvmTest", "stressTest", FLAKY_TEST_TASK)
-
-/**
- * Applies the [FLAKY_MODE_PROPERTY] mode to every test task, by whichever selector it understands:
- * [ANNOTATION_DRIVEN_TEST_TASKS] select `@Flaky` by annotation, via JUnit extension autodetection
- * and the system property `FlakyTestCondition` reads; every other test task — targets without a
- * JUnit Platform, plus JVM tasks outside that set — has no such condition, so it gets the name-token
- * filter instead.
- */
+// Opt-in per module (not applied project-wide): only modules with `@Flaky` usages need the plugin.
 internal fun Project.configureFlakyTests() {
-    val mode = flakyTestsMode()
-
-    tasks.withType<AbstractTestTask>().configureEach {
-        if (this is Test && name in ANNOTATION_DRIVEN_TEST_TASKS) {
-            systemProperty("junit.jupiter.extensions.autodetection.enabled", "true")
-            systemProperty(FLAKY_MODE_PROPERTY, mode.propertyValue)
-        } else {
-            selectFlakyTests(mode)
-        }
+    pluginManager.apply("io.ktor.test.metadata")
+    extensions.configure<TestTagsExtension> {
+        excludeByDefault("flaky")
     }
 }
 
-private fun AbstractTestTask.selectFlakyTests(mode: FlakyTestsMode) {
-    when (mode) {
-        FlakyTestsMode.EXCLUDE -> filter.excludeTestsMatching(FLAKY_TEST_PATTERN)
+private val FLAKY_SELECTABLE_TEST_TASKS = listOf(
+    "jvmTest", "jsNodeTest", "wasmJsNodeTest", "linuxX64Test", "macosArm64Test", "mingwX64Test",
+)
 
-        FlakyTestsMode.ONLY -> {
-            filter.includeTestsMatching(FLAKY_TEST_PATTERN)
-            filter.isFailOnNoMatchingTests = false
+/**
+ * Registers `flakyJvmTest`, `flakyJsNodeTest`, ... — one per [FLAKY_SELECTABLE_TEST_TASKS] entry,
+ * each depending on that task in every subproject that applies [FLAKY_TESTS_PLUGIN_ID]. Lets CI
+ * (the `ktor-build` repo's `FlakyTestBuild.kt`) run `@Flaky` tests across opted-in modules without
+ * hand-maintaining its own module list.
+ *
+ * Must run after every subproject is evaluated — see the `gradle.projectsEvaluated` call site in
+ * `ktorbuild.root.gradle.kts`.
+ */
+internal fun Project.wireFlakyTestAggregationTasks() {
+    val flakyModules = subprojects.filter { it.pluginManager.hasPlugin(FLAKY_TESTS_PLUGIN_ID) }
+    for (taskName in FLAKY_SELECTABLE_TEST_TASKS) {
+        tasks.register("flaky${taskName.replaceFirstChar(Char::uppercase)}") {
+            group = "verification"
+            description = "Runs `$taskName`, tag-filtered to @Flaky (-PtestTags.include=flaky), " +
+                "in every module that applies $FLAKY_TESTS_PLUGIN_ID."
+            dependsOn(flakyModules.mapNotNull { it.tasks.findByName(taskName) })
         }
-
-        FlakyTestsMode.ALL -> Unit
     }
 }

@@ -115,6 +115,11 @@ fun <T> runTestWithData(
 
             testWithRecover(
                 recover = { cause ->
+                    // Recorded here, not around `test(testCase)` below: a structured child launched by
+                    // `test` can fail only after it returns, once this attempt's `runTest` call is done
+                    // awaiting that child. `recover` still sees that cause, so this is the only place
+                    // that reliably classifies every failure of the attempt, not just the body's own.
+                    guard.record(cause)
                     val failure = TestFailure(testCase, cause, start?.elapsedNow() ?: Duration.ZERO)
                     afterEach(failure)
                     // Don't rethrow the exception on the last retry, save it instead to pass in handleFailures later
@@ -124,12 +129,7 @@ fun <T> runTestWithData(
                 runTest(context, timeout = timeout) {
                     val mark = timeSource.markNow()
                     start = mark
-                    try {
-                        test(testCase)
-                    } catch (cause: Throwable) {
-                        guard.record(cause)
-                        throw cause
-                    }
+                    test(testCase)
                     afterEach(TestSuccess(testCase, mark.elapsedNow()))
                 }
             }
