@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.plugins.compression
@@ -123,6 +123,60 @@ class ContentEncodingTest : ClientLoader() {
         test { client ->
             val response = client.get("$TEST_URL/big-plain-text")
             assertEquals(HttpStatusCode.OK, response.status)
+        }
+    }
+
+    // KTOR-10116: Non-Darwin Native strips representation headers from bodiless responses.
+    @Test
+    fun `HEAD response with content encoding does not decode a body`() = clientTests(
+        except("native/linux:*", "native/windows:*")
+    ) {
+        config {
+            ContentEncoding { gzip() }
+        }
+        test { client ->
+            val response = client.head("$TEST_URL/head-gzip-with-content-length")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("32", response.headers[HttpHeaders.ContentLength])
+            assertEquals("gzip", response.headers[HttpHeaders.ContentEncoding])
+            assertEquals(emptyList(), response.appliedDecoders)
+            assertContentEquals(byteArrayOf(), response.body<ByteArray>())
+        }
+    }
+
+    // KTOR-10116: Native and web engines strip headers from bodiless responses.
+    @Test
+    fun `304 response with content encoding does not decode a body`() = clientTests(
+        except("native:*", "web:*")
+    ) {
+        config {
+            ContentEncoding { gzip() }
+        }
+        test { client ->
+            val response = client.get("$TEST_SERVER/content/no-body?status=304&encoding=gzip")
+            assertEquals(HttpStatusCode.NotModified, response.status)
+            assertNull(response.headers[HttpHeaders.ContentLength])
+            assertEquals("gzip", response.headers[HttpHeaders.ContentEncoding])
+            assertEquals(emptyList(), response.appliedDecoders)
+            assertContentEquals(byteArrayOf(), response.body<ByteArray>())
+        }
+    }
+
+    // KTOR-10116: Native and web engines strip headers from bodiless responses.
+    @Test
+    fun `204 response with content encoding does not decode a body`() = clientTests(
+        except("native:*", "web:*")
+    ) {
+        config {
+            ContentEncoding { gzip() }
+        }
+        test { client ->
+            val response = client.get("$TEST_SERVER/content/no-body?status=204&encoding=gzip")
+            assertEquals(HttpStatusCode.NoContent, response.status)
+            assertNull(response.headers[HttpHeaders.ContentLength])
+            assertEquals("gzip", response.headers[HttpHeaders.ContentEncoding])
+            assertEquals(emptyList(), response.appliedDecoders)
+            assertContentEquals(byteArrayOf(), response.body<ByteArray>())
         }
     }
 }

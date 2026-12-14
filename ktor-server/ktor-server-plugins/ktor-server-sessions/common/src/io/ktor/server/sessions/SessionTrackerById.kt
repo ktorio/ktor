@@ -7,7 +7,6 @@ package io.ktor.server.sessions
 import io.ktor.server.application.*
 import io.ktor.util.*
 import io.ktor.util.logging.*
-import io.ktor.utils.io.*
 import kotlin.reflect.KClass
 
 /**
@@ -47,10 +46,9 @@ public fun <SessionType : Any> ApplicationCall.sessionId(klass: KClass<SessionTy
  *
  * @return session id or `null` if no session ID sent by the client
  */
-@OptIn(InternalAPI::class)
 public val ApplicationCall.sessionId: String?
     get() {
-        val providers = application.attributes[SessionProvidersKey].filter { it.tracker is SessionTrackerById }
+        val providers = requiredSessionProviders.filter { it.tracker is SessionTrackerById }
         return when (providers.size) {
             0 -> null
             1 -> sessionId(providers[0].name)
@@ -59,10 +57,8 @@ public val ApplicationCall.sessionId: String?
     }
 
 @PublishedApi
-@OptIn(InternalAPI::class)
 internal fun ApplicationCall.sessionId(name: String): String? {
-    val provider = application.attributes[SessionProvidersKey]
-        .firstOrNull { it.name == name }
+    val provider = requiredSessionProviders.firstOrNull { it.name == name }
         ?: error("No session provider $name found.")
 
     val tracker = provider.tracker as? SessionTrackerById ?: error("Provider $name doesn't use session IDs")
@@ -113,7 +109,7 @@ public class SessionTrackerById<S : Any> private constructor(
         _sessionIdProvider = sessionIdProvider
     }
 
-    internal val sessionIdKey: AttributeKey<String> = AttributeKey("SessionId")
+    internal val sessionIdKey: AttributeKey<String> = AttributeKey("SessionId-${generateNonceBlocking()}")
 
     @Suppress("DEPRECATION")
     @Deprecated("Use provideSessionId(call)")

@@ -8,7 +8,6 @@ import ktorbuild.targets.*
 plugins {
     id("ktorbuild.base")
     id("ktorbuild.doctor")
-    id("ktorbuild.publish.verifier")
 }
 
 printSyncModeNotice()

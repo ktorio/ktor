@@ -155,8 +155,47 @@ public final class io/ktor/server/auth/AuthenticationSchemeWithRoles {
 }
 
 public final class io/ktor/server/auth/AuthenticationSchemeWithRolesKt {
+	public static final fun allOf ([Lio/ktor/server/auth/AuthenticationRole;)Lio/ktor/server/auth/RoleRequirement;
+	public static final fun anyOf ([Lio/ktor/server/auth/AuthenticationRole;)Lio/ktor/server/auth/RoleRequirement;
 	public static final fun withRoles (Lio/ktor/server/auth/AuthenticationScheme;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function3;)Lio/ktor/server/auth/AuthenticationSchemeWithRoles;
 	public static synthetic fun withRoles$default (Lio/ktor/server/auth/AuthenticationScheme;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function3;ILjava/lang/Object;)Lio/ktor/server/auth/AuthenticationSchemeWithRoles;
+}
+
+public final class io/ktor/server/auth/AuthenticationStateCodec {
+	public synthetic fun <init> (Ljava/util/List;Lkotlinx/serialization/KSerializer;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun decode (Ljava/lang/String;)Ljava/lang/Object;
+	public final fun encode (Ljava/lang/Object;)Ljava/lang/String;
+}
+
+public final class io/ktor/server/auth/AuthenticationStateCookie {
+	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun clear (Lio/ktor/server/application/ApplicationCall;)V
+	public final fun getMaxAge-UwyO8pc ()J
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSameSite ()Ljava/lang/String;
+	public final fun read (Lio/ktor/server/application/ApplicationCall;)Ljava/lang/String;
+	public final fun write (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;)V
+}
+
+public final class io/ktor/server/auth/AuthenticationStateEncryptionKey {
+	public static final field Companion Lio/ktor/server/auth/AuthenticationStateEncryptionKey$Companion;
+	public static final field KEY_SIZE I
+	public static final synthetic fun box-impl (Ljava/util/List;)Lio/ktor/server/auth/AuthenticationStateEncryptionKey;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/util/List;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/util/List;Ljava/util/List;)Z
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/util/List;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/util/List;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/util/List;
+}
+
+public final class io/ktor/server/auth/AuthenticationStateEncryptionKey$Companion {
+	public final fun of-FHwYepQ ([B)Ljava/util/List;
+	public final fun random-qbbx-gM ()Ljava/util/List;
+	public final fun rotating-QH2BkxI ([B[B)Ljava/util/List;
 }
 
 public final class io/ktor/server/auth/AuthenticationStrategy : java/lang/Enum {
@@ -696,6 +735,7 @@ public final class io/ktor/server/auth/PrincipalContextKt {
 	public static final fun clearSession (Lio/ktor/server/auth/SessionContext;Lio/ktor/server/application/ApplicationCall;)V
 	public static final fun getPrincipal (Lio/ktor/server/auth/PrincipalContext;Lio/ktor/server/application/ApplicationCall;)Ljava/lang/Object;
 	public static final fun getPrincipalOrNull (Lio/ktor/server/auth/OptionalPrincipalContext;Lio/ktor/server/application/ApplicationCall;)Ljava/lang/Object;
+	public static final fun getRequiredRoles (Lio/ktor/server/auth/RolesContext;Lio/ktor/server/application/ApplicationCall;)Lio/ktor/server/auth/RoleRequirement;
 	public static final fun getRoles (Lio/ktor/server/auth/RolesContext;Lio/ktor/server/routing/RoutingContext;Ljava/lang/Object;)Ljava/util/Set;
 	public static final fun getSession (Lio/ktor/server/auth/SessionContext;Lio/ktor/server/auth/PrincipalContext;Lio/ktor/server/application/ApplicationCall;)Ljava/lang/Object;
 	public static final fun getSessionOrNull (Lio/ktor/server/auth/SessionContext;Lio/ktor/server/auth/OptionalPrincipalContext;Lio/ktor/server/application/ApplicationCall;)Ljava/lang/Object;
@@ -703,7 +743,13 @@ public final class io/ktor/server/auth/PrincipalContextKt {
 	public static final fun updateSession (Lio/ktor/server/auth/SessionContext;Lio/ktor/server/auth/PrincipalContext;Lio/ktor/server/application/ApplicationCall;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
 }
 
+public abstract interface class io/ktor/server/auth/RoleRequirement {
+	public abstract fun getRoles ()Ljava/util/Set;
+	public abstract fun isSatisfiedBy (Ljava/util/Set;)Z
+}
+
 public final class io/ktor/server/auth/RolesContext {
+	public final fun getRequiredRoles (Lio/ktor/server/application/ApplicationCall;)Lio/ktor/server/auth/RoleRequirement;
 	public final fun getRoles (Lio/ktor/server/application/ApplicationCall;)Ljava/util/Set;
 }
 
@@ -713,14 +759,18 @@ public final class io/ktor/server/auth/RouteAuthenticationConfig {
 
 public final class io/ktor/server/auth/RouteBuildersKt {
 	public static final fun authenticateWith (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationScheme;Lio/ktor/server/auth/UnauthorizedHandler;Lkotlin/jvm/functions/Function3;)Lio/ktor/server/routing/Route;
+	public static final fun authenticateWith (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationSchemeWithRoles;Lio/ktor/server/auth/RoleRequirement;Lio/ktor/server/auth/UnauthorizedHandler;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function4;)Lio/ktor/server/routing/Route;
 	public static final fun authenticateWith (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationSchemeWithRoles;Ljava/util/Set;Lio/ktor/server/auth/UnauthorizedHandler;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function4;)Lio/ktor/server/routing/Route;
 	public static synthetic fun authenticateWith$default (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationScheme;Lio/ktor/server/auth/UnauthorizedHandler;Lkotlin/jvm/functions/Function3;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
+	public static synthetic fun authenticateWith$default (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationSchemeWithRoles;Lio/ktor/server/auth/RoleRequirement;Lio/ktor/server/auth/UnauthorizedHandler;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function4;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
 	public static synthetic fun authenticateWith$default (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationSchemeWithRoles;Ljava/util/Set;Lio/ktor/server/auth/UnauthorizedHandler;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function4;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
 	public static final fun authenticateWithAnyOf (Lio/ktor/server/routing/Route;Ljava/util/List;Lio/ktor/util/reflect/TypeInfo;Lio/ktor/server/auth/MultiUnauthorizedHandler;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
 	public static synthetic fun authenticateWithAnyOf$default (Lio/ktor/server/routing/Route;Ljava/util/List;Lio/ktor/util/reflect/TypeInfo;Lio/ktor/server/auth/MultiUnauthorizedHandler;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
 	public static final fun authenticateWithOptional (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationScheme;Lio/ktor/server/auth/UnauthorizedHandler;Lkotlin/jvm/functions/Function3;)Lio/ktor/server/routing/Route;
+	public static final fun authenticateWithOptional (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationSchemeWithRoles;Lio/ktor/server/auth/RoleRequirement;Lio/ktor/server/auth/UnauthorizedHandler;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function4;)Lio/ktor/server/routing/Route;
 	public static final fun authenticateWithOptional (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationSchemeWithRoles;Ljava/util/Set;Lio/ktor/server/auth/UnauthorizedHandler;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function4;)Lio/ktor/server/routing/Route;
 	public static synthetic fun authenticateWithOptional$default (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationScheme;Lio/ktor/server/auth/UnauthorizedHandler;Lkotlin/jvm/functions/Function3;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
+	public static synthetic fun authenticateWithOptional$default (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationSchemeWithRoles;Lio/ktor/server/auth/RoleRequirement;Lio/ktor/server/auth/UnauthorizedHandler;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function4;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
 	public static synthetic fun authenticateWithOptional$default (Lio/ktor/server/routing/Route;Lio/ktor/server/auth/AuthenticationSchemeWithRoles;Ljava/util/Set;Lio/ktor/server/auth/UnauthorizedHandler;Lio/ktor/server/auth/ForbiddenHandler;Lkotlin/jvm/functions/Function4;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
 }
 
@@ -735,6 +785,7 @@ public final class io/ktor/server/auth/SessionAuthKt {
 public final class io/ktor/server/auth/SessionAuthenticationProvider : io/ktor/server/auth/AuthenticationProvider {
 	public static final field Companion Lio/ktor/server/auth/SessionAuthenticationProvider$Companion;
 	public synthetic fun <init> (Lio/ktor/server/auth/SessionAuthenticationProvider$Config;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getSessionName ()Ljava/lang/String;
 	public final fun getType ()Lkotlin/reflect/KClass;
 	public fun onAuthenticate (Lio/ktor/server/auth/AuthenticationContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }

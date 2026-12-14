@@ -11,6 +11,7 @@ import io.ktor.util.reflect.*
 import io.ktor.utils.io.*
 import io.ktor.websocket.*
 import io.ktor.websocket.serialization.*
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Client specific [WebSocketSession].
@@ -31,10 +32,16 @@ public interface ClientWebSocketSession : WebSocketSession {
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.websocket.DefaultClientWebSocketSession)
  */
-public class DefaultClientWebSocketSession(
+public class DefaultClientWebSocketSession internal constructor(
     override val call: HttpClientCall,
-    delegate: DefaultWebSocketSession
-) : ClientWebSocketSession, DefaultWebSocketSession by delegate
+    delegate: DefaultWebSocketSession,
+    override val coroutineContext: CoroutineContext,
+) : ClientWebSocketSession, DefaultWebSocketSession by delegate {
+    public constructor(
+        call: HttpClientCall,
+        delegate: DefaultWebSocketSession
+    ) : this(call, delegate, delegate.coroutineContext)
+}
 
 internal class DelegatingClientWebSocketSession(
     override val call: HttpClientCall,

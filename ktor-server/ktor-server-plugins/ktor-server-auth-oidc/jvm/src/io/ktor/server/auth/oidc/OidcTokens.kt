@@ -118,7 +118,6 @@ internal suspend fun OidcProvider.refreshTokenInternal(refreshToken: String): Oi
             accessToken = response.accessToken,
             refreshToken = effectiveRefreshToken,
             expectedAudience = oauthConfig.clientId,
-            requireNonceAbsent = true,
             fetchUserInfo = oauthConfig.fetchUserInfo,
         )
     }
@@ -175,9 +174,7 @@ internal suspend fun OidcProvider.verifyJwtAccessToken(token: String): OidcToken
 internal suspend fun OidcProvider.introspectOpaqueToken(token: String): OidcToken.Introspected {
     val audiences = bearerConfig.audience
     val introspection = client.introspectToken(token, introspectionConfig)
-    val validAudience = introspection.audience.isNotEmpty() && introspection.audience.any { candidate ->
-        candidate in audiences
-    }
+    val validAudience = audiences == null || introspection.audience.any { candidate -> candidate in audiences }
 
     requireToken(introspection.active) { "Introspection result is not active" }
     requireToken(validAudience) { "Token audience is not valid" }
@@ -233,7 +230,6 @@ internal suspend fun OidcProvider.buildIdToken(
     refreshToken: String?,
     expectedAudience: String,
     expectedNonce: String? = null,
-    requireNonceAbsent: Boolean = false,
     fetchUserInfo: Boolean = false,
 ): OidcToken.Id {
     val decoded = try {
@@ -272,9 +268,6 @@ internal suspend fun OidcProvider.buildIdToken(
     }
     requireToken(expectedNonce == null || tokenNonce == expectedNonce) {
         "ID token 'nonce' mismatch: replay protection check failed"
-    }
-    requireToken(!requireNonceAbsent || tokenNonce == null) {
-        "ID token 'nonce' must not be present on refresh token response"
     }
     verifiedJwt.validateAtHash(accessToken)
 
@@ -337,7 +330,7 @@ context(state: OidcProvider.State)
 private suspend fun OidcProvider.verifyJwtToken(
     token: String,
     jwt: DecodedJWT,
-    audience: Set<String>,
+    audience: Set<String>?,
     tokenType: JwtTokenType,
 ): DecodedJWT {
     val tokenAlgorithm = requireAllowedAlgorithm(jwt, tokenType)
@@ -362,9 +355,9 @@ private suspend fun OidcProvider.verifyJwtToken(
 
     return try {
         JWT
-            .require(tokenAlgorithm.toJwtAlgorithm(jwk.publicKey))
+            .require(tokenAlgorithm.toJwtAlgorithm(jwk.toPublicKey()))
             .withIssuer(state.metadata.issuer)
-            .withAnyOfAudience(*audience.toTypedArray())
+            .apply { audience?.let { withAnyOfAudience(*it.toTypedArray()) } }
             .acceptLeeway(jwtConfig.clockSkew.inWholeSeconds)
             .build()
             .verify(token)
@@ -402,15 +395,21 @@ private fun OidcProvider.requireAllowedAlgorithm(
     val algorithm = SignatureAlgorithm.fromJwaName(algorithmName)
         ?: rejectToken("JWT algorithm $algorithmName is not accepted")
 
-    val allowedAlgorithms = jwtConfig.allowedAlgorithms
-        ?.map { algorithm -> checkNotNull(algorithm.jwaName) }
-        ?: when (tokenType) {
-            JwtTokenType.IdToken -> state.metadata.idTokenSigningAlgValuesSupported
-            JwtTokenType.UserInfo -> state.metadata.userinfoSigningAlgValuesSupported
-            JwtTokenType.AccessToken -> null
+    val configuredAlgorithms = jwtConfig.allowedAlgorithms
+    if (configuredAlgorithms != null) {
+        requireToken(algorithm in configuredAlgorithms) {
+            "JWT algorithm $algorithmName is not in the allowed algorithms"
         }
-    requireToken(allowedAlgorithms == null || algorithmName in allowedAlgorithms) {
-        "JWT algorithm $algorithmName is not in the allowed algorithms: ${allowedAlgorithms!!.joinToString()}"
+        return algorithm
+    }
+
+    val advertisedAlgorithms = when (tokenType) {
+        JwtTokenType.IdToken -> state.metadata.idTokenSigningAlgValuesSupported
+        JwtTokenType.UserInfo -> state.metadata.userinfoSigningAlgValuesSupported
+        JwtTokenType.AccessToken -> null
+    }
+    requireToken(advertisedAlgorithms == null || algorithmName in advertisedAlgorithms) {
+        "JWT algorithm $algorithmName is not in the allowed algorithms: ${advertisedAlgorithms!!.joinToString()}"
     }
     return algorithm
 }
@@ -433,10 +432,14 @@ private val KeyAlgorithm.jwkType: String?
     get() = when (this) {
         KeyAlgorithm.RSA -> "RSA"
         KeyAlgorithm.EC -> "EC"
+        KeyAlgorithm.OKP -> "OKP"
         else -> null
     }
 
 private fun Jwk.curveSupportsAlgorithm(algorithm: SignatureAlgorithm): Boolean {
+    algorithm.okpJwaCurve?.let { expectedCurve ->
+        return additionalAttributes["crv"] == expectedCurve
+    }
     val expectedCurve = algorithm.ecJwaCurve ?: return true
     val curve = additionalAttributes["crv"] as? String ?: return true
     return curve == expectedCurve

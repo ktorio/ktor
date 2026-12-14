@@ -562,11 +562,14 @@ final class io.ktor.util/CaseInsensitiveSet : kotlin.collections/MutableSet<kotl
     final fun clear() // io.ktor.util/CaseInsensitiveSet.clear|clear(){}[0]
     final fun contains(kotlin/String): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.contains|contains(kotlin.String){}[0]
     final fun containsAll(kotlin.collections/Collection<kotlin/String>): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.containsAll|containsAll(kotlin.collections.Collection<kotlin.String>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.ktor.util/CaseInsensitiveSet.hashCode|hashCode(){}[0]
     final fun isEmpty(): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.isEmpty|isEmpty(){}[0]
     final fun iterator(): kotlin.collections/MutableIterator<kotlin/String> // io.ktor.util/CaseInsensitiveSet.iterator|iterator(){}[0]
     final fun remove(kotlin/String): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.remove|remove(kotlin.String){}[0]
     final fun removeAll(kotlin.collections/Collection<kotlin/String>): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.removeAll|removeAll(kotlin.collections.Collection<kotlin.String>){}[0]
     final fun retainAll(kotlin.collections/Collection<kotlin/String>): kotlin/Boolean // io.ktor.util/CaseInsensitiveSet.retainAll|retainAll(kotlin.collections.Collection<kotlin.String>){}[0]
+    final fun toString(): kotlin/String // io.ktor.util/CaseInsensitiveSet.toString|toString(){}[0]
 }
 
 open class <#A: kotlin/Any, #B: kotlin/Any> io.ktor.util.pipeline/Pipeline { // io.ktor.util.pipeline/Pipeline|null[0]
@@ -1012,6 +1015,7 @@ final fun io.ktor.util/generateNonce(kotlin/Int): kotlin/ByteArray // io.ktor.ut
 final fun io.ktor.util/generateNonceBlocking(kotlin/Int = ...): kotlin/String // io.ktor.util/generateNonceBlocking|generateNonceBlocking(kotlin.Int){}[0]
 final fun io.ktor.util/hex(kotlin/ByteArray): kotlin/String // io.ktor.util/hex|hex(kotlin.ByteArray){}[0]
 final fun io.ktor.util/hex(kotlin/String): kotlin/ByteArray // io.ktor.util/hex|hex(kotlin.String){}[0]
+final fun io.ktor.util/readMostlyAttributes(): io.ktor.util/Attributes // io.ktor.util/readMostlyAttributes|readMostlyAttributes(){}[0]
 final fun io.ktor.util/sha1(kotlin/ByteArray): kotlin/ByteArray // io.ktor.util/sha1|sha1(kotlin.ByteArray){}[0]
 final fun io.ktor.util/sha256(kotlin/ByteArray): kotlin/ByteArray // io.ktor.util/sha256|sha256(kotlin.ByteArray){}[0]
 final fun io.ktor.util/valuesOf(): io.ktor.util/StringValues // io.ktor.util/valuesOf|valuesOf(){}[0]

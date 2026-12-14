@@ -1,0 +1,1 @@
+io.ktor:ktor-version-catalog/.module,.pom,.toml

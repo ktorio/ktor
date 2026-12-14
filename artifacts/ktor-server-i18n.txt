@@ -1,0 +1,2 @@
+io.ktor:ktor-server-i18n-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-i18n/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

@@ -8,8 +8,10 @@ import io.ktor.client.*
 import io.ktor.openapi.*
 import io.ktor.server.auth.*
 import io.ktor.server.auth.apikey.*
+import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.server.testing.*
+import io.ktor.utils.io.*
 import kotlinx.serialization.Serializable
 import kotlin.test.*
 
@@ -167,6 +169,58 @@ class SecuritySchemeInferenceTest {
             "Session-based Authentication",
             headerScheme.description
         )
+    }
+
+    @OptIn(ExperimentalKtorApi::class)
+    @Test
+    fun `session schemes sharing a type are inferred by session name`() = testApplication {
+        val cookieScheme = session<UserSession, UserSession>("cookie-session") {
+            transport = SessionTransportType.Cookie()
+            validate { it }
+        }
+        val headerScheme = session<UserSession, UserSession>("header-session") {
+            transport = SessionTransportType.Header()
+            validate { it }
+        }
+        routing {
+            install(cookieScheme)
+            install(headerScheme)
+            authenticateWith(cookieScheme) { get("/cookie") {} }
+            authenticateWith(headerScheme) { get("/header") {} }
+        }
+        startApplication()
+
+        val schemes = application.findSecuritySchemes()
+
+        val cookie = schemes["cookie-session"]?.valueOrNull() as ApiKeySecurityScheme
+        assertEquals(SecuritySchemeIn.COOKIE, cookie.`in`)
+        assertEquals("cookie-session", cookie.name)
+
+        val header = schemes["header-session"]?.valueOrNull() as ApiKeySecurityScheme
+        assertEquals(SecuritySchemeIn.HEADER, header.`in`)
+        assertEquals("header-session", header.name)
+    }
+
+    @Test
+    fun `session inferred by type uses the latest Sessions installation`() = testApplication {
+        routing {
+            route("/a") {
+                install(Sessions) { cookie<UserSession>("a_session") }
+            }
+            route("/b") {
+                install(Sessions) { header<UserSession>("X-B-Session") }
+            }
+        }
+        install(Authentication) {
+            session<UserSession>("session-auth") {
+                validate { it }
+            }
+        }
+        startApplication()
+
+        val scheme = application.findSecuritySchemes()["session-auth"]?.valueOrNull() as ApiKeySecurityScheme
+        assertEquals(SecuritySchemeIn.HEADER, scheme.`in`)
+        assertEquals("X-B-Session", scheme.name)
     }
 
     @Test

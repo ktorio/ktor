@@ -9,11 +9,18 @@ import io.ktor.network.util.*
 import io.ktor.utils.io.core.*
 import io.ktor.utils.io.errors.*
 import io.ktor.utils.io.pool.*
-import kotlinx.cinterop.*
-import kotlinx.coroutines.*
-import kotlinx.io.*
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
-import kotlinx.io.unsafe.*
+import kotlinx.io.InternalIoApi
+import kotlinx.io.UnsafeIoApi
+import kotlinx.io.readTo
+import kotlinx.io.unsafe.UnsafeBufferOperations
 
 internal class DatagramSendChannel(
     private val descriptor: Int,
@@ -23,6 +30,11 @@ internal class DatagramSendChannel(
     @OptIn(InternalIoApi::class, UnsafeIoApi::class)
     override fun trySendImpl(element: Datagram): Boolean {
         val packetSize = element.packet.remaining
+        if (packetSize == 0L) {
+            return DefaultDatagramByteArrayPool.useInstance { buffer ->
+                sendto(element, buffer, 0, 0) != WOULD_BLOCK
+            }
+        }
         var writeWithPool = false
         UnsafeBufferOperations.readFromHead(element.packet.buffer) { bytes, startIndex, endIndex ->
             val length = endIndex - startIndex
@@ -32,20 +44,9 @@ internal class DatagramSendChannel(
                 return@readFromHead 0
             }
 
-            val bytesWritten = sendto(element, bytes, startIndex, length)
-
-            when (bytesWritten) {
+            when (sendto(element, bytes, startIndex, length)) {
                 0 -> throw IOException("Failed writing to closed socket")
-
-                -1 -> {
-                    val error = getSocketError()
-                    if (isWouldBlockError(error)) {
-                        0
-                    } else {
-                        throw PosixException.forSocketError(error)
-                    }
-                }
-
+                WOULD_BLOCK -> 0
                 else -> length
             }
         }
@@ -54,23 +55,14 @@ internal class DatagramSendChannel(
                 val length = element.packet.remaining.toInt()
                 element.packet.peek().readTo(buffer, endIndex = length)
 
-                val bytesWritten = sendto(element, buffer, 0, length)
-
-                when (bytesWritten) {
+                when (sendto(element, buffer, 0, length)) {
                     0 -> throw IOException("Failed writing to closed socket")
 
-                    -1 -> {
-                        val error = getSocketError()
-                        if (isWouldBlockError(error)) {
-                            // would block: drop on best-effort trySend
-                        } else {
-                            throw PosixException.forSocketError(error)
-                        }
+                    WOULD_BLOCK -> {
+                        // would block: drop on best-effort trySend
                     }
 
-                    else -> {
-                        element.packet.discard()
-                    }
+                    else -> element.packet.discard()
                 }
             }
         }
@@ -81,6 +73,12 @@ internal class DatagramSendChannel(
     override suspend fun sendImpl(element: Datagram) {
         withContext(Dispatchers.IO) {
             val packetSize = element.packet.remaining
+            if (packetSize == 0L) {
+                DefaultDatagramByteArrayPool.useInstance { buffer ->
+                    sendSuspend(element, buffer, 0, 0)
+                }
+                return@withContext
+            }
             var writeWithPool = false
             UnsafeBufferOperations.readFromHead(element.packet.buffer) { bytes, startIndex, endIndex ->
                 val length = endIndex - startIndex
@@ -103,8 +101,15 @@ internal class DatagramSendChannel(
         }
     }
 
+    /**
+     * Returns the number of bytes sent, or [WOULD_BLOCK] if the socket is not writable.
+     * The socket error is read before the descriptor is released, because closing the socket can overwrite it.
+     *
+     * @throws PosixException if the send failed for any other reason.
+     * @throws IOException if the descriptor is already closed.
+     */
     @OptIn(ExperimentalForeignApi::class)
-    private fun sendto(datagram: Datagram, buffer: ByteArray, offset: Int, length: Int): Int {
+    private fun sendto(datagram: Datagram, buffer: ByteArray, offset: Int, length: Int): Int = socket.useDescriptor {
         var bytesWritten: Int? = null
         buffer.usePinned { pinned ->
             if (remote == null) {
@@ -129,7 +134,12 @@ internal class DatagramSendChannel(
                 )
             }
         }
-        return bytesWritten ?: error("bytesWritten cannot be null")
+        val result = bytesWritten ?: error("bytesWritten cannot be null")
+        if (result == -1) {
+            val error = getSocketError()
+            if (!isWouldBlockError(error)) throw PosixException.forSocketError(error)
+        }
+        result
     }
 
     private tailrec suspend fun sendSuspend(
@@ -138,20 +148,19 @@ internal class DatagramSendChannel(
         offset: Int,
         length: Int
     ) {
-        val bytesWritten: Int = sendto(datagram, buffer, offset, length)
-
-        when (bytesWritten) {
-            0 -> throw IOException("Failed writing to closed socket")
-
-            -1 -> {
-                val error = getSocketError()
-                if (isWouldBlockError(error)) {
-                    socket.selector.select(socket, SelectInterest.WRITE)
-                    sendSuspend(datagram, buffer, offset, length)
-                } else {
-                    throw PosixException.forSocketError(error)
+        when (sendto(datagram, buffer, offset, length)) {
+            0 -> {
+                if (length != 0) {
+                    throw IOException("Failed writing to closed socket")
                 }
+            }
+
+            WOULD_BLOCK -> {
+                socket.selector.select(socket, SelectInterest.WRITE)
+                sendSuspend(datagram, buffer, offset, length)
             }
         }
     }
 }
+
+private const val WOULD_BLOCK = -1

@@ -20,9 +20,11 @@ import io.ktor.websocket.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.debug.junit5.CoroutinesTimeout
+import kotlinx.coroutines.withTimeout
 import kotlinx.io.readByteArray
 import kotlin.random.Random
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @CoroutinesTimeout(30_000)
@@ -502,6 +504,93 @@ class WebSocketTest {
 
             val wsRawRoute: Route = webSocketRaw("/ws-raw") {}
             assertNotNull(wsRawRoute)
+        }
+    }
+
+    @Test
+    fun `WebSocket session closes after child jobs complete`() = testApplication {
+        install(WebSockets)
+        routing {
+            webSocket("/ws") {
+                launch {
+                    delay(100.milliseconds)
+                    send(Frame.Text("from child"))
+                }
+            }
+        }
+
+        createWebSocketsClient().webSocket("/ws") {
+            assertEquals("from child", receiveText())
+            val receivedCloseReason = withTimeout(10.seconds) { closeReason.await() }?.knownReason
+            assertEquals(CloseReason.Codes.NORMAL, receivedCloseReason)
+        }
+    }
+
+    @Test
+    fun `WebSocket child job failure cancels handler`() = testApplication {
+        install(WebSockets)
+        val handlerCancelled = CompletableDeferred<Unit>()
+        routing {
+            webSocket("/ws") {
+                launch { throw ExpectedTestException("Child job failed") }
+                try {
+                    awaitCancellation()
+                } finally {
+                    handlerCancelled.complete(Unit)
+                }
+            }
+        }
+
+        createWebSocketsClient().webSocket("/ws") {
+            for (frame in incoming) fail("Unexpected frame: $frame")
+        }
+        withTimeout(10.seconds) { handlerCancelled.await() }
+    }
+
+    @Test
+    fun `WebSocket allows processing incoming by child jobs after close`() = testApplication {
+        install(WebSockets)
+        val messages = CompletableDeferred<List<String>>()
+        routing {
+            webSocket("/ws") {
+                launch {
+                    closeReason.await()
+                    // wait to check that connection closing didn't cancel the job
+                    delay(100.milliseconds)
+                    val received = mutableListOf<String>()
+                    for (message in incoming) {
+                        received += (message as Frame.Text).readText()
+                    }
+                    messages.complete(received)
+                }.invokeOnCompletion { cause ->
+                    if (cause != null) messages.completeExceptionally(cause)
+                }
+            }
+        }
+
+        createWebSocketsClient().webSocket("/ws") {
+            send("Hello")
+            send("World")
+            close()
+        }
+        assertEquals(listOf("Hello", "World"), withTimeout(10.seconds) { messages.await() })
+    }
+
+    @Test
+    fun `WebSocket session cancel from handler closes connection normally`() = testApplication {
+        install(WebSockets)
+        routing {
+            webSocket("/ws") {
+                cancel()
+                awaitCancellation()
+            }
+        }
+
+        createWebSocketsClient().webSocket("/ws") {
+            withTimeout(10.seconds) {
+                for (frame in incoming) fail("Unexpected frame: $frame")
+                assertEquals(CloseReason.Codes.NORMAL, closeReason.await()?.knownReason)
+            }
         }
     }
 }

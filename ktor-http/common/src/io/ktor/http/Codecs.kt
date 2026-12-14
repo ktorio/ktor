@@ -212,7 +212,7 @@ private fun String.decodeScan(start: Int, end: Int, plusIsSpace: Boolean, charse
             return decodeImpl(start, end, index, plusIsSpace, charset)
         }
     }
-    return if (start == 0 && end == length) toString() else substring(start, end)
+    return if (start == 0 && end == length) this else substring(start, end)
 }
 
 private fun CharSequence.decodeImpl(

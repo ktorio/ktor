@@ -1,10 +1,9 @@
 /*
- * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.network.sockets.tests
 
-import io.ktor.network.selector.*
 import io.ktor.network.sockets.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.CancellationException
@@ -263,33 +262,24 @@ class TCPSocketTest {
 
     @Test
     fun testAwaitClosedDoesNotDeadLock() = testSockets { selector ->
-        val address = InetSocketAddress("127.0.0.1", 0)
-        val serverSocket = aSocket(SelectorManager(Dispatchers.Default)).tcp().bind(address)
+        val tcp = aSocket(selector).tcp()
+        tcp.bind("127.0.0.1", port = 0).use { server ->
+            repeat(256) {
+                val client = tcp.connect(server.localAddress)
+                val accepted = server.accept()
+                client.openWriteChannel(autoFlush = true)
 
-        val serverJob = launch {
-            while (isActive) {
-                ensureActive()
-                serverSocket.accept().close()
+                withTimeoutOrNull(2.seconds) {
+                    client.close()
+                    client.awaitClosed()
+                } ?: fail("Dead lock while closing a socket")
+
+                // Finish closing before the next connect:
+                // on Windows, connect() can fail spuriously while another socket is being closed.
+                accepted.close()
+                accepted.socketContext.join()
             }
         }
-
-        val resolvedAddress = serverSocket.localAddress
-        repeat(256) {
-            val socket = aSocket(selector).tcp().connect(resolvedAddress)
-            socket.openWriteChannel(autoFlush = true)
-
-            try {
-                withTimeout(2000) {
-                    socket.close()
-                    socket.awaitClosed()
-                }
-            } catch (cause: TimeoutCancellationException) {
-                fail("Dead lock while closing a socket", cause)
-            }
-        }
-
-        serverJob.cancelAndJoin()
-        serverSocket.close()
     }
 
     @Test

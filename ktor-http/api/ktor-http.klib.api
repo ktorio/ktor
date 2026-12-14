@@ -287,6 +287,16 @@ final class io.ktor.http.auth/SignatureAlgorithm { // io.ktor.http.auth/Signatur
             final fun <get-ECDSA_SHA_384>(): io.ktor.http.auth/SignatureAlgorithm // io.ktor.http.auth/SignatureAlgorithm.Companion.ECDSA_SHA_384.<get-ECDSA_SHA_384>|<get-ECDSA_SHA_384>(){}[0]
         final val ECDSA_SHA_512 // io.ktor.http.auth/SignatureAlgorithm.Companion.ECDSA_SHA_512|{}ECDSA_SHA_512[0]
             final fun <get-ECDSA_SHA_512>(): io.ktor.http.auth/SignatureAlgorithm // io.ktor.http.auth/SignatureAlgorithm.Companion.ECDSA_SHA_512.<get-ECDSA_SHA_512>|<get-ECDSA_SHA_512>(){}[0]
+        final val ED25519 // io.ktor.http.auth/SignatureAlgorithm.Companion.ED25519|{}ED25519[0]
+            final fun <get-ED25519>(): io.ktor.http.auth/SignatureAlgorithm // io.ktor.http.auth/SignatureAlgorithm.Companion.ED25519.<get-ED25519>|<get-ED25519>(){}[0]
+        final val EDDSA // io.ktor.http.auth/SignatureAlgorithm.Companion.EDDSA|{}EDDSA[0]
+            final fun <get-EDDSA>(): io.ktor.http.auth/SignatureAlgorithm // io.ktor.http.auth/SignatureAlgorithm.Companion.EDDSA.<get-EDDSA>|<get-EDDSA>(){}[0]
+        final val RSA_PSS_SHA_256 // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_PSS_SHA_256|{}RSA_PSS_SHA_256[0]
+            final fun <get-RSA_PSS_SHA_256>(): io.ktor.http.auth/SignatureAlgorithm // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_PSS_SHA_256.<get-RSA_PSS_SHA_256>|<get-RSA_PSS_SHA_256>(){}[0]
+        final val RSA_PSS_SHA_384 // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_PSS_SHA_384|{}RSA_PSS_SHA_384[0]
+            final fun <get-RSA_PSS_SHA_384>(): io.ktor.http.auth/SignatureAlgorithm // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_PSS_SHA_384.<get-RSA_PSS_SHA_384>|<get-RSA_PSS_SHA_384>(){}[0]
+        final val RSA_PSS_SHA_512 // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_PSS_SHA_512|{}RSA_PSS_SHA_512[0]
+            final fun <get-RSA_PSS_SHA_512>(): io.ktor.http.auth/SignatureAlgorithm // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_PSS_SHA_512.<get-RSA_PSS_SHA_512>|<get-RSA_PSS_SHA_512>(){}[0]
         final val RSA_SHA_256 // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_SHA_256|{}RSA_SHA_256[0]
             final fun <get-RSA_SHA_256>(): io.ktor.http.auth/SignatureAlgorithm // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_SHA_256.<get-RSA_SHA_256>|<get-RSA_SHA_256>(){}[0]
         final val RSA_SHA_384 // io.ktor.http.auth/SignatureAlgorithm.Companion.RSA_SHA_384|{}RSA_SHA_384[0]
@@ -367,6 +377,17 @@ final class io.ktor.http.content/EntityTagVersion : io.ktor.http.content/Version
 
         final fun parse(kotlin/String): kotlin.collections/List<io.ktor.http.content/EntityTagVersion> // io.ktor.http.content/EntityTagVersion.Companion.parse|parse(kotlin.String){}[0]
         final fun parseSingle(kotlin/String): io.ktor.http.content/EntityTagVersion // io.ktor.http.content/EntityTagVersion.Companion.parseSingle|parseSingle(kotlin.String){}[0]
+    }
+}
+
+final class io.ktor.http.content/FormFieldLimitExceededException : kotlinx.io/IOException { // io.ktor.http.content/FormFieldLimitExceededException|null[0]
+    final val fieldName // io.ktor.http.content/FormFieldLimitExceededException.fieldName|{}fieldName[0]
+        final fun <get-fieldName>(): kotlin/String? // io.ktor.http.content/FormFieldLimitExceededException.fieldName.<get-fieldName>|<get-fieldName>(){}[0]
+    final val headers // io.ktor.http.content/FormFieldLimitExceededException.headers|{}headers[0]
+        final fun <get-headers>(): io.ktor.http/Headers // io.ktor.http.content/FormFieldLimitExceededException.headers.<get-headers>|<get-headers>(){}[0]
+
+    final object Companion { // io.ktor.http.content/FormFieldLimitExceededException.Companion|null[0]
+        final fun from(io.ktor.http/Headers, kotlin/Throwable? = ...): io.ktor.http.content/FormFieldLimitExceededException // io.ktor.http.content/FormFieldLimitExceededException.Companion.from|from(io.ktor.http.Headers;kotlin.Throwable?){}[0]
     }
 }
 
@@ -2021,6 +2042,7 @@ final fun io.ktor.http.auth/parseAuthorizationHeaders(kotlin/String): kotlin.col
 final fun io.ktor.http.content/EntityTagVersion(kotlin/String): io.ktor.http.content/EntityTagVersion // io.ktor.http.content/EntityTagVersion|EntityTagVersion(kotlin.String){}[0]
 final fun io.ktor.http.websocket/websocketServerAccept(kotlin/String): kotlin/String // io.ktor.http.websocket/websocketServerAccept|websocketServerAccept(kotlin.String){}[0]
 final fun io.ktor.http/ParametersBuilder(kotlin/Int = ...): io.ktor.http/ParametersBuilder // io.ktor.http/ParametersBuilder|ParametersBuilder(kotlin.Int){}[0]
+final fun io.ktor.http/QueryString(kotlin/String, kotlin/Boolean = ..., kotlin/Int = ...): io.ktor.http/Parameters // io.ktor.http/QueryString|QueryString(kotlin.String;kotlin.Boolean;kotlin.Int){}[0]
 final fun io.ktor.http/URLBuilder(io.ktor.http/URLBuilder): io.ktor.http/URLBuilder // io.ktor.http/URLBuilder|URLBuilder(io.ktor.http.URLBuilder){}[0]
 final fun io.ktor.http/URLBuilder(io.ktor.http/Url): io.ktor.http/URLBuilder // io.ktor.http/URLBuilder|URLBuilder(io.ktor.http.Url){}[0]
 final fun io.ktor.http/URLBuilder(kotlin/String): io.ktor.http/URLBuilder // io.ktor.http/URLBuilder|URLBuilder(kotlin.String){}[0]

@@ -16,6 +16,9 @@ import io.ktor.utils.io.*
 
 private val ALLOWED_FOR_REDIRECT: Set<HttpMethod> = setOf(HttpMethod.Get, HttpMethod.Head)
 
+private val CROSS_AUTHORITY_REDIRECT_STRIPPED_HEADERS: Set<String> =
+    setOf(HttpHeaders.Authorization, HttpHeaders.Cookie)
+
 private val LOGGER = KtorSimpleLogger("io.ktor.client.plugins.HttpRedirect")
 
 /**
@@ -25,6 +28,11 @@ private val LOGGER = KtorSimpleLogger("io.ktor.client.plugins.HttpRedirect")
  */
 public val HttpResponseRedirectEvent: EventDefinition<HttpResponse> = EventDefinition()
 
+/**
+ * A configuration for the [HttpRedirect] plugin.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.HttpRedirectConfig)
+ */
 @KtorDsl
 public class HttpRedirectConfig {
 
@@ -67,7 +75,7 @@ public val HttpRedirect: ClientPlugin<HttpRedirectConfig> = createClientPlugin(
         while (true) {
             // Protocol/authority of the current hop
             val previousProtocol = call.request.url.protocol
-            val previousAuthority = call.request.url.authority
+            val previousAuthority = requestBuilder.url.authority
             if (!call.response.status.isRedirect()) return call
 
             val location = call.response.headers[HttpHeaders.Location]
@@ -86,6 +94,10 @@ public val HttpRedirect: ClientPlugin<HttpRedirectConfig> = createClientPlugin(
                 takeFromWithExecutionContext(requestBuilder)
                 url.parameters.clear()
                 url.takeFrom(location)
+                // A reference without a path keeps the request path as is (RFC 3986, section 5.2.2).
+                if (location.substringBefore('#').substringBefore('?').isNotEmpty()) {
+                    url.encodedPathSegments = url.encodedPathSegments.removeDotSegments()
+                }
 
                 // Disallow redirect with a security downgrade.
                 if (!allowHttpsDowngrade && previousProtocol.isSecure() && !url.protocol.isSecure()) {
@@ -94,9 +106,9 @@ public val HttpRedirect: ClientPlugin<HttpRedirectConfig> = createClientPlugin(
                 }
 
                 if (previousAuthority != url.authority) {
-                    headers.remove(HttpHeaders.Authorization)
+                    CROSS_AUTHORITY_REDIRECT_STRIPPED_HEADERS.forEach { headers.remove(it) }
                     LOGGER.trace {
-                        "Removing Authorization header for cross-authority redirect: " +
+                        "Removing credential headers for cross-authority redirect: " +
                             "$previousAuthority -> ${url.buildString()}"
                     }
                 }
@@ -124,4 +136,29 @@ private fun HttpStatusCode.isRedirect(): Boolean = when (value) {
     HttpStatusCode.SeeOther.value -> true
 
     else -> false
+}
+
+/**
+ * Removes `.` and `..` segments from the path of a resolved redirect target (RFC 3986, section 5.2.4).
+ * The path is absolute even when it was built without a leading empty segment, so one is added for the root.
+ * The root is kept, so `..` cannot go above it.
+ */
+private fun List<String>.removeDotSegments(): List<String> {
+    if (none { it == "." || it == ".." }) return this
+    val segments = if (firstOrNull() == "") this else listOf("") + this
+    val output = ArrayList<String>(segments.size)
+    segments.forEachIndexed { index, segment ->
+        val isLast = index == segments.lastIndex
+        when (segment) {
+            "." -> if (isLast) output.add("")
+
+            ".." -> {
+                if (output.size > 1) output.removeAt(output.lastIndex)
+                if (isLast) output.add("")
+            }
+
+            else -> output.add(segment)
+        }
+    }
+    return output
 }

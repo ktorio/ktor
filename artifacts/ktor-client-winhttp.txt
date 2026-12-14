@@ -1,0 +1,2 @@
+io.ktor:ktor-client-winhttp-mingwx64/.klib,.module,.pom,cinterop-winhttp.klib,javadoc.jar,sources.jar
+io.ktor:ktor-client-winhttp/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

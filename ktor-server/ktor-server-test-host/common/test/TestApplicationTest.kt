@@ -27,6 +27,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.runTest
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class TestApplicationTest {
@@ -241,6 +242,22 @@ class TestApplicationTest {
         assertEquals(true, applicationCalled)
         assertEquals(true, applicationStarted)
         assertEquals(true, externalServicesRoutingCalled)
+    }
+
+    @Test
+    fun `stop emits ApplicationStopping once`() = testApplication {
+        var stoppingEvents = 0
+        application {
+            monitor.subscribe(ApplicationStopping) {
+                stoppingEvents++
+            }
+        }
+
+        startApplication()
+        testApplication.stop()
+        testApplication.stop()
+
+        assertEquals(1, stoppingEvents)
     }
 
     @Test
@@ -558,42 +575,49 @@ class TestApplicationTest {
     }
 
     @Test
-    fun testValidHandlerContextWhenStreaming() = testApplication {
-        val scope = CoroutineScope(Dispatchers.Default)
-
+    fun testWriteChannelContentIsWrittenBeforeRespondReturns() = testApplication {
         routing {
-            get {
-                val context = currentCoroutineContext()
-                scope.launch {
-                    assertEquals("request", context[CoroutineName]?.name)
-                }
-                call.respondText { "OK" }
-            }
-
-            get("/stream") {
-                call.respondBytesWriter {
-                    val context = currentCoroutineContext()
-                    scope.launch {
-                        assertEquals("request", context[CoroutineName]?.name)
+            get("/") {
+                var released = false
+                call.respond(object : OutgoingContent.WriteChannelContent() {
+                    override suspend fun writeTo(channel: ByteWriteChannel) {
+                        delay(50.milliseconds)
+                        channel.writeStringUtf8(if (released) "released" else "body")
                     }
+                })
+                released = true
+            }
+        }
 
-                    repeat(3) {
-                        val msg = "Test $it"
-                        writeStringUtf8(msg + "\n")
+        assertEquals("body", client.get("/").bodyAsText())
+    }
+
+    @Test
+    fun testValidHandlerContextWhenStreaming() = testApplication {
+        val writerStopped = CompletableDeferred<Unit>()
+        routing {
+            get("/stream") {
+                withContext(MyElement("stream")) {
+                    call.respondBytesWriter {
+                        assertEquals("request", currentCoroutineContext()[CoroutineName]?.name)
+                        assertEquals("stream", currentCoroutineContext()[MyElement]?.data)
+                        writeStringUtf8("ready\n")
                         flush()
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            writerStopped.complete(Unit)
+                        }
                     }
                 }
             }
         }
 
-        client.get("/")
-
-        client.prepareGet("/stream").execute { response ->
-            val channel = response.bodyAsChannel()
-
-            while (!channel.isClosedForRead) {
-                channel.readLine() ?: break
+        withTimeout(5.seconds) {
+            client.prepareGet("/stream").execute { response ->
+                assertEquals("ready", response.bodyAsChannel().readLineStrict())
             }
+            writerStopped.await()
         }
     }
 

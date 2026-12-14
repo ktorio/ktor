@@ -10,6 +10,7 @@ import io.ktor.util.reflect.*
 import io.ktor.utils.io.*
 import io.ktor.websocket.*
 import io.ktor.websocket.serialization.*
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Represents a server-side web socket session
@@ -114,8 +115,10 @@ public suspend inline fun <reified T> WebSocketServerSession.receiveDeserialized
 internal fun WebSocketSession.toServerSession(call: ApplicationCall): WebSocketServerSession =
     DelegatedWebSocketServerSession(call, this)
 
-internal fun DefaultWebSocketSession.toServerSession(call: ApplicationCall): DefaultWebSocketServerSession =
-    DelegatedDefaultWebSocketServerSession(call, this)
+internal fun DefaultWebSocketSession.toServerSession(
+    call: ApplicationCall,
+    coroutineContext: CoroutineContext,
+): DefaultWebSocketServerSession = DelegatedDefaultWebSocketServerSession(call, this, coroutineContext)
 
 private class DelegatedWebSocketServerSession(
     override val call: ApplicationCall,
@@ -124,5 +127,6 @@ private class DelegatedWebSocketServerSession(
 
 private class DelegatedDefaultWebSocketServerSession(
     override val call: ApplicationCall,
-    val delegate: DefaultWebSocketSession
+    val delegate: DefaultWebSocketSession,
+    override val coroutineContext: CoroutineContext,
 ) : DefaultWebSocketServerSession, DefaultWebSocketSession by delegate

@@ -4,7 +4,6 @@
 
 package io.ktor.client.webrtc
 
-import io.ktor.utils.io.InternalAPI
 import js.buffer.ArrayBuffer
 import js.buffer.toByteArray
 import js.typedarrays.toInt8Array
@@ -15,7 +14,6 @@ import web.buffer.BinaryType
 import web.buffer.arraybuffer
 import web.buffer.blob
 import web.rtc.RTCDataChannel
-import kotlin.js.ExperimentalWasmJsInterop
 import kotlin.js.JsString
 
 /**
@@ -28,8 +26,9 @@ import kotlin.js.JsString
 public class JsWebRtcDataChannel(
     internal val channel: RTCDataChannel,
     private val coroutineScope: CoroutineScope,
+    eventsEmitter: WebRtcConnectionEventsEmitter,
     receiveOptions: DataChannelReceiveOptions
-) : WebRtcDataChannel(receiveOptions) {
+) : WebRtcDataChannel(eventsEmitter, receiveOptions) {
 
     override val id: Int?
         get() = channel.id?.let { if (it >= 0) it.toInt() else null }
@@ -66,13 +65,11 @@ public class JsWebRtcDataChannel(
         throw WebRtc.DataChannelClosedException("Data channel '$label' cannot send.")
     }
 
-    @OptIn(InternalAPI::class)
     override suspend fun send(text: String) {
         requireOpen()
         withIOException { channel.send(text) }
     }
 
-    @OptIn(InternalAPI::class)
     override suspend fun send(bytes: ByteArray) {
         requireOpen()
         withIOException { channel.send(bytes.toInt8Array()) }
@@ -87,8 +84,7 @@ public class JsWebRtcDataChannel(
         channel.close()
     }
 
-    @OptIn(ExperimentalWasmJsInterop::class)
-    internal fun setupEvents(eventsEmitter: WebRtcConnectionEventsEmitter) {
+    internal fun setupEvents() {
         channel.onopen = eventHandler(coroutineScope) {
             eventsEmitter.emitDataChannelEvent(DataChannelEvent.Open(this))
         }
@@ -98,22 +94,22 @@ public class JsWebRtcDataChannel(
         }
 
         channel.onmessage = eventHandler(coroutineScope) { e ->
-            when {
-                e.data is JsString -> {
-                    emitMessage(WebRtc.DataChannel.Message.Text(e.data.toString()))
-                }
+            val message = when {
+                e.data is JsString -> WebRtc.DataChannel.Message.Text(e.data.toString())
 
                 channel.binaryType == BinaryType.arraybuffer -> {
-                    emitMessage(WebRtc.DataChannel.Message.Binary((e.data as ArrayBuffer).toByteArray()))
+                    val data = (e.data as ArrayBuffer).toByteArray()
+                    WebRtc.DataChannel.Message.Binary(data)
                 }
 
                 channel.binaryType == BinaryType.blob -> {
                     val buffer = (e.data as Blob).arrayBuffer()
-                    emitMessage(WebRtc.DataChannel.Message.Binary(buffer.toByteArray()))
+                    WebRtc.DataChannel.Message.Binary(buffer.toByteArray())
                 }
 
                 else -> error("Received message of unknown type: ${e.data}")
             }
+            emitMessage(message)
         }
 
         channel.onclose = eventHandler(coroutineScope) { _ ->

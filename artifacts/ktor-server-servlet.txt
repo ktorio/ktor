@@ -1,0 +1,2 @@
+io.ktor:ktor-server-servlet-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-servlet/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

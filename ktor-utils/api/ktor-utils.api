@@ -34,6 +34,7 @@ public final class io/ktor/util/Attributes$DefaultImpls {
 public final class io/ktor/util/AttributesJvmKt {
 	public static final fun Attributes (Z)Lio/ktor/util/Attributes;
 	public static synthetic fun Attributes$default (ZILjava/lang/Object;)Lio/ktor/util/Attributes;
+	public static final fun readMostlyAttributes ()Lio/ktor/util/Attributes;
 }
 
 public final class io/ktor/util/AttributesKt {
@@ -103,7 +104,9 @@ public final class io/ktor/util/CaseInsensitiveSet : java/util/Set, kotlin/jvm/i
 	public final fun contains (Ljava/lang/Object;)Z
 	public fun contains (Ljava/lang/String;)Z
 	public fun containsAll (Ljava/util/Collection;)Z
+	public fun equals (Ljava/lang/Object;)Z
 	public fun getSize ()I
+	public fun hashCode ()I
 	public fun isEmpty ()Z
 	public fun iterator ()Ljava/util/Iterator;
 	public final fun remove (Ljava/lang/Object;)Z
@@ -113,6 +116,7 @@ public final class io/ktor/util/CaseInsensitiveSet : java/util/Set, kotlin/jvm/i
 	public final fun size ()I
 	public fun toArray ()[Ljava/lang/Object;
 	public fun toArray ([Ljava/lang/Object;)[Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/ktor/util/CharsetKt {

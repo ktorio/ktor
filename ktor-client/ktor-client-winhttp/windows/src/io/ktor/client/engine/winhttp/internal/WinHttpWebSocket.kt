@@ -4,6 +4,7 @@
 
 package io.ktor.client.engine.winhttp.internal
 
+import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.utils.io.InternalAPI
 import io.ktor.utils.io.core.*
 import io.ktor.utils.io.pool.*
@@ -20,6 +21,9 @@ import platform.winhttp.*
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+// The WebSocket protocol limit in bytes of UTF-8
+private const val MAX_CLOSE_REASON_LENGTH = 123
 
 private object WinHttpWebSocketBuffer {
     val BinaryMessage = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE
@@ -46,11 +50,15 @@ internal class WinHttpWebSocket(
     private val _outgoing = Channel.from<Frame>(channelsConfig.outgoing)
     override var masking: Boolean
         get() = true
-        set(_) {}
+        set(value) {
+            if (!value) throw WebSocketException("Masking switch is not supported in WinHttp engine.")
+        }
 
-    override var maxFrameSize: Long
-        get() = Long.MAX_VALUE
-        set(_) {}
+    /**
+     * Not enforced here: incoming frames don't match frames on the wire.
+     * [DefaultWebSocketSessionImpl] enforces it on reassembled messages.
+     */
+    override var maxFrameSize: Long = Long.MAX_VALUE
 
     override val incoming: ReceiveChannel<Frame>
         get() = _incoming
@@ -151,8 +159,9 @@ internal class WinHttpWebSocket(
             }
 
             WinHttpWebSocketBuffer.Close -> {
-                val data = readBuffer.copyOf(status.size)
-                _incoming.send(Frame.Close(data))
+                // A close message carries no payload in the receive buffer: the status and reason must be queried
+                val closeReason = queryCloseReason()
+                _incoming.send(closeReason?.let { Frame.Close(it) } ?: Frame.Close(readBuffer.copyOf(status.size)))
             }
         }
     }
@@ -236,36 +245,36 @@ internal class WinHttpWebSocket(
         }
     }
 
-    private fun onDisconnect() = memScoped {
-        if (closed.value) return@memScoped
-
-        val status = alloc<UShortVar>()
-        val reason = allocArray<ShortVar>(123)
-        val reasonLengthConsumed = alloc<UIntVar>()
+    private fun onDisconnect() {
+        if (closed.value) return
 
         try {
-            if (WinHttpWebSocketQueryCloseStatus(
-                    hWebSocket,
-                    status.ptr,
-                    null,
-                    0.convert(),
-                    reasonLengthConsumed.ptr
-                ) != 0u
-            ) {
-                return@memScoped
-            }
-
-            _incoming.trySend(
-                Frame.Close(
-                    CloseReason(
-                        code = status.value.convert<Short>(),
-                        message = reason.toKStringFromUtf16()
-                    )
-                )
-            )
+            queryCloseReason()?.let { _incoming.trySend(Frame.Close(it)) }
         } finally {
             socketJob.complete()
         }
+    }
+
+    private fun queryCloseReason(): CloseReason? = memScoped {
+        val status = alloc<UShortVar>()
+        val reason = allocArray<ByteVar>(MAX_CLOSE_REASON_LENGTH)
+        val reasonLengthConsumed = alloc<UIntVar>()
+
+        if (WinHttpWebSocketQueryCloseStatus(
+                hWebSocket,
+                status.ptr,
+                reason,
+                MAX_CLOSE_REASON_LENGTH.convert(),
+                reasonLengthConsumed.ptr
+            ) != 0u
+        ) {
+            return@memScoped null
+        }
+
+        CloseReason(
+            code = status.value.convert<Short>(),
+            message = reason.readBytes(reasonLengthConsumed.value.toInt()).decodeToString()
+        )
     }
 
     override suspend fun flush() = Unit

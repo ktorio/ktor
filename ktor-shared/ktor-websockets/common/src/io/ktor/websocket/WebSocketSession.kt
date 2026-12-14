@@ -4,6 +4,7 @@
 
 package io.ktor.websocket
 
+import io.ktor.utils.io.InternalAPI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -23,16 +24,33 @@ public interface WebSocketSession : CoroutineScope {
      * Note that changing this flag on the fly could be applied to the messages already sent (enqueued earlier)
      * as the sending pipeline works asynchronously.
      *
+     * According to RFC 6455 section 5.1, a client must mask all frames it sends,
+     * and a server must not mask any frames it sends.
+     *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketSession.masking)
      */
     public var masking: Boolean
 
     /**
-     * Specifies the frame size limit. A connection will be closed if violated.
+     * Specifies the frame size limit in bytes. A connection will be closed if violated.
+     *
+     * In case a message is fragmented, the limit applies to the total size of the frames of a fragmented message.
+     * The limit applies to the incoming data before any possible decompression.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketSession.maxFrameSize)
      */
     public var maxFrameSize: Long
+
+    /**
+     *  If this method returns `true`, the session checks that total max message size is below [maxFrameSize].
+     *
+     *  Wrapping the session into [DefaultWebSocketSession] will add additional checks on the message size
+     *  only if this method returns `false`.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketSession.checksMaxMessageSize)
+     */
+    @InternalAPI
+    public fun checksMaxMessageSize(): Boolean = false
 
     /**
      * An incoming frames channel.

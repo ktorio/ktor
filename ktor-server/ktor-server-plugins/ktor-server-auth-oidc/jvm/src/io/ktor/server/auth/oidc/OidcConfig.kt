@@ -172,8 +172,8 @@ public class OidcProviderConfig internal constructor(
     /**
      * Enables resource-server Bearer authentication for this provider.
      *
-     * Configuring [bearer] enables JWT Bearer ([OidcProvider.jwtBearer]) and requires non-empty
-     * [OidcBearerConfig.audience]. Nested [OidcBearerConfig.introspection] additionally enables
+     * Configuring [bearer] enables JWT Bearer ([OidcProvider.jwtBearer]) and requires [OidcBearerConfig.audience] to be
+     * a non-empty set or explicitly `null`. Nested [OidcBearerConfig.introspection] additionally enables
      * introspection Bearer.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.oidc.OidcProviderConfig.bearer)
@@ -294,7 +294,11 @@ public class OidcJwtConfig internal constructor() {
      * Accepted JWT signing algorithms.
      *
      * When `null`, ID tokens use the provider discovery `id_token_signing_alg_values_supported` value when present.
-     * JWT access tokens keep the default RSA/EC verification behavior unless this set is configured explicitly.
+     * JWT access tokens accept any supported algorithm unless this set is configured explicitly.
+     *
+     * Supported algorithms are RSA (`RS256`, `RS384`, `RS512`), RSASSA-PSS (`PS256`, `PS384`, `PS512`),
+     * ECDSA (`ES256`, `ES384`, `ES512`), and EdDSA with the Ed25519 curve (`EdDSA`, `Ed25519`).
+     * RSASSA-PSS requires JDK 11+ and Ed25519 requires JDK 15+, unless a JCA provider supporting them is installed.
      *
      * `none` and HMAC algorithms are never accepted.
      *
@@ -390,8 +394,9 @@ public class OidcJwtConfig internal constructor() {
         }
         allowedAlgorithms?.forEach { algorithm ->
             require(algorithm.jwaName != null) {
-                "jwt { allowedAlgorithms = ... } supports only RSA and EC JWA signature algorithms"
+                "jwt { allowedAlgorithms = ... } supports only JWA signature algorithms, got ${algorithm.name}"
             }
+            require(algorithm.isAvailableInJvm()) { algorithm.unavailableMessage() }
         }
     }
 }
@@ -399,7 +404,7 @@ public class OidcJwtConfig internal constructor() {
 /**
  * Access-token verification policy for resource-server Bearer authentication.
  *
- * Configuring [OidcProviderConfig.bearer] enables JWT Bearer authentication and requires non-empty [audience].
+ * Configuring [OidcProviderConfig.bearer] enables JWT Bearer authentication and requires [audience] to be configured.
  * Nested [introspection] additionally enables introspection Bearer authentication for opaque or JWT-formatted tokens.
  *
  * Bearer audiences are resource identifiers for this server. They are independent of OAuth [OidcOAuthConfig.clientId],
@@ -409,7 +414,7 @@ public class OidcJwtConfig internal constructor() {
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.oidc.OidcBearerConfig)
  *
- * @property audience accepted resource identifiers. Access tokens must include at least one value from this set.
+ * @property audience accepted resource identifiers, or `null` to skip audience validation.
  * @property tokenExtractor custom token extractor shared by JWT and introspection Bearer schemes.
  */
 @ExperimentalKtorApi
@@ -417,10 +422,11 @@ public class OidcJwtConfig internal constructor() {
 public class OidcBearerConfig internal constructor() {
     /**
      * Expected resource identifiers. Access tokens must include at least one of these audiences.
+     * Must be a non-empty set or `null`. `null` explicitly opts out of audience validation.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.oidc.OidcBearerConfig.audience)
      */
-    public var audience: Set<String> = emptySet()
+    public var audience: Set<String>? = emptySet()
 
     /**
      * Custom token extractor for Bearer authentication.
@@ -446,8 +452,9 @@ public class OidcBearerConfig internal constructor() {
     internal var introspectionConfig: OidcTokenIntrospectionConfig? = null
 
     internal fun validate() {
-        require(audience.isNotEmpty()) {
-            "bearer { audience = ... } must be configured with at least one audience"
+        require(audience?.isNotEmpty() != false) {
+            "bearer { audience = ... } must be configured with at least one audience, " +
+                "or set to null to explicitly skip audience validation"
         }
         introspectionConfig?.validate()
     }
@@ -637,7 +644,7 @@ public class OidcOAuthConfig internal constructor(
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.oidc.OidcOAuthConfig.stateEncryptionKey)
      */
-    public var stateEncryptionKey: OidcStateEncryptionKey? = null
+    public var stateEncryptionKey: AuthenticationStateEncryptionKey? = null
 
     /**
      * Code challenge method used for PKCE (RFC 7636) during the authorization code flow.

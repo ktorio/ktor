@@ -6,11 +6,14 @@
 
 package io.ktor.server.auth.oidc
 
+import com.auth0.jwt.JWT
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.auth.*
 import io.ktor.server.auth.oidc.utils.*
 import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import io.ktor.server.testing.*
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
@@ -23,6 +26,62 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 
 class OidcSessionRoutesTest {
+
+    @Test
+    fun `several providers with sessions can be registered in one application`() = testApplication {
+        val keys = testRsaKeys
+        val idTokensByState = ConcurrentHashMap<String, String>()
+        openIdProvider(keys, idTokensByState)
+
+        val client = discoveryClient()
+        application {
+            val oidc = install(Oidc) {
+                httpClient = client
+                discoveryRefreshInterval = ZERO
+            }
+            val auth0 = oidc.identityProvider("auth0") {
+                testIssuer(metadata = browserFlowMetadata())
+                jwt(keys)
+                oauth {
+                    clientId = "client-id"
+                    clientSecret = "client-secret"
+                    onAuthenticated { call.respondText("signed in") }
+                    sessions {
+                        name = OIDC_TEST_SESSION_NAME
+                        cookie { cookie.secure = false }
+                        disableCsrfProtection()
+                    }
+                }
+            }
+            val okta = oidc.identityProvider("okta") {
+                testIssuer("https://okta.example.com")
+                oauth {
+                    clientId = "client-id"
+                    clientSecret = "client-secret"
+                    sessions {
+                        cookie { cookie.secure = false }
+                        disableCsrfProtection()
+                    }
+                }
+            }
+
+            routing {
+                authenticateWith(auth0.session) {
+                    get("/me") { call.respondText(call.principal.userInfo.subject) }
+                }
+                authenticateWith(okta.session) {
+                    get("/okta/me") { call.respondText(call.principal.userInfo.subject) }
+                }
+            }
+        }
+
+        val browser = noRedirectsClient()
+        val cookie = browser.signInWithIdToken(idTokensByState, keys)
+
+        browser.assertMe(cookie, HttpStatusCode.OK, "session-user")
+        val oktaResponse = browser.get("/okta/me") { header(HttpHeaders.Cookie, cookie) }
+        assertEquals(HttpStatusCode.Unauthorized, oktaResponse.status)
+    }
 
     @Test
     fun `auto refresh updates session before user route handler`() = testApplication {
@@ -240,6 +299,45 @@ class OidcSessionRoutesTest {
     }
 
     @Test
+    fun `auto refresh accepts refreshed id token repeating original nonce`() = testApplication {
+        val keys = testRsaKeys
+        val idTokensByState = ConcurrentHashMap<String, String>()
+        val refreshCalls = AtomicInteger()
+
+        openIdRefreshProvider(idTokensByState) {
+            val originalNonce = JWT.decode(idTokensByState.values.single()).getClaim("nonce").asString()
+            respondRefreshedIdToken(keys, refreshCalls = refreshCalls, nonce = originalNonce)
+        }
+        installSessionTestApp(keys) {
+            tokenRefreshStrategy = OidcTokenRefreshStrategy.Auto(beforeExpiry = 30.seconds)
+        }
+
+        val browser = noRedirectsClient()
+        val cookie = browser.signInWithIdToken(idTokensByState, keys, expiresIn = 10.seconds)
+
+        browser.assertMe(cookie, HttpStatusCode.OK, "refreshed-user")
+        assertEquals(1, refreshCalls.get())
+    }
+
+    @Test
+    fun `auto refresh keeps session when refreshed id token has different nonce`() = testApplication {
+        val keys = testRsaKeys
+        val idTokensByState = ConcurrentHashMap<String, String>()
+
+        openIdRefreshProvider(idTokensByState) {
+            respondRefreshedIdToken(keys, nonce = "different-nonce")
+        }
+        installSessionTestApp(keys) {
+            tokenRefreshStrategy = OidcTokenRefreshStrategy.Auto(beforeExpiry = 30.seconds)
+        }
+
+        val browser = noRedirectsClient()
+        val cookie = browser.signInWithIdToken(idTokensByState, keys, expiresIn = 10.seconds)
+
+        browser.assertMe(cookie, HttpStatusCode.OK, "session-user")
+    }
+
+    @Test
     fun `auto refresh clears expired session when refreshed response has no id token`() = testApplication {
         val keys = testRsaKeys
         val idTokensByState = ConcurrentHashMap<String, String>()
@@ -341,11 +439,11 @@ class OidcSessionRoutesTest {
             "missing id token" to { _: OpenIdTestKeys ->
                 TokenRefreshResponse(accessToken = "access-token-only", tokenType = "Bearer")
             },
-            "id token contains nonce" to { keys: OpenIdTestKeys ->
+            "id token nonce differs from original" to { keys: OpenIdTestKeys ->
                 TokenRefreshResponse(
                     accessToken = "access-token-2",
                     tokenType = "Bearer",
-                    idToken = keys.idToken(subject = "refreshed-user") {
+                    idToken = keys.idToken(subject = "session-user") {
                         audience = "client-id"
                         nonce = "unexpected-nonce"
                     },

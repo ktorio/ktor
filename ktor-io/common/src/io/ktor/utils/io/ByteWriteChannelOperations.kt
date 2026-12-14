@@ -84,14 +84,28 @@ public suspend fun ByteWriteChannel.writeFully(value: ByteArray, startIndex: Int
     flushIfNeeded()
 }
 
+@OptIn(InternalAPI::class, InternalIoApi::class)
 public suspend fun ByteWriteChannel.writeBuffer(source: RawSource) {
-    writePacket(source.buffered())
+    while (source.readAtMostTo(writeBuffer.buffer, CHANNEL_MAX_SIZE.toLong()) != -1L) {
+        flushIfNeeded()
+    }
 }
 
-@OptIn(InternalAPI::class)
+@OptIn(InternalAPI::class, InternalIoApi::class)
 public suspend fun ByteWriteChannel.writeBuffer(value: RawSource, length: Long) {
-    writeBuffer.write(value, length)
-    flushIfNeeded()
+    var remaining = length
+    val maxBuffer = CHANNEL_MAX_SIZE.toLong()
+    while (remaining > 0) {
+        val read = value.readAtMostTo(writeBuffer.buffer, minOf(remaining, maxBuffer))
+        if (read == -1L) {
+            throw EOFException(
+                "Source exhausted before reading $length bytes. " +
+                    "Only ${length - remaining} were read."
+            )
+        }
+        remaining -= read
+        flushIfNeeded()
+    }
 }
 
 @OptIn(InternalAPI::class)
