@@ -175,9 +175,7 @@ public suspend fun <T> HttpResponse.body(typeInfo: TypeInfo): T = call.bodyNulla
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.call.DoubleReceiveException)
  */
 
-public class DoubleReceiveException(call: HttpClientCall) : IllegalStateException() {
-    override val message: String = "Response already received: $call"
-}
+public class DoubleReceiveException(call: HttpClientCall) : IllegalStateException("Response already received: $call")
 
 /**
  * Exception representing fail of the response pipeline
@@ -186,11 +184,8 @@ public class DoubleReceiveException(call: HttpClientCall) : IllegalStateExceptio
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.call.ReceivePipelineException)
  */
 @Suppress("KDocMissingDocumentation")
-public class ReceivePipelineException(
-    public val request: HttpClientCall,
-    public val info: TypeInfo,
-    override val cause: Throwable
-) : IllegalStateException("Fail to run receive pipeline: $cause")
+public class ReceivePipelineException(public val request: HttpClientCall, public val info: TypeInfo, cause: Throwable) :
+    IllegalStateException("Fail to run receive pipeline: $cause", cause)
 
 /**
  * Exception represents the inability to find a suitable transformation for the received body from
@@ -204,8 +199,8 @@ public class NoTransformationFoundException(
     response: HttpResponse,
     from: KClass<*>,
     to: KClass<*>
-) : UnsupportedOperationException() {
-    override val message: String = """
+) : UnsupportedOperationException(
+    """
         Expected response body of the type '$to' but was '$from'
         In response from `${response.request.url}`
         Response status `${response.status}`
@@ -215,4 +210,4 @@ public class NoTransformationFoundException(
         You can read how to resolve NoTransformationFoundException at FAQ: 
         https://ktor.io/docs/faq.html#no-transformation-found-exception
     """.trimIndent()
-}
+)
