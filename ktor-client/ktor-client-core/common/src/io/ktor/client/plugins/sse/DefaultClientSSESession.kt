@@ -175,31 +175,29 @@ public class DefaultClientSSESession(
         }
 
     private suspend fun ByteReadChannel.parseEvent(): ServerSentEvent? {
-        val data = StringBuilder()
-        val comments = StringBuilder()
+        var data: CharSequence? = null
+        var comments: CharSequence? = null
         var eventType: String? = null
         var curRetry: Long? = null
         var lastEventId: String? = this@DefaultClientSSESession.lastEventId
 
-        var wasData = false
-        var wasComments = false
-
-        var line: String = readLineWithSave() ?: return null
-        while (line.isBlank()) {
+        var line: String
+        do {
             line = readLineWithSave() ?: return null
-        }
+        } while (line.isBlank())
 
         while (true) {
+            val value = line.fieldValue()
             when {
                 line.isBlank() -> {
                     this@DefaultClientSSESession.lastEventId = lastEventId
 
                     val event = ServerSentEvent(
-                        if (wasData) data.toText() else null,
+                        data?.toString(),
                         eventType,
                         lastEventId,
                         curRetry,
-                        if (wasComments) comments.toText() else null
+                        comments?.toString(),
                     )
 
                     if (!event.isEmpty()) {
@@ -207,49 +205,29 @@ public class DefaultClientSSESession(
                     }
                 }
 
-                line.startsWith(COLON) -> {
-                    wasComments = true
-                    comments.appendComment(line)
+                line.startsWith(COLON) -> comments = comments.joinLine(value)
+                line.isField("event") -> eventType = value
+                line.isField("data") -> data = data.joinLine(value)
+
+                line.isField("retry") -> {
+                    value.toLongOrNull()?.let {
+                        reconnectionTimeMillis = it
+                        curRetry = it
+                    }
                 }
 
-                else -> {
-                    val field = line.substringBefore(COLON)
-                    val value = line.substringAfter(COLON, missingDelimiterValue = "").removePrefix(SPACE)
-                    when (field) {
-                        "event" -> eventType = value
-
-                        "data" -> {
-                            wasData = true
-                            data.append(value).append(END_OF_LINE)
-                        }
-
-                        "retry" -> {
-                            value.toLongOrNull()?.let {
-                                reconnectionTimeMillis = it
-                                curRetry = it
-                            }
-                        }
-
-                        "id" -> if (!value.contains(NULL)) {
-                            lastEventId = value
-                        }
-                    }
+                line.isField("id") -> if (!value.contains(NULL)) {
+                    lastEventId = value
                 }
             }
             line = readLineWithSave() ?: return null
         }
     }
 
-    private fun StringBuilder.appendComment(comment: String) {
-        append(comment.removePrefix(COLON).removePrefix(SPACE)).append(END_OF_LINE)
-    }
-
     private suspend fun ByteReadChannel.readLineWithSave(): String? {
         return readLine(lineEnding = LineEnding.Lenient)
             ?.also(bodyBuffer::appendLine)
     }
-
-    private fun StringBuilder.toText() = toString().removeSuffix(END_OF_LINE)
 
     private fun ServerSentEvent.isEmpty() =
         data == null && id == null && event == null && retry == null && comments == null
@@ -262,3 +240,27 @@ public class DefaultClientSSESession(
 }
 
 private const val NULL = "\u0000"
+
+private fun String.isField(name: String): Boolean =
+    startsWith(name) && (length == name.length || this[name.length] == ':')
+
+/** Returns the part after the colon without the single leading space, or an empty string if there is no colon. */
+@OptIn(InternalAPI::class)
+private fun String.fieldValue(): String {
+    val colonIndex = indexOf(COLON)
+    if (colonIndex < 0) return ""
+
+    val valueIndex = colonIndex + 1
+    return substring(if (startsWith(SPACE, valueIndex)) valueIndex + 1 else valueIndex)
+}
+
+/**
+ * Joins lines with [END_OF_LINE]. The first line is returned as is, without copying it;
+ * the following lines are collected in a [StringBuilder].
+ */
+@OptIn(InternalAPI::class)
+private fun CharSequence?.joinLine(line: String): CharSequence = when (this) {
+    null -> line
+    is StringBuilder -> append(END_OF_LINE).append(line)
+    else -> StringBuilder(this).append(END_OF_LINE).append(line)
+}
