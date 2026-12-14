@@ -108,6 +108,9 @@ public abstract class OAuthFlowConfigBase internal constructor() {
     }
 
     internal fun buildProvider(name: String, callbackPath: String): OAuthAuthenticationProvider {
+        require(!callbackPath.hasTailcard()) {
+            "Callback path '$callbackPath' must not contain a tailcard parameter"
+        }
         val oauthClient = checkNotNull(this@OAuthFlowConfigBase.client)
         return OAuthAuthenticationProvider.Config(name, description).also { config ->
             config.client = oauthClient
@@ -133,9 +136,11 @@ public abstract class OAuthFlowConfigBase internal constructor() {
 
 private val CallbackPathPlaceholder = Regex("""\{([^}]+)}""")
 
+private fun String.hasTailcard() =
+    CallbackPathPlaceholder.findAll(this).any { it.value.endsWith("...}") }
+
 /**
  * A parameter that appears several times, as in `/a/{x}/b/{x}`, is filled in order.
- * A tailcard `{name...}` takes all values that are still unused.
  */
 private fun RoutingCall.resolveCallbackPath(callbackPath: String): String {
     val unusedValues = mutableMapOf<String, ArrayDeque<String>>()
@@ -150,9 +155,7 @@ private fun RoutingCall.resolveCallbackPath(callbackPath: String): String {
                 "the current request '${request.path()}'. Declare the same parameter in loginPath."
         }
 
-        val isTailcard = placeholder.value.endsWith("...}")
-        val count = if (isTailcard) values.size else 1
-        List(count) { values.removeFirst() }.joinToString("/") { it.encodeURLPathPart() }
+        values.removeFirst().encodeURLPathPart()
     }
 }
 
