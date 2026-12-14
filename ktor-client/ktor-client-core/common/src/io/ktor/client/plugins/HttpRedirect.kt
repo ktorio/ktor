@@ -99,8 +99,9 @@ public val HttpRedirect: ClientPlugin<HttpRedirectConfig> = createClientPlugin(
 
                 if (previousAuthority != url.authority) {
                     headers.remove(HttpHeaders.Authorization)
+                    headers.remove(HttpHeaders.ProxyAuthorization)
                     LOGGER.trace {
-                        "Removing Authorization header for cross-authority redirect: " +
+                        "Removing Authorization and Proxy-Authorization headers for cross-authority redirect: " +
                             "$previousAuthority -> ${url.buildString()}"
                     }
                 }
