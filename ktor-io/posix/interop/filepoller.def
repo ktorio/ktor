@@ -1,0 +1,2 @@
+package = io.ktor.io.interop.filepoller
+headers = ktor_file_poller.h

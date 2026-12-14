@@ -5,10 +5,17 @@
 package io.ktor.utils.io.files
 
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.InternalAPI
+import io.ktor.utils.io.RawSourceChannel
+import io.ktor.utils.io.ioDispatcher
 import kotlinx.io.files.FileSystem
 import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 
-internal actual fun FileSystem.supportsAsyncFileIo(): Boolean = false
+internal actual fun FileSystem.supportsAsyncFileIo(): Boolean =
+    this === SystemFileSystem && IoUringWorkerPool.isAvailable
 
+@OptIn(InternalAPI::class)
 internal actual fun FileSystem.byteReadChannelNative(path: Path): ByteReadChannel =
-    error("Asynchronous file I/O is not supported for $path")
+    IoUringWorkerPool.nextOrNull()?.let { IoUringByteReadChannel(path, it) }
+        ?: RawSourceChannel(source(path), ioDispatcher())

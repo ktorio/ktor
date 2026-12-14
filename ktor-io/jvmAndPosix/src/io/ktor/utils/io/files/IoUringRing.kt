@@ -143,15 +143,15 @@ internal class IoUringRing(
         }
         if (!shouldClose) return
 
+        driver.destroyRing(handle)
         failPending(-125)
         val buffers = synchronized(lock) { readBufferPool.toList().also { readBufferPool.clear() } }
         buffers.forEach(driver::free)
-        driver.destroyRing(handle)
     }
 
     fun acquireReadBuffer(size: Int): Long {
         val pooled = synchronized(lock) {
-            check(!closed) { "The io_uring ring has been closed" }
+            check(!closed) { "The async file ring has been closed" }
             readBufferPool.removeFirstOrNull()
         }
         return pooled ?: driver.allocate(size)

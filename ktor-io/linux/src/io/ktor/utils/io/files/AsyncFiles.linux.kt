@@ -15,17 +15,7 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import platform.posix.getenv
 
-private val driverOrNull: IoUringDriver? by lazy {
-    if (!ioUringEnabled()) {
-        null
-    } else {
-        runCatching {
-            val probe = CInteropIoUringDriver.createRing(8)
-            CInteropIoUringDriver.destroyRing(probe)
-            CInteropIoUringDriver
-        }.getOrNull()
-    }
-}
+private val driverOrNull: IoUringDriver? by lazy(::createDriver)
 
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun ioUringDriverOrNull(): IoUringDriver? = driverOrNull
@@ -45,4 +35,32 @@ private fun ioUringEnabled(): Boolean {
     val configuredValue = getenv("io.ktor.io.uring.enabled")?.toKString()
         ?: getenv("IO_KTOR_IO_URING_ENABLED")?.toKString()
     return !configuredValue.equals("false", ignoreCase = true)
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun createDriver(): IoUringDriver? {
+    val backend = AsyncFileBackend.parse(
+        getenv(AsyncFileBackend.PROPERTY_NAME)?.toKString()
+            ?: getenv("IO_KTOR_IO_FILES_BACKEND")?.toKString()
+    )
+    val legacyIoUringEnabled = ioUringEnabled()
+
+    fun available(driver: IoUringDriver): Boolean = runCatching {
+        val probe = driver.createRing(8)
+        driver.destroyRing(probe)
+    }.isSuccess
+
+    return when (backend) {
+        AsyncFileBackend.AUTO -> when {
+            legacyIoUringEnabled && available(CInteropIoUringDriver) -> CInteropIoUringDriver
+            available(CInteropPollerDriver) -> CInteropPollerDriver
+            else -> null
+        }
+
+        AsyncFileBackend.IO_URING -> CInteropIoUringDriver.takeIf { legacyIoUringEnabled && available(it) }
+
+        AsyncFileBackend.EPOLL -> CInteropPollerDriver.takeIf(::available)
+
+        AsyncFileBackend.KQUEUE, AsyncFileBackend.NONE -> null
+    }
 }

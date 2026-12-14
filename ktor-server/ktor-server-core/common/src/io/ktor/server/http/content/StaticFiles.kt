@@ -31,8 +31,8 @@ import kotlinx.io.files.SystemFileSystem
  * @return the route serving the files.
  */
 @ExperimentalKtorApi
-public fun Route.staticFiles(remotePath: String, localPath: Path): Route {
-    val compressedFiles = findCompressedEncodings(SystemFileSystem, localPath)
+public fun Route.staticFiles(remotePath: String, localPath: Path, fileSystem: FileSystem = SystemFileSystem): Route {
+    val compressedFiles = findCompressedEncodings(fileSystem, localPath)
     val compressedEncodings = compressedFiles.encodings
 
     return route(remotePath) {
@@ -59,14 +59,14 @@ public fun Route.staticFiles(remotePath: String, localPath: Path): Route {
                 val encodedPath = Path("$path.${encoding.extension}")
                 if (encodedPath !in compressedFiles.paths) continue
 
-                channel = openFileChannel(SystemFileSystem, encodedPath)
+                channel = fileSystem.openFileChannel(encodedPath)
                 if (channel != null) {
                     selectedEncoding = encoding
                     break
                 }
             }
 
-            val responseChannel = channel ?: openFileChannel(SystemFileSystem, path) ?: run {
+            val responseChannel = channel ?: fileSystem.openFileChannel(path) ?: run {
                 call.respond(HttpStatusCode.NotFound)
                 return@get
             }
@@ -165,9 +165,9 @@ private fun findCompressedEncodings(fileSystem: FileSystem, localPath: Path): Co
 }
 
 @OptIn(ExperimentalKtorApi::class)
-private suspend fun openFileChannel(fileSystem: FileSystem, path: Path): ByteReadChannel? {
+private suspend fun FileSystem.openFileChannel(path: Path): ByteReadChannel? {
     val channel = try {
-        fileSystem.byteReadChannel(path)
+        byteReadChannel(path)
     } catch (_: IOException) {
         return null
     }

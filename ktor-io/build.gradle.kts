@@ -18,6 +18,9 @@ fun libraryPath(target: String) = interopDir.resolve("lib/$target")
 
 kotlin {
     createCInterop("mutex", sourceSet = "posix")
+    createCInterop("filepoller", sourceSet = "posix") { _ ->
+        includeDirs(file("posix/interop/include"))
+    }
     createCInterop("liburing", sourceSet = "linux") { target ->
         includeDirs(includeDir)
         extraOpts("-libraryPath", libraryPath(target))
@@ -55,10 +58,15 @@ val ioUringJniTarget = providers.gradleProperty("vcpkg.target")
     .map { KonanTarget.predefinedTargets.getValue(it) }
     .orNull ?: KonanTarget.LINUX_X64
 
-val ioUringJniArch = when (ioUringJniTarget) {
-    KonanTarget.LINUX_X64 -> "x86_64"
-    KonanTarget.LINUX_ARM64 -> "aarch64"
-    else -> error("Unsupported io_uring JNI target: $ioUringJniTarget")
+val ioUringJniNativePath = when (ioUringJniTarget) {
+    KonanTarget.LINUX_X64 -> "linux-x86_64"
+    KonanTarget.LINUX_ARM64 -> "linux-aarch64"
+    KonanTarget.MACOS_X64, KonanTarget.MACOS_ARM64 -> "darwin"
+    else -> error("Unsupported async file JNI target: $ioUringJniTarget")
+}
+val ioUringJniLibrary = when (ioUringJniTarget) {
+    KonanTarget.MACOS_X64, KonanTarget.MACOS_ARM64 -> "libktor_io_uring.dylib"
+    else -> "libktor_io_uring.so"
 }
 
 val ioUringJniInstall = registerVcpkgInstallTask(
@@ -72,7 +80,7 @@ val ioUringJniInstall = registerVcpkgInstallTask(
 registerSyncBinariesTask(
     "ioUringJniUpdate",
     from = ioUringJniInstall,
-    into = file("jvm/resources/META-INF/native/linux-$ioUringJniArch"),
+    into = file("jvm/resources/META-INF/native/$ioUringJniNativePath"),
 ) {
-    include("libktor_io_uring.so")
+    include(ioUringJniLibrary)
 }

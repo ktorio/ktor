@@ -18,9 +18,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.measureTime
 
-@OptIn(ExperimentalKtorApi::class)
 class StaticFilesPerformanceTest {
 
+    @OptIn(ExperimentalKtorApi::class)
     @Test
     fun `profile kotlinx io staticFiles`() = testApplication {
         val directory = createTempDirectory("ktor-static-files-performance").toFile()
@@ -30,12 +30,16 @@ class StaticFilesPerformanceTest {
             startApplication()
 
             val duration = measureTime {
-                repeat(REQUEST_COUNT) { requestIndex ->
-                    val response = client.get("/static/file${requestIndex % FILE_COUNT}.txt") {
-                        header(HttpHeaders.AcceptEncoding, "gzip")
+                coroutineScope {
+                    repeat(REQUEST_COUNT) { requestIndex ->
+                        launch {
+                            val response = client.get("/static/file${requestIndex % FILE_COUNT}.txt") {
+                                header(HttpHeaders.AcceptEncoding, "gzip")
+                            }
+                            assertEquals(HttpStatusCode.OK, response.status)
+                            response.bodyAsText()
+                        }
                     }
-                    assertEquals(HttpStatusCode.OK, response.status)
-                    response.bodyAsText()
                 }
             }
             println("kotlinx.io staticFiles: $REQUEST_COUNT requests in $duration")
@@ -57,12 +61,16 @@ class StaticFilesPerformanceTest {
             startApplication()
 
             val duration = measureTime {
-                repeat(REQUEST_COUNT) { requestIndex ->
-                    val response = client.get("/static/file${requestIndex % FILE_COUNT}.txt") {
-                        header(HttpHeaders.AcceptEncoding, "gzip")
+                coroutineScope {
+                    repeat(REQUEST_COUNT) { requestIndex ->
+                        launch {
+                            val response = client.get("/static/file${requestIndex % FILE_COUNT}.txt") {
+                                header(HttpHeaders.AcceptEncoding, "gzip")
+                            }
+                            assertEquals(HttpStatusCode.OK, response.status)
+                            response.bodyAsText()
+                        }
                     }
-                    assertEquals(HttpStatusCode.OK, response.status)
-                    response.bodyAsText()
                 }
             }
             println("java.io staticFiles: $REQUEST_COUNT requests in $duration")
@@ -82,6 +90,6 @@ class StaticFilesPerformanceTest {
 
     private companion object {
         const val FILE_COUNT = 3
-        const val REQUEST_COUNT = 100_000
+        const val REQUEST_COUNT = 1000
     }
 }

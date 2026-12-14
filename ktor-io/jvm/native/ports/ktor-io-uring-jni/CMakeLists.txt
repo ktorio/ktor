@@ -15,16 +15,27 @@ find_path(
     NO_DEFAULT_PATH
     REQUIRED
 )
-find_path(LIBURING_INCLUDE_DIR liburing.h REQUIRED)
+set(POLLER_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../posix/interop/include")
+find_package(Threads REQUIRED)
 
-set(_library_suffixes ${CMAKE_FIND_LIBRARY_SUFFIXES})
-set(CMAKE_FIND_LIBRARY_SUFFIXES ".a")
-find_library(LIBURING_LIBRARY uring REQUIRED)
-set(CMAKE_FIND_LIBRARY_SUFFIXES ${_library_suffixes})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_path(LIBURING_INCLUDE_DIR liburing.h REQUIRED)
 
-add_library(ktor_io_uring SHARED ktor_io_uring_jni.c)
-target_include_directories(ktor_io_uring PRIVATE ${JNI_INCLUDE_DIR} ${JNI_PLATFORM_INCLUDE_DIR} ${LIBURING_INCLUDE_DIR})
-target_link_libraries(ktor_io_uring PRIVATE ${LIBURING_LIBRARY})
+    set(_library_suffixes ${CMAKE_FIND_LIBRARY_SUFFIXES})
+    set(CMAKE_FIND_LIBRARY_SUFFIXES ".a")
+    find_library(LIBURING_LIBRARY uring REQUIRED)
+    set(CMAKE_FIND_LIBRARY_SUFFIXES ${_library_suffixes})
+
+    add_library(ktor_io_uring SHARED ktor_io_uring_jni.c ktor_file_poller_jni.c)
+    target_include_directories(ktor_io_uring PRIVATE ${LIBURING_INCLUDE_DIR})
+    target_link_libraries(ktor_io_uring PRIVATE ${LIBURING_LIBRARY})
+else()
+    add_library(ktor_io_uring SHARED ktor_file_poller_jni.c)
+endif()
+
+target_include_directories(ktor_io_uring PRIVATE ${JNI_INCLUDE_DIR} ${JNI_PLATFORM_INCLUDE_DIR} ${POLLER_INCLUDE_DIR})
+target_link_libraries(ktor_io_uring PRIVATE Threads::Threads)
+target_compile_definitions(ktor_io_uring PRIVATE _GNU_SOURCE)
 set_target_properties(
     ktor_io_uring
     PROPERTIES

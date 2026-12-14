@@ -93,11 +93,12 @@ internal class IoUringByteReadChannel(
     override fun cancel(cause: Throwable?) {
         var operation = Operation.NONE
         var closeDescriptor = -1
+        val closeCause = cause.asCancellationException()
 
         synchronized(stateLock) {
             if (closeToken != null) return
             stopped = true
-            closeToken = CloseToken(cause)
+            closeToken = CloseToken(closeCause)
             operation = activeOperation
 
             if (operation != Operation.READ) releaseBuffer()
@@ -108,7 +109,7 @@ internal class IoUringByteReadChannel(
         }
 
         if (operation != Operation.CLOSE) {
-            ring.cancel(this, cause.asCancellationException())
+            ring.cancel(this, closeCause.asCancellationException())
         }
         if (closeDescriptor >= 0) closeFileAsync(closeDescriptor)
     }
@@ -241,7 +242,7 @@ internal class IoUringByteReadChannel(
     }
 
     private fun readBufferAddress(): Long = synchronized(stateLock) {
-        check(!bufferReleased) { "The io_uring read buffer has already been released" }
+        check(!bufferReleased) { "The async file read buffer has already been released" }
         if (nativeBufferAddress == 0L) nativeBufferAddress = ring.acquireReadBuffer(READ_BUFFER_SIZE)
         nativeBufferAddress
     }
@@ -251,7 +252,7 @@ internal class IoUringByteReadChannel(
     }
 
     private fun ioException(operation: String, result: Int): IOException =
-        IOException("io_uring $operation failed: errno=${-result} path=$path")
+        IOException("Async file $operation failed: errno=${-result} path=$path")
 
     private fun Throwable?.asCancellationException(): CancellationException =
         this as? CancellationException
