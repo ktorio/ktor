@@ -12,7 +12,7 @@ serialization = "1.11.0"
 dokka = "2.3.1"
 kover = "0.9.11"
 kotlinter = "5.7.1"
-kotlinx-browser = "0.5.0"
+kotlinx-browser = "0.6.1"
 
 netty = "4.2.22.Final"
 netty-tcnative = "2.0.87.Final"
