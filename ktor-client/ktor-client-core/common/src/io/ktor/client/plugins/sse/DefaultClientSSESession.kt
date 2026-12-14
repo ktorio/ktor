@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.plugins.sse
@@ -35,7 +35,7 @@ public class DefaultClientSSESession(
     private val showRetryEvents = content.showRetryEvents
     private val maxReconnectionAttempts = content.maxReconnectionAttempts
     private var needToReconnect = maxReconnectionAttempts > 0
-    private var bodyBuffer: BodyBuffer = content.bufferPolicy.toBodyBuffer()
+    private val bodyBuffer: BodyBuffer = content.bufferPolicy.toBodyBuffer()
     private val initialRequest = content.initialRequest
     private val clientForReconnection = initialRequest.attributes[SSEClientForReconnectionAttr]
     private val callContext = content.callContext
@@ -49,7 +49,7 @@ public class DefaultClientSSESession(
         input: ByteReadChannel
     ) : this(content, input, content.callContext + Job() + CoroutineName("DefaultClientSSESession"))
 
-    private var _incoming = flow {
+    override val incoming: Flow<ServerSentEvent> = flow {
         // inner while for parsing events of current input (=connection), and when the current input is closed,
         // we have an outer while to obtain new input
         while (this@DefaultClientSSESession.coroutineContext.isActive) {
@@ -79,14 +79,8 @@ public class DefaultClientSSESession(
     }.onCompletion { cause ->
         close()
 
-        when (cause) {
-            null -> return@onCompletion
-
-            is CancellationException -> return@onCompletion
-
-            else -> {
-                throw SSEClientException(cause = cause, message = cause.message)
-            }
+        if (cause != null && cause !is CancellationException) {
+            throw SSEClientException(cause = cause, message = cause.message)
         }
     }
 
@@ -158,9 +152,6 @@ public class DefaultClientSSESession(
             headers.append(HttpHeaders.LastEventID, it)
         }
     }
-
-    override val incoming: Flow<ServerSentEvent>
-        get() = _incoming
 
     private fun close() {
         if (!closed.compareAndSet(expect = false, update = true)) return

@@ -1210,13 +1210,10 @@ private fun HttpClient.mapToSSEException(call: HttpClientCall?, body: ByteArray?
     val response = if (call == null) {
         null
     } else {
-        val body = body ?: ByteArray(0)
-        val savedCall = SavedHttpCall(this, call.request, call.response, body)
+        val savedCall = SavedHttpCall(this, call.request, call.response, body ?: EMPTY)
         savedCall.attributes.remove(CustomResponse)
         savedCall.attributes.remove(sseRequestAttr)
-        val response = SavedHttpResponse(savedCall, body, call.response)
-        savedCall.setResponse(response)
-        response
+        savedCall.response
     }
 
     return if (cause is SSEClientException && cause.response != null) {
