@@ -594,7 +594,7 @@ public suspend fun ByteReadChannel.readUTF8LineTo(
 public suspend fun ByteReadChannel.readLine(
     lineEnding: LineEnding = LineEnding.Default,
 ): String? {
-    val result = StringBuilder()
+    val result = LineAccumulator()
     return if (readLineTo(result, lineEnding) >= 0) result.toString() else null
 }
 
@@ -649,7 +649,7 @@ public suspend fun ByteReadChannel.readLineStrict(
     limit: Long = Long.MAX_VALUE,
     lineEnding: LineEnding = LineEnding.Default,
 ): String? {
-    val result = StringBuilder()
+    val result = LineAccumulator()
     return if (readLineStrictTo(result, limit, lineEnding) >= 0) result.toString() else null
 }
 
@@ -963,4 +963,34 @@ public suspend fun ByteReadChannel.peek(count: Int): ByteString? {
     if (isClosedForRead) return null
     if (!awaitContent(count)) return null
     return readBuffer.peek().readByteString(count)
+}
+
+/**
+ * Collects the decoded parts of a line.
+ * A line decoded in one part is returned as is, without copying it through a [StringBuilder].
+ */
+private class LineAccumulator : Appendable {
+    private var first: String? = null
+    private var builder: StringBuilder? = null
+
+    override fun append(value: CharSequence?): Appendable = apply {
+        val part = value.toString() // null should be appended as "null" by contract
+        when (val head = first) {
+            null -> first = part
+
+            else -> {
+                builder?.append(part) ?: StringBuilder(head.length + part.length).apply {
+                    builder = append(head).append(part)
+                }
+            }
+        }
+    }
+
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): Appendable =
+        append(value?.subSequence(startIndex, endIndex))
+
+    override fun append(value: Char): Appendable =
+        builder?.append(value) ?: append(value.toString())
+
+    override fun toString(): String = builder?.toString() ?: first.orEmpty()
 }

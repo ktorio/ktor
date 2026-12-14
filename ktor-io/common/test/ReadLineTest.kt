@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 import io.ktor.test.*
@@ -13,6 +13,7 @@ import kotlinx.io.EOFException
 import kotlinx.io.IOException
 import kotlinx.io.writeString
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 
 class ReadLineTest {
 
@@ -23,7 +24,7 @@ class ReadLineTest {
         val channel = writer {
             channel.writeStringUtf8("4\r")
             channel.flush()
-            delay(100)
+            delay(100.milliseconds)
             channel.writeStringUtf8("\n2\r\n")
         }.channel
 
@@ -35,7 +36,7 @@ class ReadLineTest {
         val channel = writer {
             channel.writeStringUtf8("4\r")
             channel.flush()
-            delay(100)
+            delay(100.milliseconds)
             channel.writeStringUtf8("2\r\n")
         }.channel
 
@@ -47,7 +48,7 @@ class ReadLineTest {
         val channel = writer {
             channel.writeStringUtf8("4\r")
             channel.flush()
-            delay(100)
+            delay(100.milliseconds)
             channel.writeStringUtf8("2\r\n")
         }.channel
 
@@ -59,7 +60,7 @@ class ReadLineTest {
         val channel = writer {
             channel.writeStringUtf8("4")
             channel.flush()
-            delay(100)
+            delay(100.milliseconds)
             channel.writeStringUtf8("\r\n2\r\n")
         }.channel
 
@@ -69,7 +70,7 @@ class ReadLineTest {
     @Test
     fun `empty channel returns -1`() = runTest {
         val channel = writer {
-            delay(100)
+            delay(100.milliseconds)
         }.channel
 
         assertEquals(-1, channel.readLineTo(buffer))
@@ -181,7 +182,7 @@ class ReadLineTest {
         val channel = writer {
             channel.writeStringUtf8("12345")
             channel.flush()
-            delay(100)
+            delay(100.milliseconds)
             channel.writeStringUtf8("\r\nmore\r\n")
         }.channel
 
@@ -193,7 +194,7 @@ class ReadLineTest {
         val channel = writer {
             channel.writeStringUtf8("12345")
             channel.flush()
-            delay(100)
+            delay(100.milliseconds)
             channel.writeStringUtf8("\rmore\r")
         }.channel
 
@@ -205,7 +206,7 @@ class ReadLineTest {
         val channel = writer {
             channel.writeStringUtf8("12345")
             channel.flush()
-            delay(100)
+            delay(100.milliseconds)
             channel.writeStringUtf8("\rmore")
         }.channel
 
@@ -345,6 +346,22 @@ class ReadLineTest {
                 "Test case $index failed"
             )
         }
+    }
+
+    @Test
+    fun `readLine and readLineStrict - CR at the end of a buffer in default mode`() = runTest {
+        val channel = writer {
+            channel.writeStringUtf8("1\r")
+            channel.flush()
+            delay(100.milliseconds)
+            channel.writeStringUtf8("2\r\n3\r")
+            channel.flush()
+            delay(100.milliseconds)
+            channel.writeStringUtf8("4\r\n")
+        }.channel
+
+        assertEquals("1\r2", channel.readLine())
+        assertEquals("3\r4", channel.readLineStrict())
     }
 
     private suspend fun ByteReadChannel.assertLines(
