@@ -10,18 +10,23 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.config.*
+import io.ktor.server.routing.routing
 import io.ktor.server.testing.*
 import io.ktor.test.dispatcher.*
 import io.ktor.util.reflect.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.jvm.javaMethod
 import kotlin.test.*
+import kotlin.time.Duration.Companion.seconds
 
 interface Identifiable<ID> {
     val id: ID
@@ -39,6 +44,9 @@ interface User : Identifiable<Long> {
     val name: String
 }
 data class FullUser(override val id: Long, override val name: String, val email: String) : User
+
+class CircularA(val b: CircularB)
+class CircularB(val a: CircularA)
 
 class DependencyInjectionJvmTest {
 
@@ -657,6 +665,73 @@ class DependencyInjectionJvmTest {
         assertFailsWith<CircularDependencyException> {
             greetingDeferred.await()
         }
+    }
+
+    @Test
+    fun `circular dependency with receiver resolve throws`() = assertCircularWithoutHanging { registry ->
+        registry.provide { CircularA(resolve()) }
+        registry.provide { CircularB(resolve()) }
+    }
+
+    @Test
+    fun `circular dependency with registry resolve throws`() = assertCircularWithoutHanging { registry ->
+        registry.provide { CircularA(registry.resolve()) }
+        registry.provide { CircularB(registry.resolve()) }
+    }
+
+    @Test
+    fun `circular dependency from routing property delegate throws`() {
+        val failure = runWithTimeout {
+            testApplication {
+                application {
+                    routing {
+                        dependencies {
+                            provide { CircularA(this@dependencies.resolve()) }
+                            provide { CircularB(this@dependencies.resolve()) }
+                        }
+                        val a: CircularA by dependencies
+                        fail("Should not resolve: $a")
+                    }
+                }
+                startApplication()
+            }
+        }
+        assertHasCircularCause(failure)
+    }
+
+    private fun assertCircularWithoutHanging(setup: (DependencyRegistry) -> Unit) {
+        val failure = runWithTimeout {
+            testApplication {
+                application {
+                    setup(dependencies)
+                    dependencies.getBlocking<CircularA>(DependencyKey<CircularA>())
+                    fail("Should not resolve")
+                }
+                startApplication()
+            }
+        }
+        assertHasCircularCause(failure)
+    }
+
+    private fun runWithTimeout(block: () -> Unit): Throwable? {
+        val job = CoroutineScope(Dispatchers.IO).async { runCatching(block).exceptionOrNull() }
+        return runBlocking {
+            try {
+                withTimeoutOrNull(10.seconds) { job.await() }
+                    ?: fail("Resolution hung instead of failing with CircularDependencyException")
+            } finally {
+                job.cancel()
+            }
+        }
+    }
+
+    private fun assertHasCircularCause(failure: Throwable?) {
+        assertNotNull(failure, "Expected a failure")
+        val causes = generateSequence(failure) { it.cause }.toList()
+        assertTrue(
+            causes.any { it is CircularDependencyException },
+            "Expected CircularDependencyException, got: ${failure.stackTraceToString()}"
+        )
     }
 
     @Test
