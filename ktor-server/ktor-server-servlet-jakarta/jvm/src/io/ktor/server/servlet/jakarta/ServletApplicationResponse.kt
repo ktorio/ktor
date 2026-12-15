@@ -12,6 +12,9 @@ import io.ktor.server.response.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
 import jakarta.servlet.http.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 public abstract class ServletApplicationResponse(
     call: PipelineCall,
@@ -49,6 +52,19 @@ public abstract class ServletApplicationResponse(
         responseJob.value.channel
     }
 
+    internal suspend fun awaitResponseWriter() {
+        if (!responseJob.isInitialized()) return
+
+        responseJob.value.apply {
+            runCatching {
+                channel.flushAndClose()
+            }.onFailure {
+                currentCoroutineContext().ensureActive()
+            }
+            join()
+        }
+    }
+
     @OptIn(InternalAPI::class)
     override suspend fun respondWriteChannelContent(content: OutgoingContent.WriteChannelContent) {
         if (content is OutputStreamContent) {
@@ -66,13 +82,7 @@ public abstract class ServletApplicationResponse(
             completed = true
 
             if (responseJob.isInitialized()) {
-                responseJob.value.apply {
-
-                    runCatching {
-                        channel.flushAndClose()
-                    }
-                    join()
-                }
+                awaitResponseWriter()
                 return@intercept
             }
 
