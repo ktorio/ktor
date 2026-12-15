@@ -45,6 +45,7 @@ internal fun Project.wireTagAggregationTasks(tag: String) {
             requireTagSelection(tag)
             dependsOn(
                 provider {
+                    subprojects.forEach { evaluationDependsOn(it.path) }
                     subprojects.filter { it.pluginManager.hasPlugin(FLAKY_TESTS_PLUGIN_ID) }
                         .mapNotNull { it.tasks.findByName(taskName) }
                 },
