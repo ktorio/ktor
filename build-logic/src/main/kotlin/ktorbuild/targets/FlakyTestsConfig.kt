@@ -7,6 +7,7 @@ package ktorbuild.targets
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
 import org.testmetadata.gradle.TestTagsExtension
+import org.testmetadata.gradle.requireTagSelection
 
 /** Convention plugin id applied by [configureFlakyTests]. */
 internal const val FLAKY_TESTS_PLUGIN_ID = "ktorbuild.project.flaky-tests"
@@ -19,27 +20,34 @@ internal fun Project.configureFlakyTests() {
     }
 }
 
-private val FLAKY_SELECTABLE_TEST_TASKS = listOf(
+private val SELECTABLE_TEST_TASKS = listOf(
     "jvmTest", "jsNodeTest", "wasmJsNodeTest", "linuxX64Test", "macosArm64Test", "mingwX64Test",
 )
 
 /**
- * Registers `flakyJvmTest`, `flakyJsNodeTest`, ... — one per [FLAKY_SELECTABLE_TEST_TASKS] entry,
- * each depending on that task in every subproject that applies [FLAKY_TESTS_PLUGIN_ID]. Lets CI
- * (the `ktor-build` repo's `FlakyTestBuild.kt`) run `@Flaky` tests across opted-in modules without
- * hand-maintaining its own module list.
+ * Registers `<tag>JvmTest`, `<tag>JsNodeTest`, ... — one per [SELECTABLE_TEST_TASKS] entry, each
+ * depending on that task in every subproject that applies [FLAKY_TESTS_PLUGIN_ID], tag-filtered to
+ * [tag]. Lets CI (the `ktor-build` repo's `FlakyTestBuild.kt`) run tag-selected tests across
+ * opted-in modules without hand-maintaining its own module list.
+ *
+ * Each registered task requires `-PtestTags.include=$tag` via [requireTagSelection]: the selection
+ * is a build-wide Gradle property, not something a task can force onto its dependencies by itself,
+ * so a caller who forgets the flag would otherwise silently get those dependencies' *default*
+ * exclusion - the opposite of what a tag-selecting task promises - with no failure.
  *
  * Must run after every subproject is evaluated — see the `gradle.projectsEvaluated` call site in
  * `ktorbuild.root.gradle.kts`.
  */
-internal fun Project.wireFlakyTestAggregationTasks() {
-    val flakyModules = subprojects.filter { it.pluginManager.hasPlugin(FLAKY_TESTS_PLUGIN_ID) }
-    for (taskName in FLAKY_SELECTABLE_TEST_TASKS) {
-        tasks.register("flaky${taskName.replaceFirstChar(Char::uppercase)}") {
+internal fun Project.wireTagAggregationTasks(tag: String) {
+    val taggedModules = subprojects.filter { it.pluginManager.hasPlugin(FLAKY_TESTS_PLUGIN_ID) }
+    val taskPrefix = tag.replaceFirstChar(Char::uppercase)
+    for (taskName in SELECTABLE_TEST_TASKS) {
+        tasks.register("$taskPrefix${taskName.replaceFirstChar(Char::uppercase)}") {
             group = "verification"
-            description = "Runs `$taskName`, tag-filtered to @Flaky (-PtestTags.include=flaky), " +
+            description = "Runs `$taskName`, tag-filtered to `$tag` (-PtestTags.include=$tag), " +
                 "in every module that applies $FLAKY_TESTS_PLUGIN_ID."
-            dependsOn(flakyModules.mapNotNull { it.tasks.findByName(taskName) })
+            requireTagSelection(tag)
+            dependsOn(taggedModules.mapNotNull { it.tasks.findByName(taskName) })
         }
     }
 }

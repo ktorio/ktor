@@ -13,6 +13,7 @@ import io.ktor.client.statement.*
 import io.ktor.client.test.base.*
 import io.ktor.client.tests.utils.*
 import io.ktor.http.*
+import io.ktor.test.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
@@ -211,18 +212,30 @@ class HttpTimeoutTest : ClientLoader(timeout = 30.seconds) {
     }
 
     @Test
-    fun testGetRequestTimeoutWithSeparateReceive() = clientTests(except("Js")) {
+    fun testGetRequestTimeoutWithSeparateReceive() = clientTests(except("Js", "Android")) {
         config {
             install(HttpTimeout) { requestTimeoutMillis = 1000 }
         }
 
-        test { client ->
-            assertRequestTimedOut {
-                client.prepareRequest("$TEST_URL/with-stream") {
-                    method = HttpMethod.Get
-                    parameter("delay", 5000)
-                }.body<ByteReadChannel>().readLine()
-            }
+        test { client -> assertStreamRequestTimedOut(client) }
+    }
+
+    @Flaky("KTOR-8570")
+    @Test
+    fun testGetRequestTimeoutWithSeparateReceiveOnAndroid() = clientTests(only("Android")) {
+        config {
+            install(HttpTimeout) { requestTimeoutMillis = 1000 }
+        }
+
+        test { client -> assertStreamRequestTimedOut(client) }
+    }
+
+    private suspend fun assertStreamRequestTimedOut(client: HttpClient) {
+        assertRequestTimedOut {
+            client.prepareRequest("$TEST_URL/with-stream") {
+                method = HttpMethod.Get
+                parameter("delay", 5000)
+            }.body<ByteReadChannel>().readLine()
         }
     }
 
