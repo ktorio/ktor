@@ -204,13 +204,22 @@ public class BearerAuthProvider(
 
     override fun sendWithoutRequest(request: HttpRequestBuilder): Boolean = sendWithoutRequestCallback(request)
 
+    internal fun isValidRealm(authHeaders: List<HttpAuthHeader>): Boolean {
+        if (realm == null) return true
+
+        val hasBearerChallenge = authHeaders.any {
+            AuthScheme.Bearer.equals(it.authScheme, ignoreCase = true)
+        }
+        return !hasBearerChallenge || authHeaders.any { isApplicable(it) }
+    }
+
     /**
      * Checks if current provider is applicable to the request.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.auth.providers.BearerAuthProvider.isApplicable)
      */
     override fun isApplicable(auth: HttpAuthHeader): Boolean {
-        if (auth.authScheme != AuthScheme.Bearer) {
+        if (!AuthScheme.Bearer.equals(auth.authScheme, ignoreCase = true)) {
             LOGGER.trace { "Bearer Auth Provider is not applicable for $auth" }
             return false
         }
