@@ -34,12 +34,8 @@ private val SELECTABLE_TEST_TASKS = listOf(
  * is a build-wide Gradle property, not something a task can force onto its dependencies by itself,
  * so a caller who forgets the flag would otherwise silently get those dependencies' *default*
  * exclusion - the opposite of what a tag-selecting task promises - with no failure.
- *
- * Must run after every subproject is evaluated — see the `gradle.projectsEvaluated` call site in
- * `ktorbuild.root.gradle.kts`.
  */
 internal fun Project.wireTagAggregationTasks(tag: String) {
-    val taggedModules = subprojects.filter { it.pluginManager.hasPlugin(FLAKY_TESTS_PLUGIN_ID) }
     val taskPrefix = tag.replaceFirstChar(Char::uppercase)
     for (taskName in SELECTABLE_TEST_TASKS) {
         tasks.register("$taskPrefix${taskName.replaceFirstChar(Char::uppercase)}") {
@@ -47,7 +43,12 @@ internal fun Project.wireTagAggregationTasks(tag: String) {
             description = "Runs `$taskName`, tag-filtered to `$tag` (-PtestTags.include=$tag), " +
                 "in every module that applies $FLAKY_TESTS_PLUGIN_ID."
             requireTagSelection(tag)
-            dependsOn(taggedModules.mapNotNull { it.tasks.findByName(taskName) })
+            dependsOn(
+                provider {
+                    subprojects.filter { it.pluginManager.hasPlugin(FLAKY_TESTS_PLUGIN_ID) }
+                        .mapNotNull { it.tasks.findByName(taskName) }
+                },
+            )
         }
     }
 }
