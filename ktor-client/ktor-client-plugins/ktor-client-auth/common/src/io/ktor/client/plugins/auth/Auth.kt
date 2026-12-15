@@ -7,6 +7,7 @@ package io.ktor.client.plugins.auth
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.plugins.api.*
+import io.ktor.client.plugins.auth.providers.BearerAuthProvider
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -100,8 +101,16 @@ public val Auth: ClientPlugin<AuthConfig> = createClientPlugin("Auth", ::AuthCon
         return when {
             candidateProviders.size == 1 -> {
                 val provider = candidateProviders.first()
-                val header = authHeaders.firstOrNull { provider.isApplicable(it) }
-                provider to header
+                authHeaders.firstOrNull { provider.isApplicable(it) }?.let { header ->
+                    provider to header
+                } ?: when (provider) {
+                    is BearerAuthProvider if !provider.isValidRealm(authHeaders) -> {
+                        LOGGER.debug { "Bearer provider is not applicable for the challenged realm" }
+                        null
+                    }
+
+                    else -> provider to null
+                }
             }
 
             authHeaders.isEmpty() -> {

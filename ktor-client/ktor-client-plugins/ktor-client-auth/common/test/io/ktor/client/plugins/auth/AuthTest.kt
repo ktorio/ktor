@@ -242,6 +242,80 @@ class AuthTest : ClientLoader() {
     }
 
     @Test
+    fun `bearer provider ignores a challenge from another realm`() = testWithEngine(MockEngine) {
+        var refreshCount = 0
+        val authorizationHeaders = mutableListOf<String?>()
+        config {
+            install(Auth) {
+                bearer {
+                    realm = "bar"
+                    sendWithoutRequest { false }
+                    loadTokens { BearerTokens("token", "refresh") }
+                    refreshTokens {
+                        refreshCount++
+                        error("Should not be called because different realms")
+                    }
+                }
+            }
+            expectSuccess = false
+            engine {
+                addHandler { request ->
+                    authorizationHeaders += request.headers[HttpHeaders.Authorization]
+                    respond(
+                        "Unauthorized",
+                        HttpStatusCode.Unauthorized,
+                        headers = headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"foo\"")
+                    )
+                }
+            }
+        }
+
+        test { client ->
+            val response = client.get("/")
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+            assertEquals(0, refreshCount)
+            // A single request is sent, without credentials
+            assertEquals(listOf<String?>(null), authorizationHeaders)
+        }
+    }
+
+    @Test
+    fun `bearer provider refreshes for a challenge from its configured realm`() = testWithEngine(MockEngine) {
+        var refreshCount = 0
+        config {
+            install(Auth) {
+                bearer {
+                    realm = "foo"
+                    loadTokens { null }
+                    refreshTokens {
+                        refreshCount++
+                        BearerTokens("token", "refresh")
+                    }
+                }
+            }
+            engine {
+                addHandler { request ->
+                    if (request.headers[HttpHeaders.Authorization] == null) {
+                        respond(
+                            "Unauthorized",
+                            HttpStatusCode.Unauthorized,
+                            headers = headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"foo\"")
+                        )
+                    } else {
+                        respond("OK", HttpStatusCode.OK)
+                    }
+                }
+            }
+        }
+
+        test { client ->
+            val response = client.get("/")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(1, refreshCount)
+        }
+    }
+
+    @Test
     fun testBasicAuthWithoutNegotiationLegacy() = clientTests {
         config {
             install(Auth) {
