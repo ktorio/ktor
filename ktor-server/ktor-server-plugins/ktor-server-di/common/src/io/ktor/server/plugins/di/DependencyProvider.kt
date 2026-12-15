@@ -6,6 +6,9 @@ package io.ktor.server.plugins.di
 
 import io.ktor.server.plugins.di.DependencyConflictResult.*
 import io.ktor.util.logging.*
+import kotlinx.coroutines.currentCoroutineContext
+import kotlin.collections.plus
+import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -159,17 +162,35 @@ internal class MapDependencyProvider(
  * @param pending The set of keys that have already been resolved.
  *                This is used to track circular dependencies.
  */
-internal class SafeResolver(
+internal class SafeResolver private constructor(
     val delegate: DependencyResolver,
-    val pending: Set<DependencyKey>,
+    pending: Set<DependencyKey>,
 ) : DependencyResolver {
+    companion object {
+        internal fun DependencyResolver.withCycleDetection(key: DependencyKey) =
+            when (this) {
+                is SafeResolver -> SafeResolver(this, path.keys + key)
+                else -> SafeResolver(this, setOf(key))
+            }
+
+        internal suspend fun DependencyResolver.withCycleDetection(): DependencyResolver =
+            currentCoroutineContext()[DependencyResolutionPath]?.let { path ->
+                when (this) {
+                    is SafeResolver -> SafeResolver(this, path.keys + path.keys)
+                    else -> SafeResolver(this, path.keys)
+                }
+            } ?: return this
+    }
+
     override val reflection: DependencyReflection
         get() = delegate.reflection
     override val coroutineContext: CoroutineContext
         get() = delegate.coroutineContext
 
+    val path: DependencyResolutionPath = DependencyResolutionPath(pending)
+
     operator fun plus(key: DependencyKey) =
-        SafeResolver(delegate, pending + key)
+        SafeResolver(delegate, path.keys + key)
 
     override fun contains(key: DependencyKey): Boolean =
         delegate.contains(key)
@@ -197,8 +218,20 @@ internal class SafeResolver(
     }
 
     private fun assertNoCycle(init: DependencyInitializer) {
-        if (init.originKey in pending) {
+        if (init.originKey in path.keys) {
             throw CircularDependencyException(listOf(init.key))
         }
     }
+}
+
+/**
+ * Coroutine context element holding the keys of the dependencies currently being initialized.
+ *
+ * This allows cycle detection when a provider resolves dependencies through a resolver other than
+ * its receiver (for example, the outer `DependencyRegistry`).
+ */
+internal class DependencyResolutionPath(
+    val keys: Set<DependencyKey>
+) : AbstractCoroutineContextElement(DependencyResolutionPath) {
+    companion object Key : CoroutineContext.Key<DependencyResolutionPath>
 }
