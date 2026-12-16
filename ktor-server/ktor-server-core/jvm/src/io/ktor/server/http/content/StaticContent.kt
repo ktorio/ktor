@@ -1017,7 +1017,7 @@ public fun Route.files(folder: File) {
     val dir = staticRootFolder.combine(folder)
     val compressedTypes = staticContentEncodedTypes?.toTypedArray() ?: emptyArray()
     get("{$pathParameterName...}") {
-        val relativePath = call.parameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
+        val relativePath = call.pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
         val file = dir.combineSafe(relativePath)
 
         val acceptedEncodings = call.request.acceptedEncodings(compressedTypes)
@@ -1089,7 +1089,7 @@ public fun Route.resources(resourcePackage: String? = null) {
     val packageName = staticBasePackage.combinePackage(resourcePackage)
     val compressedTypes = staticContentEncodedTypes?.toTypedArray() ?: emptyArray()
     get("{$pathParameterName...}") {
-        val relativePath = call.parameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
+        val relativePath = call.pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
         val normalizedPath = normalisedPath(packageName, relativePath) ?: return@get
 
         val acceptedEncodings = call.request.acceptedEncodings(compressedTypes)
@@ -1141,7 +1141,7 @@ public fun ApplicationCall.isStaticContent(): Boolean = attributes.contains(Stat
 private fun Route.staticContentRoute(
     remotePath: String,
     autoHead: Boolean,
-    handler: suspend (ApplicationCall).() -> Unit
+    handler: suspend (RoutingCall).() -> Unit
 ) = createChild(TailcardSelector).apply {
     route(remotePath) {
         route("{$pathParameterName...}") {
@@ -1420,8 +1420,8 @@ private suspend fun ApplicationCall.respondStaticResource(
     }
 }
 
-private fun ApplicationCall.relativePath(): String? {
-    val paths = parameters.getAll(pathParameterName) ?: return null
+private fun RoutingCall.relativePath(): String? {
+    val paths = pathParameters.getAll(pathParameterName) ?: return null
     var pathLength = 0
     for (i in paths.indices) {
         pathLength += paths[i].length

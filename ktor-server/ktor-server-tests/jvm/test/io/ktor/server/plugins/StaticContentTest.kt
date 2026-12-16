@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.FileSystems
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardWatchEventKinds
@@ -1538,6 +1539,42 @@ class StaticContentTest {
 
         testResponse("static/error", "new.txt")
         testResponse("static/error", "new.txt.br", CompressedFileType.BROTLI)
+    }
+
+    @Test
+    fun `query parameter does not override intrinsic parameter`(@TempDir temp: Path) = testApplication {
+        val publicDir = Files.createDirectory(temp.resolve("public"))
+        val privateDir = Files.createDirectory(publicDir.resolve("private"))
+        Files.write(publicDir.resolve("index.txt"), "public value".toByteArray())
+        Files.write(privateDir.resolve("index.txt"), "private value".toByteArray())
+
+        routing {
+            staticFiles("/assets", publicDir.toFile()) {
+                filter { it.request.path().contains("/private/") }
+            }
+        }
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/assets/private/index.txt").status)
+        val leaked = client.get("/assets/index.txt?static-content-path-parameter=private")
+        assertNotEquals("private value", leaked.bodyAsText())
+    }
+
+    @Test
+    fun `query parameter does not extend intrinsic parameter`(@TempDir temp: Path) = testApplication {
+        val publicDir = Files.createDirectory(temp.resolve("public"))
+        val privateDir = Files.createDirectory(publicDir.resolve("private"))
+        Files.write(publicDir.resolve("index.txt"), "public value".toByteArray())
+        Files.write(privateDir.resolve("index.txt"), "private value".toByteArray())
+
+        routing {
+            staticFiles("/assets", publicDir.toFile()) {
+                filter { it.request.path().contains("/private/") }
+            }
+        }
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/assets/private/index.txt").status)
+        val leaked = client.get("/assets/private?static-content-path-parameter=index.txt")
+        assertNotEquals("private value", leaked.bodyAsText())
     }
 }
 
