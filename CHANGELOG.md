@@ -14,7 +14,7 @@
 * [KTOR-9937](https://youtrack.jetbrains.com/issue/KTOR-9937) OkHttp: reading a 304 response with non-zero Content-Length hangs until timeout
 * [KTOR-9895](https://youtrack.jetbrains.com/issue/KTOR-9895) OpenAPI: a nullable use of a type leaks into its shared component schema, so references to it gain or lose null
 * [KTOR-10126](https://youtrack.jetbrains.com/issue/KTOR-10126) OkHttp: The response leaks when the request is cancelled as the response arrives
-* [KTOR-3145](https://youtrack.jetbrains.com/issue/KTOR-3145) ArrayIndexOutofBoundException occurs when install websocket extenssion
+* [KTOR-3145](https://youtrack.jetbrains.com/issue/KTOR-3145) ArrayIndexOutofBoundException occurs when install websocket extension
 * [KTOR-10160](https://youtrack.jetbrains.com/issue/KTOR-10160) Android: fatal IllegalStateException on the ktor-slf4j-init thread at app start (regression in 3.6.1)
 * [KTOR-6584](https://youtrack.jetbrains.com/issue/KTOR-6584) HttpRequestTimeout: the plugin with `noReply` prevents request timeout
 * [KTOR-398](https://youtrack.jetbrains.com/issue/KTOR-398) Request for head-route does not work if AutoHeadResponse is installed
@@ -25,6 +25,8 @@
 * [KTOR-10199](https://youtrack.jetbrains.com/issue/KTOR-10199) testApplication: `respond()` with `WriteChannelContent` returns before `writeTo` has run, unlike Netty/CIO
 * [KTOR-10120](https://youtrack.jetbrains.com/issue/KTOR-10120) MockEngine: Reading from response channel of ClientRequestException causes JobCancellationException since 3.6.1
 * [KTOR-10242](https://youtrack.jetbrains.com/issue/KTOR-10242) Curl: WebSocket sending frames > 64 KiB or hitting CURLE_AGAIN breaks framing and silently drops send errors
+* [KTOR-10196](https://youtrack.jetbrains.com/issue/KTOR-10196) SSE: Canceling the collector or the session doesn't stop the reconnection loop
+* [KTOR-10232](https://youtrack.jetbrains.com/issue/KTOR-10232) Darwin: a matching pin still fails with -1200, because completionHandler gets a nil proposedCredential
 
 
 # 3.6.2
