@@ -7,9 +7,14 @@ package io.ktor.tests.websocket
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import io.ktor.websocket.*
-import kotlinx.coroutines.*
-import java.nio.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.nio.ByteBuffer
+import kotlin.random.Random
 import kotlin.test.*
+import kotlin.time.Duration.Companion.seconds
 
 class WebSocketReaderTest {
     private suspend fun writeFrame(channel: ByteWriteChannel, frame: Frame) {
@@ -26,7 +31,7 @@ class WebSocketReaderTest {
     @Test
     fun testFailFragmentedControl() {
         val channel = ByteChannel(true)
-        runBlocking {
+        runBlockingWithTimeout {
             val reader = WebSocketReader(channel, coroutineContext, 1000)
             channel.write { buffer: ByteBuffer ->
                 buffer.put(0x89.toByte())
@@ -42,7 +47,7 @@ class WebSocketReaderTest {
     @Test
     fun testInterruptedContinuation() {
         val channel = ByteChannel(true)
-        runBlocking {
+        runBlockingWithTimeout {
             val reader = WebSocketReader(channel, coroutineContext, 1000)
             writeFrame(channel, Frame.Text(false, "Foo".toByteArray()))
             writeFrame(channel, Frame.Ping("Ping!".toByteArray()))
@@ -55,5 +60,33 @@ class WebSocketReaderTest {
                 reader.incoming.receive()
             }
         }
+    }
+
+    @Test
+    fun `large frame received over several reads is reassembled`() = runBlockingWithTimeout {
+        val payload = Random(42).nextBytes(1024 * 1024 + 17)
+        val channel = ByteChannel(true)
+        val reader = WebSocketReader(channel, coroutineContext, Long.MAX_VALUE)
+        launch { writeFrame(channel, Frame.Binary(true, payload)) }
+
+        assertContentEquals(payload, assertIs<Frame.Binary>(reader.incoming.receive()).data)
+        channel.close()
+    }
+
+    @Test
+    fun `empty frame followed by another frame is received`() = runBlockingWithTimeout {
+        val channel = ByteChannel(true)
+        val reader = WebSocketReader(channel, coroutineContext, Long.MAX_VALUE)
+        writeFrame(channel, Frame.Binary(true, ByteArray(0)))
+        writeFrame(channel, Frame.Text("Foo"))
+
+        assertEquals(0, assertIs<Frame.Binary>(reader.incoming.receive()).data.size)
+        assertEquals("Foo", assertIs<Frame.Text>(reader.incoming.receive()).readText())
+        channel.close()
+    }
+
+    /** Runs [block] with a timeout, so that a reader that never ends fails the test instead of blocking it. */
+    private fun runBlockingWithTimeout(block: suspend CoroutineScope.() -> Unit) = runBlocking {
+        withTimeout(10.seconds, block)
     }
 }
