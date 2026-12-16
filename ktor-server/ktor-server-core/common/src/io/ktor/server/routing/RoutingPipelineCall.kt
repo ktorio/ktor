@@ -55,8 +55,8 @@ public class RoutingPipelineCall(
 
     override val parameters: Parameters by lazy(LazyThreadSafetyMode.NONE) {
         Parameters.build {
-            appendAll(engineCall.parameters)
-            appendMissing(pathParameters)
+            appendAll(pathParameters)
+            appendMissing(engineCall.parameters)
         }
     }
 
