@@ -129,6 +129,7 @@ public class HttpSend private constructor(
 
         override suspend fun execute(requestBuilder: HttpRequestBuilder): HttpClientCall {
             currentCall?.cancel()
+            requestBuilder.attributes.getOrNull(RequiredPluginsKey)?.forEach { client.plugin(it) }
 
             if (sentCount >= maxSendCount) {
                 throw SendCountExceedException(

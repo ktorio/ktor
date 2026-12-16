@@ -75,9 +75,9 @@ public abstract class io/ktor/ratelimit/RateLimiter$State {
 }
 
 public final class io/ktor/ratelimit/RateLimiter$State$Available : io/ktor/ratelimit/RateLimiter$State {
-	public fun <init> (IIJ)V
+	public fun <init> (IILkotlin/time/Instant;)V
+	public final fun getFullRefillAt ()Lkotlin/time/Instant;
 	public final fun getLimit ()I
-	public final fun getRefillAtTimeMillis ()J
 	public final fun getRemainingTokens ()I
 }
 

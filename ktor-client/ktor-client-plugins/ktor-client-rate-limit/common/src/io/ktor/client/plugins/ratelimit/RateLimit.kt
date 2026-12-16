@@ -45,35 +45,18 @@ internal val RateLimitProviderNamesKey = AttributeKey<RateLimitProviderNames>("R
 @OptIn(InternalAPI::class)
 public val RateLimit: ClientPlugin<RateLimitConfig> = createClientPlugin("RateLimit", ::RateLimitConfig) {
     val global = pluginConfig.global
-    val providers = pluginConfig.providers.toMap()
-    client.attributes.put(
-        RateLimitProviderNamesKey,
-        RateLimitProviderNames("client-rate-limit").apply { reserve(providers.keys) },
-    )
+    client.attributes.put(RateLimitProviderNamesKey, RateLimitProviderNames("client-rate-limit"))
     val queues = RateLimiterQueues()
     val cooldown = RateLimitCooldown()
     val serverCooldownExtractor = pluginConfig.serverCooldownExtractor
 
     on(SendingRequest) { request, _ ->
-        val selections = request.attributes.getOrNull(RateLimitSelectionsKey).orEmpty()
         val applicable = buildList<Pair<RateLimitProvider, Duration?>> {
-            val globalSelection = RateLimitSelection.ByName(RateLimitName.global)
-            if (global != null) add(global to selections[globalSelection])
-            for ((selection, maxWaitTime) in selections) {
-                val provider = when (selection) {
-                    is RateLimitSelection.ByProvider -> {
-                        require(selection.provider.owner === client) {
-                            "A rate limit provider can only be used with the client that created it"
-                        }
-                        selection.provider
-                    }
-
-                    is RateLimitSelection.ByName -> {
-                        if (selection == globalSelection) continue
-                        requireNotNull(providers[selection.name]) {
-                            "Rate limit provider '${selection.name.name}' is not registered"
-                        }
-                    }
+            if (global != null) add(global to request.attributes.getOrNull(GlobalRateLimitWaitTimeKey))
+            val selections = request.attributes.getOrNull(RateLimitSelectionsKey).orEmpty()
+            for ((provider, maxWaitTime) in selections) {
+                require(provider.owner === client) {
+                    "A rate limit provider can only be used with the client that created it"
                 }
                 add(provider to maxWaitTime)
             }
@@ -99,11 +82,7 @@ public val RateLimit: ClientPlugin<RateLimitConfig> = createClientPlugin("RateLi
                     try {
                         queue.acquire(weight, maxWaitTime = maxWaitTime ?: provider.maxWaitTime)
                     } catch (cause: RateLimitRejectedException) {
-                        val name = when (provider.name) {
-                            LIMITER_NAME_GLOBAL -> "global"
-                            LIMITER_NAME_EMPTY -> "default"
-                            else -> provider.name.name
-                        }
+                        val name = if (provider === global) "global" else provider.name.name
                         throw RateLimitRejectedException(
                             cause.maxWaitTime,
                             "Provider $name rejected the ${request.method.value} ${request.url.encodedPath} request: " +

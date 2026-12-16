@@ -49,12 +49,15 @@ public interface RateLimiter {
         /**
          * Rate limiter has enough tokens.
          *
+         * @property fullRefillAt the instant when the bucket becomes full if no more tokens are spent.
+         *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.ratelimit.RateLimiter.State.Available)
          */
+        @OptIn(ExperimentalTime::class)
         public class Available(
             public val remainingTokens: Int,
             public val limit: Int,
-            public val refillAtTimeMillis: Long
+            public val fullRefillAt: Instant
         ) : State()
 
         /**
@@ -71,12 +74,17 @@ public interface RateLimiter {
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.ratelimit.RateLimiter.Companion.Unlimited)
          */
+        @OptIn(ExperimentalTime::class)
         public val Unlimited: RateLimiter = object : RateLimiter {
             override suspend fun snapshot(): RateLimiterSnapshot = RateLimiterSnapshot(Int.MAX_VALUE, Int.MAX_VALUE)
 
             override suspend fun tryConsume(tokens: Int): State {
                 require(tokens >= 0) { "Token count must be non-negative, got $tokens" }
-                return State.Available(Int.MAX_VALUE, Int.MAX_VALUE, Long.MAX_VALUE)
+                return State.Available(
+                    Int.MAX_VALUE,
+                    Int.MAX_VALUE,
+                    Instant.fromEpochMilliseconds(Long.MAX_VALUE)
+                )
             }
         }
 

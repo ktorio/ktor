@@ -16,7 +16,6 @@ import kotlin.time.Duration
  */
 @KtorDsl
 public class RateLimitConfig {
-    internal val providers: MutableMap<RateLimitName, RateLimitProvider> = mutableMapOf()
     internal var global: RateLimitProvider? = null
     internal var serverCooldownExtractor: suspend (HttpResponse) -> Duration? = { it.rateLimitDelay() }
 
@@ -33,25 +32,10 @@ public class RateLimitConfig {
     }
 
     /**
-     * Registers a provider selected explicitly with the request's `rateLimit(name)` function.
-     * Omitting [name] registers the nameless provider, which requests select with `rateLimit()`.
-     * Registration alone does not apply the provider to requests.
-     *
-     * @throws IllegalStateException if [name] is already registered or no limiter factory is configured.
-     */
-    @OptIn(InternalAPI::class)
-    public fun register(name: RateLimitName = LIMITER_NAME_EMPTY, block: RateLimitProviderConfig.() -> Unit) {
-        require(name != LIMITER_NAME_GLOBAL) { "Use global { ... } to configure the global rate limit provider" }
-        check(name !in providers) { "Rate limit provider with name $name is already configured" }
-        providers[name] = RateLimitProvider(RateLimitProviderConfig(name).apply(block))
-    }
-
-    /**
      * Registers a provider applied to every attempt, in addition to all explicitly selected providers.
      * Replaces any previously configured global provider.
      */
-    @OptIn(InternalAPI::class)
     public fun global(block: RateLimitProviderConfig.() -> Unit) {
-        global = RateLimitProvider(RateLimitProviderConfig(LIMITER_NAME_GLOBAL).apply(block))
+        global = RateLimitProvider(RateLimitProviderConfig().apply(block)) { RateLimitName.global }
     }
 }

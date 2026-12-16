@@ -105,6 +105,7 @@ public sealed class RateLimitEventData(
 public val RateLimitEvent: EventDefinition<RateLimitEventData> = EventDefinition()
 
 @OptIn(ExperimentalTime::class)
+@Suppress("DEPRECATION")
 private fun PluginBuilder<RateLimitInterceptorsConfig>.rateLimiterPluginBuilder(
     hook: Hook<suspend (ApplicationCall) -> Unit>,
 ) {

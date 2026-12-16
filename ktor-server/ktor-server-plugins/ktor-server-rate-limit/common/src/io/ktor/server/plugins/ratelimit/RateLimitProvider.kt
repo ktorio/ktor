@@ -21,11 +21,11 @@ import io.ktor.ratelimit.RateLimiter as SharedRateLimiter
  * @throws IllegalStateException if [configure] does not set a limiter factory.
  */
 @OptIn(InternalAPI::class)
-@Suppress("DEPRECATION")
 public fun Application.rateLimit(
     name: String? = null,
     configure: RateLimitProviderConfig.() -> Unit,
 ): RateLimitProvider {
+    @Suppress("DEPRECATION")
     val config = RateLimitProviderConfig(RateLimitName(name ?: LIMITER_NAME_EMPTY.name)).apply(configure)
     val rules = RateLimitRules(config) { rateLimitProviderNames.allocate(name) }
     return RateLimitProvider(this, rules)

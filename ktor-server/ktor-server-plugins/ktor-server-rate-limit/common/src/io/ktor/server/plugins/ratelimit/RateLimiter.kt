@@ -37,6 +37,7 @@ public interface RateLimiter {
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.ratelimit.RateLimiter.State.Available)
          */
+        @Deprecated("Use io.ktor.ratelimit.RateLimiter.State.Available.")
         public class Available(
             public val remainingTokens: Int,
             public val limit: Int,
@@ -48,6 +49,7 @@ public interface RateLimiter {
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.ratelimit.RateLimiter.State.Exhausted)
          */
+        @Deprecated("Use io.ktor.ratelimit.RateLimiter.State.Exhausted.")
         public class Exhausted(public val toWait: Duration) : State()
     }
 

@@ -10,26 +10,6 @@ import io.ktor.util.*
 import io.ktor.utils.io.*
 
 /**
- * Creates a route that uses the unnamed rate limit provider.
- *
- * @param build configures the new route.
- * @return the route with rate limiting applied.
- */
-@OptIn(InternalAPI::class)
-public fun Route.rateLimit(build: Route.() -> Unit): Route = rateLimit(LIMITER_NAME_EMPTY, build)
-
-/**
- * Creates a route that uses a rate limit provider identified by a shared name.
- *
- * @param configuration the registered provider name.
- * @param build configures the new route.
- * @return the route with rate limiting applied.
- */
-@Suppress("DEPRECATION")
-public fun Route.rateLimit(configuration: io.ktor.ratelimit.RateLimitName, build: Route.() -> Unit): Route =
-    rateLimit(RateLimitName(configuration.name), build)
-
-/**
  * Creates a route with Rate-Limit rules applied to it.
  * This function accepts name of RateLimit providers defined in the [RateLimit] plugin configuration.
  *
@@ -45,8 +25,12 @@ public fun Route.rateLimit(configuration: io.ktor.ratelimit.RateLimitName, build
  * @param configuration names of RateLimit providers defined in the [RateLimit] plugin configuration.
  * @throws IllegalStateException if the provider named by [configuration] is not registered.
  */
-@Deprecated("Use the overload accepting io.ktor.ratelimit.RateLimitName.")
 @OptIn(InternalAPI::class)
+@Suppress("DEPRECATION")
+@Deprecated(
+    "In your application, create a provider with val reports = rateLimit { ... }. " +
+        "Then call reports { ... } in routing."
+)
 public fun Route.rateLimit(
     configuration: RateLimitName = RateLimitName(LIMITER_NAME_EMPTY.name),
     build: Route.() -> Unit
@@ -88,6 +72,8 @@ internal fun Route.rateLimitedRoute(
  *
  * @param name of rate-limit provider to be applied to this route.
  */
+@Suppress("DEPRECATION")
+@Deprecated("Apply the provider returned by Application.rateLimit { ... } to your routes.")
 public class RateLimitRouteSelector(public val name: RateLimitName) : RouteSelector() {
     override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         return RouteSelectorEvaluation.Transparent

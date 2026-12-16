@@ -12,12 +12,12 @@ abstract interface io.ktor.ratelimit/RateLimiter { // io.ktor.ratelimit/RateLimi
 
     sealed class State { // io.ktor.ratelimit/RateLimiter.State|null[0]
         final class Available : io.ktor.ratelimit/RateLimiter.State { // io.ktor.ratelimit/RateLimiter.State.Available|null[0]
-            constructor <init>(kotlin/Int, kotlin/Int, kotlin/Long) // io.ktor.ratelimit/RateLimiter.State.Available.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Long){}[0]
+            constructor <init>(kotlin/Int, kotlin/Int, kotlin.time/Instant) // io.ktor.ratelimit/RateLimiter.State.Available.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.time.Instant){}[0]
 
+            final val fullRefillAt // io.ktor.ratelimit/RateLimiter.State.Available.fullRefillAt|{}fullRefillAt[0]
+                final fun <get-fullRefillAt>(): kotlin.time/Instant // io.ktor.ratelimit/RateLimiter.State.Available.fullRefillAt.<get-fullRefillAt>|<get-fullRefillAt>(){}[0]
             final val limit // io.ktor.ratelimit/RateLimiter.State.Available.limit|{}limit[0]
                 final fun <get-limit>(): kotlin/Int // io.ktor.ratelimit/RateLimiter.State.Available.limit.<get-limit>|<get-limit>(){}[0]
-            final val refillAtTimeMillis // io.ktor.ratelimit/RateLimiter.State.Available.refillAtTimeMillis|{}refillAtTimeMillis[0]
-                final fun <get-refillAtTimeMillis>(): kotlin/Long // io.ktor.ratelimit/RateLimiter.State.Available.refillAtTimeMillis.<get-refillAtTimeMillis>|<get-refillAtTimeMillis>(){}[0]
             final val remainingTokens // io.ktor.ratelimit/RateLimiter.State.Available.remainingTokens|{}remainingTokens[0]
                 final fun <get-remainingTokens>(): kotlin/Int // io.ktor.ratelimit/RateLimiter.State.Available.remainingTokens.<get-remainingTokens>|<get-remainingTokens>(){}[0]
         }

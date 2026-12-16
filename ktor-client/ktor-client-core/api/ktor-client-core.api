@@ -357,6 +357,7 @@ public final class io/ktor/client/plugins/HttpClientPlugin$DefaultImpls {
 public final class io/ktor/client/plugins/HttpClientPluginKt {
 	public static final fun plugin (Lio/ktor/client/HttpClient;Lio/ktor/client/plugins/HttpClientPlugin;)Ljava/lang/Object;
 	public static final fun pluginOrNull (Lio/ktor/client/HttpClient;Lio/ktor/client/plugins/HttpClientPlugin;)Ljava/lang/Object;
+	public static final fun requirePlugin (Lio/ktor/client/request/HttpRequestBuilder;Lio/ktor/client/plugins/HttpClientPlugin;)V
 }
 
 public final class io/ktor/client/plugins/HttpPlainTextConfig {

@@ -7,7 +7,6 @@ package io.ktor.server.plugins.ratelimit
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.ratelimit.RateLimitName
 import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -21,6 +20,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.TestTimeSource
+import io.ktor.ratelimit.RateLimitName as SharedRateLimitName
 
 class RateLimitTest {
 
@@ -33,7 +33,7 @@ class RateLimitTest {
             val downloads = rateLimit(name = "downloads") {
                 rateLimiter(limit = 1, refillPeriod = 60.seconds)
             }
-            assertEquals(RateLimitName("downloads"), downloads.name)
+            assertEquals(SharedRateLimitName("downloads"), downloads.name)
             assertFailsWith<IllegalArgumentException> {
                 rateLimit(name = "downloads") { rateLimiter(limit = 1, refillPeriod = 60.seconds) }
             }
@@ -71,13 +71,31 @@ class RateLimitTest {
     }
 
     @Test
-    fun `application providers and named providers have distinct event labels`() = testApplication {
-        val labels = mutableListOf<RateLimitName>()
+    fun `an empty install allows providers created later`() = testApplication {
+        application {
+            install(RateLimit)
+            val reports = rateLimit {
+                rateLimiter(limit = 1, refillPeriod = 60.seconds, timeSource = TestTimeSource())
+            }
+            routing {
+                reports("/reports") { get { call.respondText("Reports") } }
+                get("/open") { call.respondText("Open") }
+            }
+        }
+
+        client.get("/reports").assertOk()
+        client.get("/reports").assertTooManyRequests()
+        client.get("/open").assertOk()
+    }
+
+    @Test
+    fun `provider handles and legacy named providers have distinct event labels`() = testApplication {
+        val labels = mutableListOf<SharedRateLimitName>()
         val registered = RateLimitName("server-rate-limit-1")
 
         application {
             val reports = rateLimit { rateLimiter(limit = 1, refillPeriod = 60.seconds) }
-            assertEquals(registered, reports.name)
+            assertEquals(SharedRateLimitName(registered.name), reports.name)
             routing {
                 reports("/reports") { get { call.respondText(reports.name.name) } }
             }
@@ -94,8 +112,8 @@ class RateLimitTest {
         val reports = client.get("/reports")
         reports.assertOk()
         client.get("/legacy").assertOk()
-        assertEquals(RateLimitName(reports.bodyAsText()), labels.first())
-        assertEquals(registered, labels.last())
+        assertEquals(SharedRateLimitName(reports.bodyAsText()), labels.first())
+        assertEquals(SharedRateLimitName(registered.name), labels.last())
         assertEquals(2, labels.toSet().size)
     }
 
@@ -570,13 +588,9 @@ class RateLimitTest {
     }
 
     @Test
-    fun testThrowsOnNoLimiterSpecified() = testApplication {
+    fun `an empty install starts without providers`() = testApplication {
         install(RateLimit)
-
-        val error = assertFailsWith<IllegalStateException> {
-            startApplication()
-        }
-        assertEquals("At least one provider must be specified", error.message)
+        startApplication()
     }
 
     @Test

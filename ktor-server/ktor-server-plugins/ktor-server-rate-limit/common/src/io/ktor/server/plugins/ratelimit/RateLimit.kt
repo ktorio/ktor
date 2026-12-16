@@ -15,6 +15,7 @@ import io.ktor.ratelimit.RateLimiter as SharedRateLimiter
 
 internal val LOGGER = KtorSimpleLogger("io.ktor.server.plugins.ratelimit.RateLimit")
 
+@Suppress("DEPRECATION")
 internal val RateLimiterConfigsRegistryKey =
     AttributeKey<Map<RateLimitName, RateLimitRules>>("RateLimiterConfigsRegistryKey")
 
@@ -22,12 +23,15 @@ private val GlobalRateLimitProviderKey = AttributeKey<RateLimitRules>("GlobalRat
 
 @OptIn(InternalAPI::class)
 @PublicAPICandidate("3.0.0")
+@Suppress("DEPRECATION")
 // Make it public in 3.0.0 and change Pair to a separate class
 internal val RateLimitersForCallKey =
     AttributeKey<List<Pair<RateLimitName, RateLimiter>>>("RateLimitersForCallKey")
 
 /**
  * A plugin that provides rate limiting for incoming requests.
+ *
+ * An empty configuration applies no limits. Use [Application.rateLimit] to create providers for specific routes.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.ratelimit.RateLimit)
  */
@@ -38,7 +42,6 @@ public val RateLimit: ApplicationPlugin<RateLimitConfig> = createApplicationPlug
         global != null -> pluginConfig.providers + (global.name to global)
         else -> pluginConfig.providers.toMap()
     }
-    check(providers.isNotEmpty()) { "At least one provider must be specified" }
     application.rateLimitProviderNames.reserve(providers.keys.mapTo(mutableSetOf()) { SharedRateLimitName(it.name) })
     application.attributes.put(RateLimiterConfigsRegistryKey, providers)
 
@@ -90,6 +93,8 @@ internal class RateLimitRules(
     }
 
     private val allocatedName = allocateName?.invoke()
+
+    @Suppress("DEPRECATION")
     val name: RateLimitName get() = allocatedName?.value?.let { RateLimitName(it.name) } ?: configuredName
 
     fun getRateLimiter(call: ApplicationCall, key: Any): RateLimiter = limiters.computeIfAbsent(key) {

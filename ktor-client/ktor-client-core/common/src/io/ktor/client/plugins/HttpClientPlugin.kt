@@ -5,9 +5,12 @@
 package io.ktor.client.plugins
 
 import io.ktor.client.*
+import io.ktor.client.request.*
 import io.ktor.util.*
+import io.ktor.utils.io.*
 
 internal val PLUGIN_INSTALLED_LIST = AttributeKey<Attributes>("ApplicationPluginRegistry")
+internal val RequiredPluginsKey = AttributeKey<Set<HttpClientPlugin<*, *>>>("RequiredPlugins")
 
 /**
  * Base interface representing a [HttpClient] plugin.
@@ -56,4 +59,16 @@ public fun <B : Any, F : Any> HttpClient.plugin(plugin: HttpClientPlugin<B, F>):
     return pluginOrNull(plugin) ?: throw IllegalStateException(
         "Plugin $plugin is not installed. Consider using `install(${plugin.key})` in client config first."
     )
+}
+
+/**
+ * Requires [plugin] to be installed on the client sending this request.
+ * The client throws [IllegalStateException] before sending if [plugin] is missing.
+ *
+ * @param plugin the plugin required for this request.
+ */
+@InternalAPI
+public fun HttpRequestBuilder.requirePlugin(plugin: HttpClientPlugin<*, *>) {
+    val requiredPlugins = attributes.getOrNull(RequiredPluginsKey).orEmpty()
+    attributes.put(RequiredPluginsKey, requiredPlugins + plugin)
 }

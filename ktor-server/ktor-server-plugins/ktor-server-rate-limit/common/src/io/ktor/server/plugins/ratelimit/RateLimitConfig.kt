@@ -23,39 +23,21 @@ import kotlin.time.*
 @KtorDsl
 public class RateLimitConfig {
 
+    @Suppress("DEPRECATION")
     internal val providers: MutableMap<RateLimitName, RateLimitRules> = mutableMapOf()
     internal var global: RateLimitRules? = null
-
-    /**
-     * Registers the unnamed rate limit provider.
-     *
-     * @param block configures the provider.
-     * @throws IllegalStateException if the unnamed provider is already registered.
-     */
-    @OptIn(InternalAPI::class)
-    public fun register(block: RateLimitProviderConfig.() -> Unit) {
-        register(io.ktor.ratelimit.LIMITER_NAME_EMPTY, block)
-    }
-
-    /**
-     * Registers a rate limit provider under a shared name.
-     *
-     * @param name the name used to select the provider.
-     * @param block configures the provider.
-     * @throws IllegalStateException if a provider with [name] is already registered.
-     */
-    @Suppress("DEPRECATION")
-    public fun register(name: io.ktor.ratelimit.RateLimitName, block: RateLimitProviderConfig.() -> Unit) {
-        register(RateLimitName(name.name), block)
-    }
 
     /**
      * Registers the Rate-Limit provider that can be used in sub-routes via the [Route.rateLimit] function.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.ratelimit.RateLimitConfig.register)
      */
-    @Deprecated("Use the overload accepting io.ktor.ratelimit.RateLimitName.")
     @OptIn(InternalAPI::class)
+    @Suppress("DEPRECATION")
+    @Deprecated(
+        "In your application, create a provider with val reports = rateLimit { ... }. " +
+            "Then call reports { ... } in routing."
+    )
     public fun register(
         name: RateLimitName = RateLimitName(LIMITER_NAME_EMPTY.name),
         block: RateLimitProviderConfig.() -> Unit,
@@ -76,13 +58,10 @@ public class RateLimitConfig {
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.ratelimit.RateLimitConfig.global)
      */
     @OptIn(InternalAPI::class)
-    @Suppress("DEPRECATION")
     public fun global(block: RateLimitProviderConfig.() -> Unit) {
-        global = RateLimitRules(
-            RateLimitProviderConfig(RateLimitName(LIMITER_NAME_GLOBAL.name)).apply {
-                block()
-            }
-        )
+        @Suppress("DEPRECATION")
+        val config = RateLimitProviderConfig(RateLimitName(LIMITER_NAME_GLOBAL.name)).apply(block)
+        global = RateLimitRules(config)
     }
 }
 
@@ -93,21 +72,24 @@ public class RateLimitConfig {
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.ratelimit.RateLimitName)
  */
-@Deprecated("Use io.ktor.ratelimit.RateLimitName.")
 @JvmInline
+@Deprecated("Pass the name to Application.rateLimit and use the returned provider handle in routing.")
 public value class RateLimitName(internal val name: String)
 
 /**
- * A config for [RateLimit] provider inside [RateLimiterConfig].
+ * Configures a provider for [Application.rateLimit] or [RateLimitConfig.global].
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.ratelimit.RateLimitProviderConfig)
  */
 @KtorDsl
-public class RateLimitProviderConfig(internal val name: RateLimitName) {
+public class RateLimitProviderConfig @Suppress("DEPRECATION") @Deprecated(
+    "Configure the provider in Application.rateLimit { ... } or RateLimitConfig.global { ... }."
+) constructor(internal val name: RateLimitName) {
 
     internal var requestKey: suspend (ApplicationCall) -> Any = { }
     internal var requestWeight: suspend (ApplicationCall, key: Any) -> Int = { _, _ -> 1 }
 
+    @Suppress("DEPRECATION")
     internal var modifyResponse: (ApplicationCall, RateLimiter.State) -> Unit = { call, state ->
         when (state) {
             is RateLimiter.State.Available -> {

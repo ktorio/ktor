@@ -62,7 +62,7 @@ internal class DefaultRateLimiter @OptIn(ExperimentalTime::class) constructor(
 
             if (state.compareAndSet(current, LimiterState(newTokens, base.lastRefillMark))) {
                 val nextRefill = clock.now() + remaining
-                return RateLimiter.State.Available(newTokens, limit, nextRefill.toEpochMilliseconds())
+                return RateLimiter.State.Available(newTokens, limit, nextRefill)
             }
         }
     }
@@ -114,7 +114,7 @@ internal class IncrementalRefillRateLimiter @OptIn(ExperimentalTime::class) cons
             if (state.compareAndSet(current, LimiterState(newTokens, base.lastRefillMark))) {
                 val untilFull = (refillInterval * (limit - newTokens) - sinceLastToken).coerceAtLeast(Duration.ZERO)
                 val fullAt = clock.now() + untilFull
-                return RateLimiter.State.Available(newTokens, limit, fullAt.toEpochMilliseconds())
+                return RateLimiter.State.Available(newTokens, limit, fullAt)
             }
         }
     }

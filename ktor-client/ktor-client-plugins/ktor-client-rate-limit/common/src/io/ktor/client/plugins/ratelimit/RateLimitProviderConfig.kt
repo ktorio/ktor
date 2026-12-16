@@ -16,7 +16,7 @@ import kotlin.time.Duration.Companion.seconds
  * Configures a client rate limit provider.
  */
 @KtorDsl
-public class RateLimitProviderConfig(internal val name: RateLimitName) {
+public class RateLimitProviderConfig internal constructor() {
     internal var requestKey: suspend (HttpRequestBuilder) -> Any = { Unit }
     internal var requestWeight: suspend (HttpRequestBuilder, key: Any) -> Int = { _, _ -> 1 }
     internal var rateLimiterFactory: ((key: Any) -> RateLimiter)? = null
@@ -130,7 +130,7 @@ public fun HttpClient.rateLimit(
     configure: RateLimitProviderConfig.() -> Unit,
 ): RateLimitProvider {
     plugin(RateLimit)
-    val config = RateLimitProviderConfig(name?.let(::RateLimitName) ?: LIMITER_NAME_EMPTY).apply(configure)
+    val config = RateLimitProviderConfig().apply(configure)
     return RateLimitProvider(config, owner = this) { attributes[RateLimitProviderNamesKey].allocate(name).value }
 }
 
@@ -140,13 +140,13 @@ public fun HttpClient.rateLimit(
 public class RateLimitProvider internal constructor(
     config: RateLimitProviderConfig,
     internal val owner: HttpClient? = null,
-    allocateName: () -> RateLimitName = { config.name },
+    allocateName: () -> RateLimitName,
 ) {
     internal val requestKey = config.requestKey
     internal val requestWeight = config.requestWeight
     internal val maxWaitTime = config.maxWaitTime
     internal val rateLimiterFactory = checkNotNull(config.rateLimiterFactory) {
-        "Please set rateLimiter, incrementalRefillRateLimiter or rateLimiterFactory for provider '${config.name.name}'"
+        "Set rateLimiter, incrementalRefillRateLimiter or rateLimiterFactory in the rate limit provider configuration"
     }
 
     /** The name used to report this provider in rate limit rejections. */
@@ -155,12 +155,13 @@ public class RateLimitProvider internal constructor(
     /**
      * Applies this provider to the current request and its retries and redirects.
      * If selected again, the provider keeps its position and is applied only once.
-     * Select this provider only in requests made by the client that configured it.
+     * Sending fails with [IllegalStateException] if the client lacks [RateLimit].
+     * A client with [RateLimit] throws [IllegalArgumentException] if this provider belongs to a different client.
      *
      * @param configure overrides this provider's wait time. An empty block keeps any existing override.
      */
     context(request: HttpRequestBuilder)
     public operator fun invoke(configure: RateLimitRequestConfig.() -> Unit = {}) {
-        request.selectRateLimit(RateLimitSelection.ByProvider(this), configure)
+        request.selectRateLimit(this, configure)
     }
 }

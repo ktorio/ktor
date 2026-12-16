@@ -71,12 +71,53 @@ class RateLimitTest {
             assertEquals(HttpStatusCode.OK, first.status)
 
             val overridden = assertFailsWith<RateLimitRejectedException> {
-                client.get(url) { global { maxWaitTime = Duration.ZERO } }
+                client.get(url) {
+                    global { maxWaitTime = Duration.ZERO }
+                    global {}
+                }
             }
             assertEquals(Duration.ZERO, overridden.maxWaitTime)
+            assertEquals(RateLimitName.global, overridden.providerName)
 
             val withoutOverride = assertFailsWith<RateLimitRejectedException> { client.get(url) }
             assertEquals(defaultWait, withoutOverride.maxWaitTime)
+
+            val reset = assertFailsWith<RateLimitRejectedException> {
+                client.get(url) {
+                    global { maxWaitTime = Duration.ZERO }
+                    global { maxWaitTime = null }
+                }
+            }
+            assertEquals(defaultWait, reset.maxWaitTime)
+        }
+    }
+
+    @Test
+    fun `creating or using a provider requires the rate limit plugin`() = runTest {
+        var requestsSent = 0
+        HttpClient(MockEngine) {
+            engine {
+                addHandler {
+                    requestsSent++
+                    respondOk()
+                }
+            }
+        }.use { client ->
+            val url = "https://example.com/reports"
+            val creationError = assertFailsWith<IllegalStateException> {
+                client.rateLimit { rateLimiter(limit = 1, refillPeriod = 1.minutes) }
+            }
+
+            client.config { install(RateLimit) }.use { owner ->
+                val reports = owner.rateLimit { rateLimiter(limit = 1, refillPeriod = 1.minutes) }
+                val sendError = assertFailsWith<IllegalStateException> {
+                    client.get(url) { reports {} }
+                }
+                assertEquals(creationError.message, sendError.message)
+                assertEquals(0, requestsSent)
+            }
+
+            assertEquals(HttpStatusCode.OK, client.get(url).status)
         }
     }
 
