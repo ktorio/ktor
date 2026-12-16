@@ -341,6 +341,7 @@ public class NettyChannelInitializer(
                     if (requestReadTimeout > 0) {
                         addLast("readTimeout", KtorReadTimeoutHandler(requestReadTimeout))
                     }
+                    addLast("framingValidator", NettyHttp1FramingValidator())
                     addLast("codec", httpServerCodec())
                     addLast("continue", HttpServerExpectContinueHandler())
                     addLast("timeout", WriteTimeoutHandler(responseWriteTimeout))

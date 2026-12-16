@@ -96,6 +96,18 @@ internal class NettyHttp1Handler(
     }
 
     override fun channelRead(context: ChannelHandlerContext, message: Any) {
+        // Malformed chunk framing leaves the connection in an unknown framing state (request smuggling risk),
+        // so it is answered with 400 and closed instead of being passed on as a (truncated) body.
+        if (message is HttpContent && message !is HttpRequest && message.decoderResult().isFailure) {
+            ReferenceCountUtil.release(message)
+            if (activeCalls.isEmpty()) {
+                context.close()
+            } else {
+                context.respond400BadRequestHttp1(activeCalls)
+                cancelActiveCalls(message.decoderResult().cause())
+            }
+            return
+        }
         // These flags track the state of the *live* physical read cycle currently in progress, so they must
         // only be touched here, for messages as they are actually decoded - never from drainPending, which
         // replays messages decoded during a past, already-completed read cycle.
@@ -208,19 +220,16 @@ internal class NettyHttp1Handler(
                     return
                 }
                 context.respond408RequestTimeoutHttp1(activeCalls)
-                activeCalls.forEach { call ->
-                    call.coroutineContext.cancel(CancellationException(cause))
-                }
+                cancelActiveCalls(cause)
             }
 
             is WriteTimeoutException -> {
                 environment.log.debug(
-                    "Response write timed out, closing connection to ${context.channel().remoteAddress()}"
+                    "Response write timed out, closing connection to {}",
+                    context.channel().remoteAddress()
                 )
                 // Handled like ReadTimeoutException, except that no 408 can be sent once the response has started
-                activeCalls.forEach { call ->
-                    call.coroutineContext.cancel(CancellationException(cause))
-                }
+                cancelActiveCalls(cause)
                 context.close()
             }
 
@@ -355,6 +364,13 @@ internal class NettyHttp1Handler(
             state.skippedRead.value = false
         } else {
             state.skippedRead.value = true
+        }
+    }
+
+    private fun cancelActiveCalls(cause: Throwable) {
+        val cancellation = cause as? CancellationException ?: CancellationException(cause)
+        activeCalls.forEach { call ->
+            call.coroutineContext.cancel(cancellation)
         }
     }
 }

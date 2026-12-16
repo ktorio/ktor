@@ -29,6 +29,7 @@ import io.netty.channel.socket.nio.NioChannelOption
 import io.netty.channel.socket.nio.NioDatagramChannel
 import io.netty.channel.socket.nio.NioServerSocketChannel
 import io.netty.channel.unix.UnixChannelOption
+import io.netty.handler.codec.http.HttpDecoderConfig
 import io.netty.handler.codec.http.HttpObjectDecoder
 import io.netty.handler.codec.http.HttpServerCodec
 import io.netty.handler.codec.quic.QuicSslContext
@@ -205,9 +206,12 @@ public class NettyApplicationEngine(
          * Default function to configure Netty's
          */
         private fun defaultHttpServerCodec() = HttpServerCodec(
-            maxInitialLineLength,
-            maxHeaderSize,
-            maxChunkSize
+            HttpDecoderConfig()
+                .setMaxInitialLineLength(maxInitialLineLength)
+                .setMaxHeaderSize(maxHeaderSize)
+                .setMaxChunkSize(maxChunkSize)
+                .setStrictLineParsing(true)
+                .setUseRfc9112TransferEncoding(true)
         )
     }
 

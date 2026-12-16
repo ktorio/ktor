@@ -134,6 +134,12 @@ class NettyDisabledHttp2Test :
     }
 }
 
+class NettyRequestSmugglingTest :
+    RequestSmugglingTestSuite<NettyApplicationEngine, NettyApplicationEngine.Configuration>(Netty)
+
+class NettyHttp1SpecFramingTest :
+    Http1SpecFramingTestSuite<NettyApplicationEngine, NettyApplicationEngine.Configuration>(Netty)
+
 class NettySustainabilityTest : SustainabilityTestSuite<NettyApplicationEngine, NettyApplicationEngine.Configuration>(
     Netty
 ) {
