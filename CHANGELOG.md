@@ -5,6 +5,7 @@
 * [KTOR-10225](https://youtrack.jetbrains.com/issue/KTOR-10225) Netty engine rebuilds headers on every request in HTTP/2 and HTTP/3
 * [KTOR-8831](https://youtrack.jetbrains.com/issue/KTOR-8831) Performance: ByteWriteChannel.writeBuffer(source: RawSource) could be improved
 * [KTOR-10244](https://youtrack.jetbrains.com/issue/KTOR-10244) WebSockets: Document masking=true breaks browser connections
+* [KTOR-10224](https://youtrack.jetbrains.com/issue/KTOR-10224) Routing fast path unused when static routes included
 
 ### Bugfixes
 * [KTOR-10174](https://youtrack.jetbrains.com/issue/KTOR-10174) Auth: refreshTokens of Bearer Provider is called for a wrong realm
@@ -27,6 +28,7 @@
 * [KTOR-10242](https://youtrack.jetbrains.com/issue/KTOR-10242) Curl: WebSocket sending frames > 64 KiB or hitting CURLE_AGAIN breaks framing and silently drops send errors
 * [KTOR-10196](https://youtrack.jetbrains.com/issue/KTOR-10196) SSE: Canceling the collector or the session doesn't stop the reconnection loop
 * [KTOR-10232](https://youtrack.jetbrains.com/issue/KTOR-10232) Darwin: a matching pin still fails with -1200, because completionHandler gets a nil proposedCredential
+* [KTOR-10220](https://youtrack.jetbrains.com/issue/KTOR-10220) DefaultHeaders: Date header can be empty or out of date
 
 
 # 3.6.2
