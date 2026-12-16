@@ -134,7 +134,7 @@ public abstract class OAuthFlowConfigBase internal constructor() {
     }
 }
 
-private val CallbackPathPlaceholder = Regex("""\{([^}]+)}""")
+private val CallbackPathPlaceholder = Regex("""\{([^}]+)\}""")
 
 private fun String.hasTailcard() =
     CallbackPathPlaceholder.findAll(this).any { it.value.endsWith("...}") }
