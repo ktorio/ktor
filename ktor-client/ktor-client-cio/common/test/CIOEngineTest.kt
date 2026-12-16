@@ -12,6 +12,7 @@ import io.ktor.client.statement.*
 import io.ktor.client.test.base.*
 import io.ktor.client.utils.*
 import io.ktor.http.*
+import io.ktor.http.cio.*
 import io.ktor.http.websocket.*
 import io.ktor.network.selector.*
 import io.ktor.network.sockets.*
@@ -222,8 +223,7 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
                             "${HttpHeaders.SecWebSocketAccept}: ${websocketServerAccept(key)}\r\n" +
                             "\r\n"
                     )
-                    // A binary frame with a 64-bit length. The payload is never sent,
-                    // so only a check on the header can fail the client.
+                    // The payload is never sent, so only a check on the header can fail the client
                     writeChannel.writeByte(0x82.toByte())
                     writeChannel.writeByte(127)
                     writeChannel.writeLong(MAX_FRAME_SIZE * 1024)
@@ -311,15 +311,10 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
         return readAvailableLine(channel).split("\r\n")
     }
 
-    private suspend fun readWebSocketKey(channel: ByteReadChannel): String {
-        val prefix = "${HttpHeaders.SecWebSocketKey}: "
-        var key = ""
-        while (true) {
-            val line = channel.readLine() ?: error("The request ended before its headers")
-            if (line.isEmpty()) return key
-            if (line.startsWith(prefix, ignoreCase = true)) key = line.substring(prefix.length)
+    private suspend fun readWebSocketKey(channel: ByteReadChannel): String =
+        assertNotNull(parseRequest(channel)).use { request ->
+            assertNotNull(request.headers[HttpHeaders.SecWebSocketKey]).toString()
         }
-    }
 
     private suspend fun writeContinueResponse(channel: ByteWriteChannel) {
         channel.apply {
