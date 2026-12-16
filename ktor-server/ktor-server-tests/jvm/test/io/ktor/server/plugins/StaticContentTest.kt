@@ -1572,6 +1572,54 @@ class StaticContentTest {
         assertNotEquals(idEtag, gzEtag)
         assertNotEquals(gzEtag, brEtag)
     }
+
+    @Test
+    fun `query parameter does not override intrinsic parameter`() = testApplication {
+        val publicDir = Files.createTempDirectory("public")
+        val privateDir = Files.createDirectory(publicDir.resolve("private"))
+        Files.write(publicDir.resolve("index.txt"), "public value".toByteArray())
+        Files.write(privateDir.resolve("index.txt"), "private value".toByteArray())
+
+        application {
+            intercept(ApplicationCallPipeline.Plugins) {
+                if (call.request.path().contains("/private/")) {
+                    call.respond(HttpStatusCode.NotFound)
+                    finish()
+                }
+            }
+        }
+        routing {
+            staticFiles("/assets", publicDir.toFile())
+        }
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/assets/private/index.txt").status)
+        val leaked = client.get("/assets/index.txt?static-content-path-parameter=private")
+        assertNotEquals("private value", leaked.bodyAsText())
+    }
+
+    @Test
+    fun `query parameter does not extend intrinsic parameter`() = testApplication {
+        val publicDir = Files.createTempDirectory("public")
+        val privateDir = Files.createDirectory(publicDir.resolve("private"))
+        Files.write(publicDir.resolve("index.txt"), "public value".toByteArray())
+        Files.write(privateDir.resolve("index.txt"), "private value".toByteArray())
+
+        application {
+            intercept(ApplicationCallPipeline.Plugins) {
+                if (call.request.path().contains("/private/")) {
+                    call.respond(HttpStatusCode.NotFound)
+                    finish()
+                }
+            }
+        }
+        routing {
+            staticFiles("/assets", publicDir.toFile())
+        }
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/assets/private/index.txt").status)
+        val leaked = client.get("/assets/private?static-content-path-parameter=index.txt")
+        assertNotEquals("private value", leaked.bodyAsText())
+    }
 }
 
 private fun String.replaceSeparators() = replace("/", File.separator)

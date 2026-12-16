@@ -608,7 +608,7 @@ public fun Route.files(folder: File) {
     val dir = staticRootFolder.combine(folder)
     val compressedTypes = staticContentEncodedTypes
     get("{$pathParameterName...}") {
-        val relativePath = call.parameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
+        val relativePath = call.pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
         val file = dir.combineSafe(relativePath)
         call.respondStaticFile(file, compressedTypes)
     }
@@ -672,7 +672,7 @@ public fun Route.resources(resourcePackage: String? = null) {
     val packageName = staticBasePackage.combinePackage(resourcePackage)
     val compressedTypes = staticContentEncodedTypes
     get("{$pathParameterName...}") {
-        val relativePath = call.parameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
+        val relativePath = call.pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return@get
         call.respondStaticResource(
             requestedResource = relativePath,
             packageName = packageName,
@@ -718,7 +718,7 @@ public fun ApplicationCall.isStaticContent(): Boolean = attributes.contains(Stat
 private fun Route.staticContentRoute(
     remotePath: String,
     autoHead: Boolean,
-    handler: suspend (ApplicationCall).() -> Unit
+    handler: suspend (RoutingCall).() -> Unit
 ) = createChild(TailcardSelector).apply {
     route(remotePath) {
         route("{$pathParameterName...}") {
@@ -737,7 +737,7 @@ private fun Route.staticContentRoute(
     }
 }
 
-private suspend fun ApplicationCall.respondStaticFile(
+private suspend fun RoutingCall.respondStaticFile(
     index: String?,
     dir: File,
     compressedTypes: List<CompressedFileType>?,
@@ -751,7 +751,7 @@ private suspend fun ApplicationCall.respondStaticFile(
     defaultPath: String?,
     fallback: suspend (String, ApplicationCall) -> Unit,
 ) {
-    val relativePath = parameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
+    val relativePath = pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
     val requestedFile = dir.combineSafe(relativePath)
 
     suspend fun checkExclude(file: File): Boolean {
@@ -801,7 +801,7 @@ private suspend fun ApplicationCall.respondStaticFile(
     fallback(relativePath, this)
 }
 
-private suspend fun ApplicationCall.respondStaticPath(
+private suspend fun RoutingCall.respondStaticPath(
     fileSystem: FileSystemPaths,
     index: String?,
     basePath: String?,
@@ -816,7 +816,7 @@ private suspend fun ApplicationCall.respondStaticPath(
     defaultPath: String?,
     fallback: suspend (String, ApplicationCall) -> Unit,
 ) {
-    val relativePath = parameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
+    val relativePath = pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
     val requestedPath = fileSystem.getPath(basePath.orEmpty()).combineSafe(fileSystem.getPath(relativePath))
 
     suspend fun checkExclude(path: Path): Boolean {
@@ -886,7 +886,7 @@ private suspend fun ApplicationCall.respondStaticPath(
     fallback(relativePath, this)
 }
 
-private suspend fun ApplicationCall.respondStaticResource(
+private suspend fun RoutingCall.respondStaticResource(
     index: String?,
     basePackage: String?,
     compressedTypes: List<CompressedFileType>?,
@@ -900,7 +900,7 @@ private suspend fun ApplicationCall.respondStaticResource(
     defaultPath: String?,
     fallback: suspend (String, ApplicationCall) -> Unit,
 ) {
-    val relativePath = parameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
+    val relativePath = pathParameters.getAll(pathParameterName)?.joinToString(File.separator) ?: return
 
     respondStaticResource(
         requestedResource = relativePath,
