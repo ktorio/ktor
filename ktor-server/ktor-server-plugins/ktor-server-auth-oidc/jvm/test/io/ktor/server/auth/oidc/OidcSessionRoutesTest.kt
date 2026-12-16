@@ -14,6 +14,7 @@ import io.ktor.server.auth.*
 import io.ktor.server.auth.oidc.utils.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.sessions.*
 import io.ktor.server.testing.*
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
@@ -81,6 +82,72 @@ class OidcSessionRoutesTest {
         browser.assertMe(cookie, HttpStatusCode.OK, "session-user")
         val oktaResponse = browser.get("/okta/me") { header(HttpHeaders.Cookie, cookie) }
         assertEquals(HttpStatusCode.Unauthorized, oktaResponse.status)
+    }
+
+    @Test
+    fun `session of one provider is rejected by another provider sharing session storage`() = testApplication {
+        val keys = testRsaKeys
+        val idTokensByState = ConcurrentHashMap<String, String>()
+        val sharedStorage = SessionStorageMemory()
+        openIdProvider(keys, idTokensByState)
+
+        val client = discoveryClient()
+        application {
+            val oidc = install(Oidc) {
+                httpClient = client
+                discoveryRefreshInterval = ZERO
+            }
+            val auth0 = oidc.identityProvider("auth0") {
+                testIssuer(metadata = browserFlowMetadata())
+                jwt(keys)
+                oauth {
+                    clientId = "client-id"
+                    clientSecret = "client-secret"
+                    onAuthenticated { call.respondText("signed in") }
+                    sessions {
+                        name = OIDC_TEST_SESSION_NAME
+                        storage = sharedStorage
+                        cookie { cookie.secure = false }
+                        disableCsrfProtection()
+                    }
+                }
+            }
+            val okta = oidc.identityProvider("okta") {
+                testIssuer("https://okta.example.com")
+                oauth {
+                    clientId = "client-id"
+                    clientSecret = "client-secret"
+                    logout()
+                    sessions {
+                        name = "OKTA_SESSION"
+                        storage = sharedStorage
+                        cookie { cookie.secure = false }
+                        disableCsrfProtection()
+                    }
+                }
+            }
+
+            routing {
+                authenticateWith(auth0.session) {
+                    get("/me") { call.respondText(call.principal.userInfo.subject) }
+                }
+                authenticateWith(okta.session) {
+                    get("/okta/me") { call.respondText(call.principal.userInfo.subject) }
+                }
+            }
+        }
+
+        val browser = noRedirectsClient()
+        val auth0Cookie = browser.signInWithIdToken(idTokensByState, keys)
+        val oktaCookie = "OKTA_SESSION=${auth0Cookie.substringAfter("=")}"
+
+        val oktaResponse = browser.get("/okta/me") { header(HttpHeaders.Cookie, oktaCookie) }
+        assertEquals(HttpStatusCode.Unauthorized, oktaResponse.status)
+
+        val oktaLogout = browser.post("/oidc/okta/logout") { header(HttpHeaders.Cookie, oktaCookie) }
+        assertEquals(HttpStatusCode.Unauthorized, oktaLogout.status)
+
+        browser.assertMe(auth0Cookie, HttpStatusCode.OK, "session-user")
     }
 
     @Test

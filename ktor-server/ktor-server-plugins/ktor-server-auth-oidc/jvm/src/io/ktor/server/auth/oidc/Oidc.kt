@@ -311,7 +311,8 @@ public class Oidc internal constructor(
                 provider.logger.warn(
                     "OpenID Connect is using in-memory session storage (SessionStorageMemory). " +
                         "Sessions will not be shared among application instances and will be lost when the " +
-                        "application terminates. Configure shared SessionStorage for production deployments."
+                        "application terminates. Configure SessionStorage that all application instances share " +
+                        "for production deployments."
                 )
             }
         }
