@@ -1057,6 +1057,11 @@ public abstract interface class io/ktor/http/RequestConnectionPoint {
 	public abstract fun getVersion ()Ljava/lang/String;
 }
 
+public final class io/ktor/http/RequestConnectionPoint$DefaultImpls {
+	public static fun getHost (Lio/ktor/http/RequestConnectionPoint;)Ljava/lang/String;
+	public static fun getPort (Lio/ktor/http/RequestConnectionPoint;)I
+}
+
 public final class io/ktor/http/URLBuilder {
 	public static final field Companion Lio/ktor/http/URLBuilder$Companion;
 	public fun <init> ()V
