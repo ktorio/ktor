@@ -81,22 +81,25 @@ private const val BEARER_TOKEN_TYPE = "Bearer"
 private const val CLIENT_SECRET_POST = "client_secret_post"
 
 context(state: OidcProvider.State)
-internal fun OidcProvider.useBasicTokenEndpointAuth(): Boolean {
-    oauthConfig.tokenEndpointAuthMethod?.let { method ->
-        return method == ClientAuthenticationMethod.ClientSecretBasic
+internal fun OidcProvider.tokenEndpointClientAuthentication(): OAuth2ClientAuthentication {
+    val configuredMethod = oauthConfig.tokenEndpointAuthMethod
+    val supportedMethods = state.metadata.tokenEndpointAuthMethodsSupported
+    return when {
+        configuredMethod == ClientAuthenticationMethod.ClientSecretBasic -> OAuth2ClientAuthentication.Basic
+        configuredMethod != null -> OAuth2ClientAuthentication.Parameters
+        supportedMethods == null || CLIENT_SECRET_POST in supportedMethods -> OAuth2ClientAuthentication.Parameters
+        else -> OAuth2ClientAuthentication.Basic
     }
-    val supportedMethods = state.metadata.tokenEndpointAuthMethodsSupported ?: return false
-    return CLIENT_SECRET_POST !in supportedMethods
 }
 
 context(state: OidcProvider.State)
 internal suspend fun OidcProvider.refreshTokenInternal(refreshToken: String): OidcTokenRefreshResult {
-    val useBasicAuth = useBasicTokenEndpointAuth()
+    val clientAuthentication = tokenEndpointClientAuthentication()
     val url = state.metadata.tokenEndpoint
     val formParameters = Parameters.build {
         append("grant_type", "refresh_token")
         append("refresh_token", refreshToken)
-        if (!useBasicAuth) {
+        if (clientAuthentication == OAuth2ClientAuthentication.Parameters) {
             append("client_id", oauthConfig.clientId)
             append("client_secret", oauthConfig.clientSecret)
         }
@@ -105,7 +108,7 @@ internal suspend fun OidcProvider.refreshTokenInternal(refreshToken: String): Oi
 
     val response = client.submitForm(url, formParameters) {
         expectSuccess = true
-        if (useBasicAuth) {
+        if (clientAuthentication == OAuth2ClientAuthentication.Basic) {
             basicAuth(username = oauthConfig.clientId, password = oauthConfig.clientSecret)
         }
     }.body<TokenRefreshResponse>()
