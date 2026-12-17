@@ -426,14 +426,12 @@ public class OAuth2SessionFlow<S : Any, P : Any> internal constructor(
  * ```kotlin
  * val googleOAuth = oauth2("google") {
  *     client = HttpClient()
- *     settings = OAuthServerSettings.OAuth2ServerSettings(
- *         name = "google",
- *         authorizeUrl = "https://accounts.google.com/o/oauth2/auth",
- *         accessTokenUrl = "https://oauth2.googleapis.com/token",
- *         clientId = "...",
- *         clientSecret = "...",
- *         requestMethod = HttpMethod.Post,
- *     )
+ *     settings = oauth2Settings("google") {
+ *         authorizeUrl = "https://accounts.google.com/o/oauth2/auth"
+ *         accessTokenUrl = "https://oauth2.googleapis.com/token"
+ *         clientId = "..."
+ *         clientSecret = "..."
+ *     }
  *     loginPath = "/login"
  *     callback("/callback") { token ->
  *         call.respondRedirect("/home")
@@ -476,14 +474,12 @@ public fun oauth2(name: String, configure: OAuth2FlowConfig.() -> Unit): OAuth2F
  *
  * val googleAuth = oauth2Session<User, UserSession>("google") {
  *     client = HttpClient()
- *     settings = OAuthServerSettings.OAuth2ServerSettings(
- *         name = "google",
- *         authorizeUrl = "https://accounts.google.com/o/oauth2/auth",
- *         accessTokenUrl = "https://oauth2.googleapis.com/token",
- *         clientId = "...",
- *         clientSecret = "...",
- *         requestMethod = HttpMethod.Post,
- *     )
+ *     settings = oauth2Settings("google") {
+ *         authorizeUrl = "https://accounts.google.com/o/oauth2/auth"
+ *         accessTokenUrl = "https://oauth2.googleapis.com/token"
+ *         clientId = "..."
+ *         clientSecret = "..."
+ *     }
  *     loginPath = "/login"
  *     callback("/callback") {
  *         call.respondRedirect("/home")
