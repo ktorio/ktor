@@ -2,8 +2,6 @@
  * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
-@file:OptIn(ExperimentalKtorApi::class)
-
 package io.ktor.tests.auth
 
 import io.ktor.client.*
@@ -514,7 +512,6 @@ class OAuthFlowTest {
         assertEquals(HttpStatusCode.Unauthorized, testClient.get("/protected").status)
     }
 
-    @OptIn(InternalAPI::class)
     @Test
     fun `nested failure handling invokes the handler once`() = testApplication {
         val testClient = createClient { install(HttpCookies) }
