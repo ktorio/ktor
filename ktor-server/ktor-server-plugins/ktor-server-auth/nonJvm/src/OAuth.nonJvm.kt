@@ -4,9 +4,7 @@
 
 package io.ktor.server.auth
 
-internal actual suspend fun OAuthAuthenticationProvider.oauth1a(
-    authProviderName: String?,
-    context: AuthenticationContext
-) {
-    throw NotImplementedError("OAuth1 is not supported on non JVM platforms")
+context(context: AuthenticationContext, settings: OAuthServerSettings.OAuth1aServerSettings)
+internal actual suspend fun OAuthAuthenticationProvider.authenticateOAuth1a() {
+    error("OAuth1a settings '${settings.name}' are supported only on the JVM")
 }
