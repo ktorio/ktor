@@ -171,6 +171,8 @@ abstract class io.ktor.server.auth/OAuthFlowConfigBase { // io.ktor.server.auth/
     final var settings // io.ktor.server.auth/OAuthFlowConfigBase.settings|{}settings[0]
         final fun <get-settings>(): io.ktor.server.auth/OAuthServerSettings.OAuth2ServerSettings? // io.ktor.server.auth/OAuthFlowConfigBase.settings.<get-settings>|<get-settings>(){}[0]
         final fun <set-settings>(io.ktor.server.auth/OAuthServerSettings.OAuth2ServerSettings?) // io.ktor.server.auth/OAuthFlowConfigBase.settings.<set-settings>|<set-settings>(io.ktor.server.auth.OAuthServerSettings.OAuth2ServerSettings?){}[0]
+
+    final fun settings(kotlin/Function1<io.ktor.server.auth/OAuth2ServerSettingsConfig, kotlin/Unit>) // io.ktor.server.auth/OAuthFlowConfigBase.settings|settings(kotlin.Function1<io.ktor.server.auth.OAuth2ServerSettingsConfig,kotlin.Unit>){}[0]
 }
 
 final class <#A: kotlin/Any, #B: io.ktor.server.auth/AuthenticationRole, #C: kotlin/Any?, #D: io.ktor.server.auth/AuthenticationScheme<#A, #C>> io.ktor.server.auth/AuthenticationSchemeWithRoles { // io.ktor.server.auth/AuthenticationSchemeWithRoles|null[0]
@@ -197,7 +199,7 @@ final class <#A: kotlin/Any, #B: kotlin/Any> io.ktor.server.auth/OAuth2SessionFl
 }
 
 final class <#A: kotlin/Any, #B: kotlin/Any> io.ktor.server.auth/OAuthSessionFlowConfig : io.ktor.server.auth/OAuthFlowConfigBase { // io.ktor.server.auth/OAuthSessionFlowConfig|null[0]
-    constructor <init>() // io.ktor.server.auth/OAuthSessionFlowConfig.<init>|<init>(){}[0]
+    constructor <init>(kotlin/String) // io.ktor.server.auth/OAuthSessionFlowConfig.<init>|<init>(kotlin.String){}[0]
 
     final var sessionsConfig // io.ktor.server.auth/OAuthSessionFlowConfig.sessionsConfig|{}sessionsConfig[0]
         final fun <get-sessionsConfig>(): io.ktor.server.auth/OAuth2SessionsConfig<#A, #B>? // io.ktor.server.auth/OAuthSessionFlowConfig.sessionsConfig.<get-sessionsConfig>|<get-sessionsConfig>(){}[0]

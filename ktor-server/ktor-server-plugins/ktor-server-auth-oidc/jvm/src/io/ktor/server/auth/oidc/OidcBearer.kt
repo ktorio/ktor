@@ -118,7 +118,7 @@ internal fun OidcProvider.createOAuthSession(
     val sessionFormat = Json { ignoreUnknownKeys = true }
     val sessionSerializer = KotlinxSessionSerializer(OidcToken.Id.serializer(), sessionFormat)
 
-    val sessionFlowConfig = OAuthSessionFlowConfig<OidcToken.Id, OidcToken.Id>().apply {
+    val sessionFlowConfig = OAuthSessionFlowConfig<OidcToken.Id, OidcToken.Id>(name).apply {
         client = this@createOAuthSession.client
         providerLookup = { withCapturedState { oauthServerSettings() } }
         onUnauthorized = onOAuthFailure
