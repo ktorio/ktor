@@ -32,14 +32,11 @@ internal sealed class OAuth2FlowCallback {
 /**
  * Configures the OAuth 2.0 authentication provider used by a typed [OAuth2Flow].
  *
- * This DSL intentionally exposes only OAuth 2.0 settings. The typed flow bridges this configuration into Ktor's
- * lower-level OAuth provider internally.
- *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthFlowConfigBase)
  */
 @KtorDsl
 @ExperimentalKtorApi
-public abstract class OAuthFlowConfigBase internal constructor() {
+public abstract class OAuthFlowConfigBase internal constructor(private val flowName: String) {
 
     /**
      * A description of the provider that can be used for API documentation.
@@ -61,6 +58,17 @@ public abstract class OAuthFlowConfigBase internal constructor() {
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthFlowConfigBase.settings)
      */
     public var settings: OAuthServerSettings.OAuth2ServerSettings? = null
+
+    /**
+     * Builds the static OAuth 2.0 [settings] for this flow with [oauth2Settings], named after the flow.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthFlowConfigBase.settings)
+     *
+     * @throws IllegalArgumentException if a required value is missing.
+     */
+    public fun settings(configure: OAuth2ServerSettingsConfig.() -> Unit) {
+        settings = oauth2Settings(flowName, configure)
+    }
 
     /**
      * Resolves OAuth 2.0 server settings for the current routing context.
@@ -143,7 +151,7 @@ internal typealias SessionCallbackSuccessHandler<S, P> =
  */
 @KtorDsl
 @ExperimentalKtorApi
-public class OAuth2FlowConfig internal constructor() : OAuthFlowConfigBase() {
+public class OAuth2FlowConfig internal constructor(flowName: String) : OAuthFlowConfigBase(flowName) {
     internal var callback: OAuth2FlowCallback.Basic? = null
 
     /**
@@ -183,7 +191,9 @@ public class OAuth2FlowConfig internal constructor() : OAuthFlowConfigBase() {
  */
 @KtorDsl
 @ExperimentalKtorApi
-public class OAuthSessionFlowConfig<S : Any, P : Any> @InternalAPI constructor() : OAuthFlowConfigBase() {
+public class OAuthSessionFlowConfig<S : Any, P : Any> @InternalAPI constructor(
+    flowName: String,
+) : OAuthFlowConfigBase(flowName) {
     internal var callback: OAuth2FlowCallback.Session<S, P>? = null
 
     /**
@@ -426,7 +436,7 @@ public class OAuth2SessionFlow<S : Any, P : Any> internal constructor(
  * ```kotlin
  * val googleOAuth = oauth2("google") {
  *     client = HttpClient()
- *     settings = oauth2Settings("google") {
+ *     settings {
  *         authorizeUrl = "https://accounts.google.com/o/oauth2/auth"
  *         accessTokenUrl = "https://oauth2.googleapis.com/token"
  *         clientId = "..."
@@ -451,7 +461,7 @@ public class OAuth2SessionFlow<S : Any, P : Any> internal constructor(
  */
 @ExperimentalKtorApi
 public fun oauth2(name: String, configure: OAuth2FlowConfig.() -> Unit): OAuth2Flow =
-    OAuth2Flow.from(name, OAuth2FlowConfig().apply(configure))
+    OAuth2Flow.from(name, OAuth2FlowConfig(name).apply(configure))
 
 /**
  * Creates a typed OAuth 2.0 authorization-code flow with session-backed route authentication.
@@ -474,7 +484,7 @@ public fun oauth2(name: String, configure: OAuth2FlowConfig.() -> Unit): OAuth2F
  *
  * val googleAuth = oauth2Session<User, UserSession>("google") {
  *     client = HttpClient()
- *     settings = oauth2Settings("google") {
+ *     settings {
  *         authorizeUrl = "https://accounts.google.com/o/oauth2/auth"
  *         accessTokenUrl = "https://oauth2.googleapis.com/token"
  *         clientId = "..."
@@ -512,7 +522,7 @@ public inline fun <reified P : Any, reified S : Any> oauth2Session(
     name: String,
     configure: OAuthSessionFlowConfig<S, P>.() -> Unit,
 ): OAuth2SessionFlow<S, P> {
-    val config = OAuthSessionFlowConfig<S, P>().apply(configure)
+    val config = OAuthSessionFlowConfig<S, P>(name).apply(configure)
     return OAuth2SessionFlow.from(name, config, principalType = P::class, sessionTypeInfo = typeInfo<S>())
 }
 
