@@ -520,8 +520,13 @@ public final class io/ktor/http/HttpHeaders {
 	public static final field ContentLength Ljava/lang/String;
 	public static final field ContentLocation Ljava/lang/String;
 	public static final field ContentRange Ljava/lang/String;
+	public static final field ContentSecurityPolicy Ljava/lang/String;
+	public static final field ContentSecurityPolicyReportOnly Ljava/lang/String;
 	public static final field ContentType Ljava/lang/String;
 	public static final field Cookie Ljava/lang/String;
+	public static final field CrossOriginEmbedderPolicy Ljava/lang/String;
+	public static final field CrossOriginOpenerPolicy Ljava/lang/String;
+	public static final field CrossOriginResourcePolicy Ljava/lang/String;
 	public static final field DASL Ljava/lang/String;
 	public static final field DAV Ljava/lang/String;
 	public static final field Date Ljava/lang/String;
@@ -552,6 +557,7 @@ public final class io/ktor/http/HttpHeaders {
 	public static final field OrderingType Ljava/lang/String;
 	public static final field Origin Ljava/lang/String;
 	public static final field Overwrite Ljava/lang/String;
+	public static final field PermissionsPolicy Ljava/lang/String;
 	public static final field Position Ljava/lang/String;
 	public static final field Pragma Ljava/lang/String;
 	public static final field Prefer Ljava/lang/String;
@@ -563,6 +569,7 @@ public final class io/ktor/http/HttpHeaders {
 	public static final field PublicKeyPinsReportOnly Ljava/lang/String;
 	public static final field Range Ljava/lang/String;
 	public static final field Referrer Ljava/lang/String;
+	public static final field ReferrerPolicy Ljava/lang/String;
 	public static final field RetryAfter Ljava/lang/String;
 	public static final field SLUG Ljava/lang/String;
 	public static final field ScheduleReply Ljava/lang/String;
@@ -587,12 +594,14 @@ public final class io/ktor/http/HttpHeaders {
 	public static final field Via Ljava/lang/String;
 	public static final field WWWAuthenticate Ljava/lang/String;
 	public static final field Warning Ljava/lang/String;
+	public static final field XContentTypeOptions Ljava/lang/String;
 	public static final field XCorrelationId Ljava/lang/String;
 	public static final field XForwardedFor Ljava/lang/String;
 	public static final field XForwardedHost Ljava/lang/String;
 	public static final field XForwardedPort Ljava/lang/String;
 	public static final field XForwardedProto Ljava/lang/String;
 	public static final field XForwardedServer Ljava/lang/String;
+	public static final field XFrameOptions Ljava/lang/String;
 	public static final field XHttpMethodOverride Ljava/lang/String;
 	public static final field XRequestId Ljava/lang/String;
 	public static final field XTotalCount Ljava/lang/String;

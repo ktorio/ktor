@@ -119,6 +119,17 @@ public object HttpHeaders {
     public const val AccessControlExposeHeaders: String = "Access-Control-Expose-Headers"
     public const val AccessControlMaxAge: String = "Access-Control-Max-Age"
 
+    // Security response headers
+    public const val ContentSecurityPolicy: String = "Content-Security-Policy"
+    public const val ContentSecurityPolicyReportOnly: String = "Content-Security-Policy-Report-Only"
+    public const val CrossOriginEmbedderPolicy: String = "Cross-Origin-Embedder-Policy"
+    public const val CrossOriginOpenerPolicy: String = "Cross-Origin-Opener-Policy"
+    public const val CrossOriginResourcePolicy: String = "Cross-Origin-Resource-Policy"
+    public const val PermissionsPolicy: String = "Permissions-Policy"
+    public const val ReferrerPolicy: String = "Referrer-Policy"
+    public const val XContentTypeOptions: String = "X-Content-Type-Options"
+    public const val XFrameOptions: String = "X-Frame-Options"
+
     // Unofficial de-facto headers
     public const val XHttpMethodOverride: String = "X-Http-Method-Override"
     public const val XForwardedHost: String = "X-Forwarded-Host"
