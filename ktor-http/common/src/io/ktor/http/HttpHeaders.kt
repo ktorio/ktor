@@ -123,34 +123,42 @@ public object HttpHeaders {
      * Controls which resources the browser is allowed to load for the page.
      */
     public const val ContentSecurityPolicy: String = "Content-Security-Policy"
+
     /**
      * Reports Content Security Policy violations without enforcing the policy.
      */
     public const val ContentSecurityPolicyReportOnly: String = "Content-Security-Policy-Report-Only"
+
     /**
      * Prevents the document from loading cross-origin resources that do not explicitly grant permission.
      */
     public const val CrossOriginEmbedderPolicy: String = "Cross-Origin-Embedder-Policy"
+
     /**
      * Isolates the browsing context from cross-origin documents.
      */
     public const val CrossOriginOpenerPolicy: String = "Cross-Origin-Opener-Policy"
+
     /**
      * Controls which origins may embed the resource.
      */
     public const val CrossOriginResourcePolicy: String = "Cross-Origin-Resource-Policy"
+
     /**
      * Controls which browser features and APIs the page may use.
      */
     public const val PermissionsPolicy: String = "Permissions-Policy"
+
     /**
      * Controls how much referrer information is sent with requests.
      */
     public const val ReferrerPolicy: String = "Referrer-Policy"
+
     /**
      * Prevents the browser from MIME-sniffing the response away from the declared content type.
      */
     public const val XContentTypeOptions: String = "X-Content-Type-Options"
+
     /**
      * Controls whether the page may be rendered inside a frame or iframe.
      */
