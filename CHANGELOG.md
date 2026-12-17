@@ -1,3 +1,36 @@
+# 3.6.3
+> Published 16 December
+
+### Improvements
+* [KTOR-10225](https://youtrack.jetbrains.com/issue/KTOR-10225) Netty engine rebuilds headers on every request in HTTP/2 and HTTP/3
+* [KTOR-8831](https://youtrack.jetbrains.com/issue/KTOR-8831) Performance: ByteWriteChannel.writeBuffer(source: RawSource) could be improved
+* [KTOR-10244](https://youtrack.jetbrains.com/issue/KTOR-10244) WebSockets: Document masking=true breaks browser connections
+* [KTOR-10224](https://youtrack.jetbrains.com/issue/KTOR-10224) Routing fast path unused when static routes included
+
+### Bugfixes
+* [KTOR-10174](https://youtrack.jetbrains.com/issue/KTOR-10174) Auth: refreshTokens of Bearer Provider is called for a wrong realm
+* [KTOR-10217](https://youtrack.jetbrains.com/issue/KTOR-10217) OAuth: path parameters in the callback path are not substituted in redirect_uri
+* [KTOR-8677](https://youtrack.jetbrains.com/issue/KTOR-8677) JarFileContent: JarFile is created but never closed
+* [KTOR-9091](https://youtrack.jetbrains.com/issue/KTOR-9091) DI: CircularDependencyException is not thrown on resolving direct circular dependencies
+* [KTOR-9937](https://youtrack.jetbrains.com/issue/KTOR-9937) OkHttp: reading a 304 response with non-zero Content-Length hangs until timeout
+* [KTOR-9895](https://youtrack.jetbrains.com/issue/KTOR-9895) OpenAPI: a nullable use of a type leaks into its shared component schema, so references to it gain or lose null
+* [KTOR-10126](https://youtrack.jetbrains.com/issue/KTOR-10126) OkHttp: The response leaks when the request is cancelled as the response arrives
+* [KTOR-3145](https://youtrack.jetbrains.com/issue/KTOR-3145) ArrayIndexOutofBoundException occurs when install websocket extension
+* [KTOR-10160](https://youtrack.jetbrains.com/issue/KTOR-10160) Android: fatal IllegalStateException on the ktor-slf4j-init thread at app start (regression in 3.6.1)
+* [KTOR-6584](https://youtrack.jetbrains.com/issue/KTOR-6584) HttpRequestTimeout: the plugin with `noReply` prevents request timeout
+* [KTOR-398](https://youtrack.jetbrains.com/issue/KTOR-398) Request for head-route does not work if AutoHeadResponse is installed
+* [KTOR-10103](https://youtrack.jetbrains.com/issue/KTOR-10103) Sockets: close can release the descriptor while a channel coroutine still uses it
+* [KTOR-9936](https://youtrack.jetbrains.com/issue/KTOR-9936) "Content-Length mismatch" on a 304 response with non-zero Content-Length
+* [KTOR-9940](https://youtrack.jetbrains.com/issue/KTOR-9940) Curl: Cancelling a request does not abort its transfer
+* [KTOR-9934](https://youtrack.jetbrains.com/issue/KTOR-9934) ContentEncoding: "Not enough data available, required 10 bytes" on 304, 204 and HEAD responses with Content-Encoding
+* [KTOR-10199](https://youtrack.jetbrains.com/issue/KTOR-10199) testApplication: `respond()` with `WriteChannelContent` returns before `writeTo` has run, unlike Netty/CIO
+* [KTOR-10120](https://youtrack.jetbrains.com/issue/KTOR-10120) MockEngine: Reading from response channel of ClientRequestException causes JobCancellationException since 3.6.1
+* [KTOR-10242](https://youtrack.jetbrains.com/issue/KTOR-10242) Curl: WebSocket sending frames > 64 KiB or hitting CURLE_AGAIN breaks framing and silently drops send errors
+* [KTOR-10196](https://youtrack.jetbrains.com/issue/KTOR-10196) SSE: Canceling the collector or the session doesn't stop the reconnection loop
+* [KTOR-10232](https://youtrack.jetbrains.com/issue/KTOR-10232) Darwin: a matching pin still fails with -1200, because completionHandler gets a nil proposedCredential
+* [KTOR-10220](https://youtrack.jetbrains.com/issue/KTOR-10220) DefaultHeaders: Date header can be empty or out of date
+
+
 # 3.6.2
 > Published 25 November 2026
 
