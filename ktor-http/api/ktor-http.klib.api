@@ -108,8 +108,8 @@ abstract interface io.ktor.http/ParametersBuilder : io.ktor.util/StringValuesBui
 }
 
 abstract interface io.ktor.http/RequestConnectionPoint { // io.ktor.http/RequestConnectionPoint|null[0]
-    abstract val host // io.ktor.http/RequestConnectionPoint.host|{}host[0]
-        abstract fun <get-host>(): kotlin/String // io.ktor.http/RequestConnectionPoint.host.<get-host>|<get-host>(){}[0]
+    val host // io.ktor.http/RequestConnectionPoint.host|{}host[0]
+        fun <get-host>(): kotlin/String // io.ktor.http/RequestConnectionPoint.host.<get-host>|<get-host>(){}[0]
     abstract val localAddress // io.ktor.http/RequestConnectionPoint.localAddress|{}localAddress[0]
         abstract fun <get-localAddress>(): kotlin/String // io.ktor.http/RequestConnectionPoint.localAddress.<get-localAddress>|<get-localAddress>(){}[0]
     abstract val localHost // io.ktor.http/RequestConnectionPoint.localHost|{}localHost[0]
@@ -118,8 +118,8 @@ abstract interface io.ktor.http/RequestConnectionPoint { // io.ktor.http/Request
         abstract fun <get-localPort>(): kotlin/Int // io.ktor.http/RequestConnectionPoint.localPort.<get-localPort>|<get-localPort>(){}[0]
     abstract val method // io.ktor.http/RequestConnectionPoint.method|{}method[0]
         abstract fun <get-method>(): io.ktor.http/HttpMethod // io.ktor.http/RequestConnectionPoint.method.<get-method>|<get-method>(){}[0]
-    abstract val port // io.ktor.http/RequestConnectionPoint.port|{}port[0]
-        abstract fun <get-port>(): kotlin/Int // io.ktor.http/RequestConnectionPoint.port.<get-port>|<get-port>(){}[0]
+    val port // io.ktor.http/RequestConnectionPoint.port|{}port[0]
+        fun <get-port>(): kotlin/Int // io.ktor.http/RequestConnectionPoint.port.<get-port>|<get-port>(){}[0]
     abstract val remoteAddress // io.ktor.http/RequestConnectionPoint.remoteAddress|{}remoteAddress[0]
         abstract fun <get-remoteAddress>(): kotlin/String // io.ktor.http/RequestConnectionPoint.remoteAddress.<get-remoteAddress>|<get-remoteAddress>(){}[0]
     abstract val remoteHost // io.ktor.http/RequestConnectionPoint.remoteHost|{}remoteHost[0]
