@@ -118,6 +118,23 @@ public final class io/ktor/network/sockets/Acceptable$DefaultImpls {
 	public static fun dispose (Lio/ktor/network/sockets/Acceptable;)V
 }
 
+public final class io/ktor/network/sockets/BoundDatagramBufferSocket {
+	public fun <init> (Lio/ktor/network/sockets/DatagramBufferReceiver;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;)V
+	public final fun component1 ()Lio/ktor/network/sockets/DatagramBufferReceiver;
+	public final fun component2 ()Lkotlin/jvm/functions/Function0;
+	public final fun component3 ()Lkotlin/jvm/functions/Function2;
+	public final fun component4 ()Lkotlin/jvm/functions/Function0;
+	public final fun copy (Lio/ktor/network/sockets/DatagramBufferReceiver;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;)Lio/ktor/network/sockets/BoundDatagramBufferSocket;
+	public static synthetic fun copy$default (Lio/ktor/network/sockets/BoundDatagramBufferSocket;Lio/ktor/network/sockets/DatagramBufferReceiver;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/ktor/network/sockets/BoundDatagramBufferSocket;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getClose ()Lkotlin/jvm/functions/Function0;
+	public final fun getLocalAddress ()Lkotlin/jvm/functions/Function0;
+	public final fun getReceiver ()Lio/ktor/network/sockets/DatagramBufferReceiver;
+	public final fun getSend ()Lkotlin/jvm/functions/Function2;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class io/ktor/network/sockets/BoundDatagramSocket : io/ktor/network/sockets/ABoundSocket, io/ktor/network/sockets/ASocket, io/ktor/network/sockets/DatagramReadWriteChannel {
 }
 
@@ -142,6 +159,19 @@ public final class io/ktor/network/sockets/Configurable$DefaultImpls {
 	public static fun configure (Lio/ktor/network/sockets/Configurable;Lkotlin/jvm/functions/Function1;)Lio/ktor/network/sockets/Configurable;
 }
 
+public final class io/ktor/network/sockets/ConnectedDatagramBufferSocket {
+	public fun <init> (Lio/ktor/network/sockets/BoundDatagramBufferSocket;Lkotlin/jvm/functions/Function0;)V
+	public final fun component1 ()Lio/ktor/network/sockets/BoundDatagramBufferSocket;
+	public final fun component2 ()Lkotlin/jvm/functions/Function0;
+	public final fun copy (Lio/ktor/network/sockets/BoundDatagramBufferSocket;Lkotlin/jvm/functions/Function0;)Lio/ktor/network/sockets/ConnectedDatagramBufferSocket;
+	public static synthetic fun copy$default (Lio/ktor/network/sockets/ConnectedDatagramBufferSocket;Lio/ktor/network/sockets/BoundDatagramBufferSocket;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/ktor/network/sockets/ConnectedDatagramBufferSocket;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBound ()Lio/ktor/network/sockets/BoundDatagramBufferSocket;
+	public final fun getRemoteAddress ()Lkotlin/jvm/functions/Function0;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class io/ktor/network/sockets/ConnectedDatagramSocket : io/ktor/network/sockets/ABoundSocket, io/ktor/network/sockets/AConnectedSocket, io/ktor/network/sockets/ASocket, io/ktor/network/sockets/DatagramReadWriteChannel {
 }
 
@@ -164,6 +194,17 @@ public final class io/ktor/network/sockets/Datagram {
 	public final fun getPacket ()Lkotlinx/io/Source;
 }
 
+public final class io/ktor/network/sockets/DatagramBufferReceiver {
+	public fun <init> (Lkotlin/jvm/functions/Function4;)V
+	public final fun component1 ()Lkotlin/jvm/functions/Function4;
+	public final fun copy (Lkotlin/jvm/functions/Function4;)Lio/ktor/network/sockets/DatagramBufferReceiver;
+	public static synthetic fun copy$default (Lio/ktor/network/sockets/DatagramBufferReceiver;Lkotlin/jvm/functions/Function4;ILjava/lang/Object;)Lio/ktor/network/sockets/DatagramBufferReceiver;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReceiveInto ()Lkotlin/jvm/functions/Function4;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class io/ktor/network/sockets/DatagramReadChannel {
 	public abstract fun getIncoming ()Lkotlinx/coroutines/channels/ReceiveChannel;
 	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -179,6 +220,19 @@ public abstract interface class io/ktor/network/sockets/DatagramReadWriteChannel
 public final class io/ktor/network/sockets/DatagramReadWriteChannel$DefaultImpls {
 	public static fun receive (Lio/ktor/network/sockets/DatagramReadWriteChannel;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun send (Lio/ktor/network/sockets/DatagramReadWriteChannel;Lio/ktor/network/sockets/Datagram;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/network/sockets/DatagramReceiveResult {
+	public fun <init> (ILio/ktor/network/sockets/SocketAddress;)V
+	public final fun component1 ()I
+	public final fun component2 ()Lio/ktor/network/sockets/SocketAddress;
+	public final fun copy (ILio/ktor/network/sockets/SocketAddress;)Lio/ktor/network/sockets/DatagramReceiveResult;
+	public static synthetic fun copy$default (Lio/ktor/network/sockets/DatagramReceiveResult;ILio/ktor/network/sockets/SocketAddress;ILjava/lang/Object;)Lio/ktor/network/sockets/DatagramReceiveResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getByteCount ()I
+	public final fun getSenderAddress ()Lio/ktor/network/sockets/SocketAddress;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class io/ktor/network/sockets/DatagramWriteChannel {
