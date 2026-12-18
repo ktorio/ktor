@@ -38,7 +38,6 @@ public class SessionAuthenticationProvider<T : Any> private constructor(
 
     private val validator: AuthenticationFunction<T> = config.validator
 
-    @OptIn(InternalAPI::class)
     override suspend fun onAuthenticate(context: AuthenticationContext) {
         val call = context.call
         val session = if (sessionName == null) {
