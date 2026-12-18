@@ -291,7 +291,7 @@ class OkHttpFormatTest {
                         channel,
                         headers = Headers.build {
                             append(HttpHeaders.ContentEncoding, "gzip")
-                            append(HttpHeaders.ContentLength, "29")
+                            append(HttpHeaders.ContentLength, "31")
                         }
                     )
                 }
@@ -440,7 +440,7 @@ class OkHttpFormatTest {
             channel,
             headers = Headers.build {
                 append(HttpHeaders.ContentEncoding, "gzip")
-                append(HttpHeaders.ContentLength, "29")
+                append(HttpHeaders.ContentLength, "31")
             }
         )
     }) { client ->
@@ -451,7 +451,7 @@ class OkHttpFormatTest {
             .assertLogEqual("--> END GET")
             .assertLogMatch(Regex("""<-- 200 OK http://localhost/ \(\d+ms\)"""))
             .assertLogEqual("Content-Encoding: gzip")
-            .assertLogEqual("Content-Length: 29")
+            .assertLogEqual("Content-Length: 31")
             .assertLogEqual("<-- END HTTP")
             .assertNoMoreLogs()
     }
@@ -497,7 +497,7 @@ class OkHttpFormatTest {
             channel,
             headers = Headers.build {
                 append(HttpHeaders.ContentEncoding, "gzip")
-                append(HttpHeaders.ContentLength, "55")
+                append(HttpHeaders.ContentLength, "89")
             }
         )
     }) { client ->
@@ -507,9 +507,9 @@ class OkHttpFormatTest {
             .assertLogEqual("--> END GET")
             .assertLogMatch(Regex("""<-- 200 OK http://localhost/ \(\d+ms\)"""))
             .assertLogEqual("Content-Encoding: gzip")
-            .assertLogEqual("Content-Length: 55")
+            .assertLogEqual("Content-Length: 89")
             .assertLogEqual("")
-            .assertLogMatch(Regex("""<-- END HTTP \(\d+ms, encoded 55-byte body omitted\)"""))
+            .assertLogMatch(Regex("""<-- END HTTP \(\d+ms, encoded 89-byte body omitted\)"""))
             .assertNoMoreLogs()
     }
 

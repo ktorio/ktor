@@ -110,6 +110,28 @@ class CompressionTest {
     }
 
     @Test
+    fun testSmallByteArrayResponseUsesConfiguredGzipLevelAndContentLength() = testApplication {
+        install(Compression) {
+            gzip(level = 9)
+        }
+
+        routing {
+            get("/") {
+                call.respondBytes(textToCompressAsBytes, ContentType.Text.Plain)
+            }
+        }
+
+        val response = client.get("/") {
+            header(HttpHeaders.AcceptEncoding, "gzip")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("gzip", response.headers[HttpHeaders.ContentEncoding])
+        assertNotNull(response.headers[HttpHeaders.ContentLength])
+        assertEquals(textToCompress, response.readGzip())
+    }
+
+    @Test
     fun testCompressionDefaultZstd() = testApplication {
         install(Compression) {
             zstdStandard()
@@ -502,7 +524,7 @@ class CompressionTest {
             }
         }
 
-        handleAndAssert("/", "gzip", "gzip", textToCompress).let { response ->
+        handleAndAssert("/", "gzip", "gzip", textToCompress, expectCompressedContentLength = false).let { response ->
             assertEquals("text/plain", response.headers[HttpHeaders.ContentType])
             assertEquals(dateTime.toHttpDateString(), response.headers[HttpHeaders.Expires])
             assertEquals("no-cache, public", response.headers[HttpHeaders.CacheControl])
@@ -573,7 +595,7 @@ class CompressionTest {
             }
         }
 
-        handleAndAssert("/", "gzip", "gzip", "test me")
+        handleAndAssert("/", "gzip", "gzip", "test me", expectCompressedContentLength = false)
     }
 
     @Test
@@ -592,7 +614,7 @@ class CompressionTest {
             }
         }
 
-        handleAndAssert("/", "gzip", "gzip", "Hello!")
+        handleAndAssert("/", "gzip", "gzip", "Hello!", expectCompressedContentLength = false)
     }
 
     @Test
@@ -1167,6 +1189,7 @@ class CompressionTest {
         expectedEncoding: String?,
         expectedContent: String,
         expectedVary: String? = null,
+        expectCompressedContentLength: Boolean = true,
     ): HttpResponse {
         val response = client.get(url) {
             if (acceptHeader != null) {
@@ -1180,17 +1203,29 @@ class CompressionTest {
             when (expectedEncoding) {
                 "gzip" -> {
                     assertEquals(expectedContent, response.readGzip())
-                    assertNull(response.headers[HttpHeaders.ContentLength])
+                    if (expectCompressedContentLength) {
+                        assertNotNull(response.headers[HttpHeaders.ContentLength])
+                    } else {
+                        assertNull(response.headers[HttpHeaders.ContentLength])
+                    }
                 }
 
                 "deflate" -> {
                     assertEquals(expectedContent, response.readDeflate())
-                    assertNull(response.headers[HttpHeaders.ContentLength])
+                    if (expectCompressedContentLength) {
+                        assertNotNull(response.headers[HttpHeaders.ContentLength])
+                    } else {
+                        assertNull(response.headers[HttpHeaders.ContentLength])
+                    }
                 }
 
                 "zstd" -> {
                     assertEquals(expectedContent, response.readZstd())
-                    assertNull(response.headers[HttpHeaders.ContentLength])
+                    if (expectCompressedContentLength) {
+                        assertNotNull(response.headers[HttpHeaders.ContentLength])
+                    } else {
+                        assertNull(response.headers[HttpHeaders.ContentLength])
+                    }
                 }
 
                 "identity" -> {
