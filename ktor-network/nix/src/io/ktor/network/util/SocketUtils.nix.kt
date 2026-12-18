@@ -91,14 +91,9 @@ internal actual fun nonBlocking(descriptor: Int): Int {
     return fcntl(descriptor, F_SETFL, O_NONBLOCK)
 }
 
-@OptIn(ExperimentalForeignApi::class)
-internal actual fun signalIgnoreSigpipe() {
-    signal(SIGPIPE, SIG_IGN)
-}
-
 @OptIn(UnsafeNumber::class, ExperimentalForeignApi::class)
 internal actual fun ktor_send(socket: Int, buf: CValuesRef<ByteVar>?, len: Int, flags: Int): Int {
-    return send(socket, buf, len.convert(), flags).convert()
+    return send(socket, buf, len.convert(), flags or noSigpipeSendFlag).convert()
 }
 
 @OptIn(UnsafeNumber::class, ExperimentalForeignApi::class)
@@ -115,7 +110,7 @@ internal actual fun ktor_sendto(
     __addr: CValuesRef<sockaddr>?,
     __addr_len: UInt
 ): Int {
-    return sendto(__fd, __buf, __n.convert(), __flags, __addr, __addr_len.convert()).convert()
+    return sendto(__fd, __buf, __n.convert(), __flags or noSigpipeSendFlag, __addr, __addr_len.convert()).convert()
 }
 
 internal actual fun ktor_socket(__domain: Int, __type: Int, __protocol: Int): Int {
