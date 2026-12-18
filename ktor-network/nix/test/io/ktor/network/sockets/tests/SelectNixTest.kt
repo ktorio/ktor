@@ -45,7 +45,7 @@ class SelectNixTest {
     }
 
     @Test
-    fun `KTOR-10236 closed descriptor is not closed again when the selector fails`() = testSuspend {
+    fun `closed descriptor is not closed again when the selector fails`() = testSuspend {
         val scope = CoroutineScope(CoroutineExceptionHandler { _, _ -> })
         val closedDescriptors = mutableListOf<Int>()
         val selector = SelectorHelper(fdSetSize = 3, closeDescriptor = { closedDescriptors.add(it) })
