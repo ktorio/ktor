@@ -18,7 +18,12 @@ public class CountedByteWriteChannel(private val delegate: ByteWriteChannel) : B
         get() = delegate.autoFlush
 
     @OptIn(InternalAPI::class)
-    public val totalBytesWritten: Long get() = (flushedCount + writeBuffer.size - initial).toLong()
+    public val totalBytesWritten: Long
+        get() {
+            // Bytes still buffered in a closed channel will never be written, and its buffer can't be accessed
+            val pending = if (delegate.isClosedForWrite) 0 else writeBuffer.size - initial
+            return (flushedCount + pending).toLong()
+        }
 
     override val isClosedForWrite: Boolean
         get() = delegate.isClosedForWrite
