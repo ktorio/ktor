@@ -5,6 +5,7 @@
 package io.ktor.util
 
 import io.ktor.utils.io.core.*
+import kotlinx.io.asInputStream
 import java.io.*
 
 /**
@@ -12,22 +13,5 @@ import java.io.*
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.asStream)
  */
-
-public fun Input.asStream(): InputStream = object : InputStream() {
-
-    override fun read(): Int {
-        if (endOfInput) return -1
-        return readByte().toInt() and 0xff
-    }
-
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (this@asStream.endOfInput) return -1
-        return readAvailable(buffer, offset, length)
-    }
-
-    override fun skip(count: Long): Long = discard(count)
-
-    override fun close() {
-        this@asStream.close()
-    }
-}
+@Deprecated("Use asInputStream", replaceWith = ReplaceWith("asInputStream()", "kotlinx.io.asInputStream"))
+public fun Input.asStream(): InputStream = asInputStream()
