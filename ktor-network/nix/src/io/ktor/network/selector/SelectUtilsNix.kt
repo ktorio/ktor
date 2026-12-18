@@ -19,12 +19,14 @@ import kotlin.math.*
 @OptIn(InternalAPI::class)
 internal actual class SelectorHelper {
     private val fdSetSize: Int
+    private val closeDescriptor: (Int) -> Unit
 
     @OptIn(ExperimentalForeignApi::class)
     actual constructor() : this(fdSetSize = fd_setsize())
 
-    constructor(fdSetSize: Int) {
+    constructor(fdSetSize: Int, closeDescriptor: (Int) -> Unit = { close(it) }) {
         this.fdSetSize = fdSetSize
+        this.closeDescriptor = closeDescriptor
     }
 
     private val wakeupSignal = SignalPoint()
@@ -257,10 +259,6 @@ internal actual class SelectorHelper {
         SelectInterest.ACCEPT -> readSet
         SelectInterest.CONNECT -> writeSet
         SelectInterest.CLOSE -> error("Close should not be selected")
-    }
-
-    private fun closeDescriptor(descriptor: Int) {
-        close(descriptor)
     }
 
     private fun isDescriptorValid(descriptor: Int): Boolean {
