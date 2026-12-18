@@ -104,6 +104,7 @@ projects {
             +"ktor-server-status-pages"
             +"ktor-server-swagger"
             +"ktor-server-thymeleaf"
+            +"ktor-server-validation"
             +"ktor-server-velocity"
             +"ktor-server-webjars"
             +"ktor-server-websockets"
