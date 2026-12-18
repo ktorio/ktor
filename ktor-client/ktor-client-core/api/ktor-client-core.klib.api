@@ -299,23 +299,15 @@ final class <#A: kotlin/Any> io.ktor.client.request.forms/FormPart { // io.ktor.
 
 final class io.ktor.client.call/DoubleReceiveException : kotlin/IllegalStateException { // io.ktor.client.call/DoubleReceiveException|null[0]
     constructor <init>(io.ktor.client.call/HttpClientCall) // io.ktor.client.call/DoubleReceiveException.<init>|<init>(io.ktor.client.call.HttpClientCall){}[0]
-
-    final val message // io.ktor.client.call/DoubleReceiveException.message|{}message[0]
-        final fun <get-message>(): kotlin/String // io.ktor.client.call/DoubleReceiveException.message.<get-message>|<get-message>(){}[0]
 }
 
 final class io.ktor.client.call/NoTransformationFoundException : kotlin/UnsupportedOperationException { // io.ktor.client.call/NoTransformationFoundException|null[0]
     constructor <init>(io.ktor.client.statement/HttpResponse, kotlin.reflect/KClass<*>, kotlin.reflect/KClass<*>) // io.ktor.client.call/NoTransformationFoundException.<init>|<init>(io.ktor.client.statement.HttpResponse;kotlin.reflect.KClass<*>;kotlin.reflect.KClass<*>){}[0]
-
-    final val message // io.ktor.client.call/NoTransformationFoundException.message|{}message[0]
-        final fun <get-message>(): kotlin/String // io.ktor.client.call/NoTransformationFoundException.message.<get-message>|<get-message>(){}[0]
 }
 
 final class io.ktor.client.call/ReceivePipelineException : kotlin/IllegalStateException { // io.ktor.client.call/ReceivePipelineException|null[0]
     constructor <init>(io.ktor.client.call/HttpClientCall, io.ktor.util.reflect/TypeInfo, kotlin/Throwable) // io.ktor.client.call/ReceivePipelineException.<init>|<init>(io.ktor.client.call.HttpClientCall;io.ktor.util.reflect.TypeInfo;kotlin.Throwable){}[0]
 
-    final val cause // io.ktor.client.call/ReceivePipelineException.cause|{}cause[0]
-        final fun <get-cause>(): kotlin/Throwable // io.ktor.client.call/ReceivePipelineException.cause.<get-cause>|<get-cause>(){}[0]
     final val info // io.ktor.client.call/ReceivePipelineException.info|{}info[0]
         final fun <get-info>(): io.ktor.util.reflect/TypeInfo // io.ktor.client.call/ReceivePipelineException.info.<get-info>|<get-info>(){}[0]
     final val request // io.ktor.client.call/ReceivePipelineException.request|{}request[0]
@@ -587,10 +579,6 @@ final class io.ktor.client.plugins.sse/SSEClientContent : io.ktor.http.content/O
 final class io.ktor.client.plugins.sse/SSEClientException : kotlin/IllegalStateException { // io.ktor.client.plugins.sse/SSEClientException|null[0]
     constructor <init>(io.ktor.client.statement/HttpResponse? = ..., kotlin/Throwable? = ..., kotlin/String? = ...) // io.ktor.client.plugins.sse/SSEClientException.<init>|<init>(io.ktor.client.statement.HttpResponse?;kotlin.Throwable?;kotlin.String?){}[0]
 
-    final val cause // io.ktor.client.plugins.sse/SSEClientException.cause|{}cause[0]
-        final fun <get-cause>(): kotlin/Throwable? // io.ktor.client.plugins.sse/SSEClientException.cause.<get-cause>|<get-cause>(){}[0]
-    final val message // io.ktor.client.plugins.sse/SSEClientException.message|{}message[0]
-        final fun <get-message>(): kotlin/String? // io.ktor.client.plugins.sse/SSEClientException.message.<get-message>|<get-message>(){}[0]
     final val response // io.ktor.client.plugins.sse/SSEClientException.response|{}response[0]
         final fun <get-response>(): io.ktor.client.statement/HttpResponse? // io.ktor.client.plugins.sse/SSEClientException.response.<get-response>|<get-response>(){}[0]
 }
