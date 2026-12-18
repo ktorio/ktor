@@ -18,7 +18,7 @@ import kotlinx.coroutines.cancel
  */
 public class HttpRequestLifecycleConfig internal constructor() {
     /**
-     * When `true`, cancels the call coroutine context if the other peer resets the client connection.
+     * When `true`, cancels the call coroutine context when the engine detects a client disconnect or stream reset.
      * When `false` (default), request processing continues even if the connection is closed.
      *
      * **When to use this property: **
@@ -57,7 +57,10 @@ public val HttpRequestCloseHandlerKey: AttributeKey<() -> Unit> = AttributeKey<(
  *
  * Remember, when the coroutine context is canceled, the next suspension point will throw [CancellationException], but until
  * that moment it doesn't stop any blocking operations, so call `call.coroutineContext.ensureActive` if needed.
- * Plugin only works for CIO and Netty engines. Other implementations fail on closed connection only when trying to write some response.
+ * Supported by the CIO, Netty and Jetty Jakarta engines.
+ * Jetty detects an HTTP/1.x disconnect only while reading the request body or writing the response,
+ * so a handler suspended without I/O keeps running until the idle timeout.
+ * Other engines fail on a closed connection only when trying to write a response.
  *
  * This is particularly useful for:
  * - Long-running requests where the client may disconnect before completion

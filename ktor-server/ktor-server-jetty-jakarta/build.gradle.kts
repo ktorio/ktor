@@ -27,6 +27,7 @@ kotlin {
         jvmTest.dependencies {
             implementation(libs.kotlin.test.junit5)
             implementation(projects.ktorServerCore)
+            implementation(projects.ktorServerSse)
             implementation(projects.ktorServerTestBase)
             implementation(projects.ktorServerTestSuites)
             implementation(projects.ktorServerContentNegotiation)
@@ -37,6 +38,7 @@ kotlin {
 
             implementation(libs.jetty.servlet.jakarta)
             implementation(libs.jetty.servlet.websocket.jakarta)
+            implementation(libs.jetty.http2.client.jakarta)
         }
     }
 }
