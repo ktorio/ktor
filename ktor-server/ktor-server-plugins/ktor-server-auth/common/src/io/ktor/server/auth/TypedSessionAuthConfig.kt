@@ -65,8 +65,8 @@ public open class TypedSessionAuthConfig<S : Any, P : Any> @PublishedApi interna
      *
      * Defaults to [SessionTransportType.CookieId] backed by a [SessionStorageMemory] instance private to this scheme,
      * so the client only holds a random session ID and cannot tamper with session data. In-memory storage is intended
-     * for local development and single-instance deployments; pass a shared [SessionStorage] to keep sessions across
-     * restarts and instances.
+     * for local development and single-instance deployments; pass a [SessionStorage] that all application instances
+     * share to keep sessions across restarts and instances. Reusing one storage for different schemes is not allowed.
      *
      * By-value transports ([SessionTransportType.Cookie], [SessionTransportType.Header]) send the serialized session
      * value to the client. Because this value is the authenticated identity, add a transformer that protects it from

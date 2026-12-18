@@ -876,8 +876,9 @@ public class OidcSessionsConfig internal constructor() {
     /**
      * Server-side session storage. Defaults to in-memory storage.
      *
-     * In-memory storage is intended for local development and single-instance deployments. Use shared storage for
-     * clustered production deployments.
+     * In-memory storage is intended for local development and single-instance deployments. For clustered production
+     * deployments, use storage that all application instances share, such as Redis or a database.
+     * Reusing one storage for different providers is not allowed.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.oidc.OidcSessionsConfig.storage)
      */
