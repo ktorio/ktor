@@ -530,7 +530,9 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
             "GET / HTTP/1.1\r\nHost: :8080\r\nConnection: close\r\n\r\n",
             "GET / HTTP/1.1\r\nHost: [::1\r\nConnection: close\r\n\r\n",
             "GET / HTTP/1.1\r\nHost: [::gg]\r\nConnection: close\r\n\r\n",
-            "GET / HTTP/1.1\r\nHost: [:::]\r\nConnection: close\r\n\r\n"
+            "GET / HTTP/1.1\r\nHost: [:::]\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::1%]\r\nConnection: close\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: [::1%25]\r\nConnection: close\r\n\r\n"
         ).forEach { request ->
             socket {
                 assertBadRequestOrClosed(request)

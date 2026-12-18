@@ -66,7 +66,9 @@ internal fun isValidIpLiteral(literal: String): Boolean {
 }
 
 private fun isValidIpv6(value: String): Boolean {
-    val address = value.substringBefore('%')
+    val zoneIndex = value.indexOf('%')
+    val address = if (zoneIndex == -1) value else value.substring(0, zoneIndex)
+    if (zoneIndex != -1 && !isValidZoneId(value.substring(zoneIndex + 1))) return false
     if (address.isEmpty()) return false
 
     val compressionIndex = address.indexOf("::")
@@ -110,6 +112,28 @@ private fun isValidIpv4(value: String): Boolean {
         if (part.length > 1 && part[0] == '0') return@all false
         part.toInt() <= 255
     }
+}
+
+private fun isValidZoneId(value: String): Boolean {
+    // RFC 6874 encodes the zone separator as "%25"; also accept the plain "%"
+    // form commonly sent in Host headers. The zone itself must be non-empty and
+    // consist of unreserved characters and valid percent-encodings.
+    val zone = value.removePrefix("25")
+    if (zone.isEmpty()) return false
+
+    var index = 0
+    while (index < zone.length) {
+        if (zone[index] == '%') {
+            if (index + 2 >= zone.length) return false
+            if (zone[index + 1].digitToIntOrNull(16) == null) return false
+            if (zone[index + 2].digitToIntOrNull(16) == null) return false
+            index += 3
+        } else {
+            if (!zone[index].isUnreserved()) return false
+            index += 1
+        }
+    }
+    return true
 }
 
 private fun isValidIpvFuture(value: String): Boolean {
