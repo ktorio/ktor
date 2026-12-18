@@ -12,6 +12,8 @@ import io.ktor.client.statement.*
 import io.ktor.client.test.base.*
 import io.ktor.client.utils.*
 import io.ktor.http.*
+import io.ktor.http.cio.*
+import io.ktor.http.websocket.*
 import io.ktor.network.selector.*
 import io.ktor.network.sockets.*
 import io.ktor.test.*
@@ -201,6 +203,46 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
     }
 
     @Test
+    fun `test frame header above maxFrameSize in the same write as 101 is rejected`() = testClient {
+        config {
+            install(WebSockets) {
+                maxFrameSize = MAX_FRAME_SIZE
+            }
+        }
+
+        withServerSocket { client, socket ->
+            launch {
+                socket.accept().use {
+                    val readChannel = it.openReadChannel()
+                    val writeChannel = it.openWriteChannel()
+                    val key = readWebSocketKey(readChannel)
+                    writeChannel.writeStringUtf8(
+                        "HTTP/1.1 101 Switching Protocols\r\n" +
+                            "Upgrade: websocket\r\n" +
+                            "Connection: Upgrade\r\n" +
+                            "${HttpHeaders.SecWebSocketAccept}: ${websocketServerAccept(key)}\r\n" +
+                            "\r\n"
+                    )
+                    // The payload is never sent, so only a check on the header can fail the client
+                    writeChannel.writeByte(0x82.toByte())
+                    writeChannel.writeByte(127)
+                    writeChannel.writeLong(MAX_FRAME_SIZE * 1024)
+                    writeChannel.flush()
+                    // The client answers the oversized frame with a Close frame and then waits for the server to close
+                    readChannel.awaitContent()
+                }
+            }
+
+            val serverPort = (socket.localAddress as InetSocketAddress).port
+            assertFailsWith<FrameTooBigException> {
+                client.webSocket(host = TEST_SERVER_SOCKET_HOST, port = serverPort, path = "/") {
+                    incoming.receive()
+                }
+            }
+        }
+    }
+
+    @Test
     fun `test ignore invalid Content-Length with Connection close`() = runTest {
         val serverResponse = getResponse(connection = "close")
         val response = readResponse(GMTDate.START, anyRequest, serverResponse, ByteChannel(), coroutineContext)
@@ -269,6 +311,11 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
         return readAvailableLine(channel).split("\r\n")
     }
 
+    private suspend fun readWebSocketKey(channel: ByteReadChannel): String =
+        assertNotNull(parseRequest(channel)).use { request ->
+            assertNotNull(request.headers[HttpHeaders.SecWebSocketKey]).toString()
+        }
+
     private suspend fun writeContinueResponse(channel: ByteWriteChannel) {
         channel.apply {
             writeStringUtf8("HTTP/1.1 100 Continue\r\n")
@@ -311,5 +358,6 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
     companion object {
         private const val TEST_SERVER_SOCKET_HOST = "127.0.0.1"
         private const val EXPECT_HEADER = "Expect: 100-continue"
+        private const val MAX_FRAME_SIZE = 1024L
     }
 }
