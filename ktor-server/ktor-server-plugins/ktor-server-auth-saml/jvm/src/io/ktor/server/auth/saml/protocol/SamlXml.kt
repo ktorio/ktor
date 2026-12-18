@@ -46,8 +46,9 @@ internal fun XMLObject.marshalToString(): String {
 internal inline fun <reified T : XMLObject> Element.unmarshall(): T {
     val unmarshallerFactory = LibSaml.unmarshallerFactory
     val unmarshaller = unmarshallerFactory.getUnmarshaller(this)
-        ?: throw UnmarshallingException("No unmarshaller found for element: ${this.localName}")
-    return unmarshaller.unmarshall(this) as T
+        ?: throw UnmarshallingException("No unmarshaller found for the element")
+    return unmarshaller.unmarshall(this) as? T
+        ?: throw UnmarshallingException("The root element is not a ${T::class.simpleName}")
 }
 
 internal inline fun <reified T : XMLObject> ParserPool.parseXmlBytes(xml: ByteArray): T =
@@ -68,11 +69,14 @@ internal fun String.encodeSamlMessage(deflate: Boolean): String {
     return Base64.encode(source = bytesOut.toByteArray())
 }
 
-/**
- * Decodes Base64 that may be wrapped into lines, as some identity providers write certificates and messages.
- */
-internal fun String.decodeSamlBase64(): ByteArray =
+internal fun String.decodeSamlBase64OrNull(): ByteArray? = try {
     Base64.decode(source = filterNot { it.isWhitespace() })
+} catch (_: IllegalArgumentException) {
+    null
+}
+
+internal fun String.decodeSamlBase64(): ByteArray =
+    decodeSamlBase64OrNull() ?: throw SamlValidationException("The SAML message is not valid Base64")
 
 /**
  * Decodes a Base64 SAML message, which is also deflated when sent with the HTTP-Redirect binding.

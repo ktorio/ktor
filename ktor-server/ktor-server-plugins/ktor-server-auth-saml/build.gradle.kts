@@ -25,11 +25,11 @@ kotlin {
             implementation(projects.ktorClientCio)
             api(libs.kotlinx.serialization.core)
 
-            api(libs.opensaml.core.api)
-            api(libs.opensaml.saml.api)
-            api(libs.opensaml.security.api)
-            api(libs.opensaml.xmlsec.api)
-            api(libs.opensaml.messaging.api)
+            implementation(libs.opensaml.core.api)
+            implementation(libs.opensaml.saml.api)
+            implementation(libs.opensaml.security.api)
+            implementation(libs.opensaml.xmlsec.api)
+            implementation(libs.opensaml.messaging.api)
 
             implementation(libs.opensaml.saml.impl)
             implementation(libs.opensaml.xmlsec.impl)

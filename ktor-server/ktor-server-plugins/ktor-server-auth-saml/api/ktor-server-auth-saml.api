@@ -151,8 +151,8 @@ public final synthetic class io/ktor/server/auth/saml/SamlCredential$$serializer
 
 public final class io/ktor/server/auth/saml/SamlCrypto {
 	public static final field INSTANCE Lio/ktor/server/auth/saml/SamlCrypto;
-	public final fun loadCredential-9gA4Fgo (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lorg/opensaml/security/x509/BasicX509Credential;
-	public static synthetic fun loadCredential-9gA4Fgo$default (Lio/ktor/server/auth/saml/SamlCrypto;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lorg/opensaml/security/x509/BasicX509Credential;
+	public final fun loadCredential (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/ktor/server/auth/saml/SamlKey;
+	public static synthetic fun loadCredential$default (Lio/ktor/server/auth/saml/SamlCrypto;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/auth/saml/SamlKey;
 }
 
 public final class io/ktor/server/auth/saml/SamlIdentityProvider {
@@ -232,16 +232,10 @@ public final class io/ktor/server/auth/saml/SamlIdentityProviderMetadata {
 	public final fun getSingleSignOnRedirectUrl ()Ljava/lang/String;
 }
 
+public final class io/ktor/server/auth/saml/SamlInvalidMetadataException : java/lang/Exception {
+}
+
 public final class io/ktor/server/auth/saml/SamlKey {
-	public static final synthetic fun box-impl (Lorg/opensaml/security/x509/BasicX509Credential;)Lio/ktor/server/auth/saml/SamlKey;
-	public fun equals (Ljava/lang/Object;)Z
-	public static fun equals-impl (Lorg/opensaml/security/x509/BasicX509Credential;Ljava/lang/Object;)Z
-	public static final fun equals-impl0 (Lorg/opensaml/security/x509/BasicX509Credential;Lorg/opensaml/security/x509/BasicX509Credential;)Z
-	public fun hashCode ()I
-	public static fun hashCode-impl (Lorg/opensaml/security/x509/BasicX509Credential;)I
-	public fun toString ()Ljava/lang/String;
-	public static fun toString-impl (Lorg/opensaml/security/x509/BasicX509Credential;)Ljava/lang/String;
-	public final synthetic fun unbox-impl ()Lorg/opensaml/security/x509/BasicX509Credential;
 }
 
 public final class io/ktor/server/auth/saml/SamlKt {
@@ -249,8 +243,6 @@ public final class io/ktor/server/auth/saml/SamlKt {
 }
 
 public final class io/ktor/server/auth/saml/SamlMetadataFetchException : java/lang/Exception {
-	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public final class io/ktor/server/auth/saml/SamlMetadataParserKt {
@@ -309,23 +301,23 @@ public final class io/ktor/server/auth/saml/SamlReplayCheckResult$Replayed : io/
 
 public final class io/ktor/server/auth/saml/SamlServiceProviderMetadata {
 	public final fun getAssertionConsumerServiceUrl ()Ljava/lang/String;
-	public final fun getEncryptionCredential-yge8AaY ()Lorg/opensaml/security/x509/BasicX509Credential;
+	public final fun getEncryptionCredential ()Lio/ktor/server/auth/saml/SamlKey;
 	public final fun getEntityId ()Ljava/lang/String;
 	public final fun getMetadataPath ()Ljava/lang/String;
 	public final fun getOrganizationDisplayName ()Ljava/lang/String;
 	public final fun getOrganizationName ()Ljava/lang/String;
 	public final fun getOrganizationUrl ()Ljava/lang/String;
-	public final fun getSigningCredential-yge8AaY ()Lorg/opensaml/security/x509/BasicX509Credential;
+	public final fun getSigningCredential ()Lio/ktor/server/auth/saml/SamlKey;
 	public final fun getSupportedNameIdFormats ()Ljava/util/List;
 	public final fun getWantAssertionsSigned ()Z
 	public final fun setAssertionConsumerServiceUrl (Ljava/lang/String;)V
-	public final fun setEncryptionCredential-zw1Ut7c (Lorg/opensaml/security/x509/BasicX509Credential;)V
+	public final fun setEncryptionCredential (Lio/ktor/server/auth/saml/SamlKey;)V
 	public final fun setEntityId (Ljava/lang/String;)V
 	public final fun setMetadataPath (Ljava/lang/String;)V
 	public final fun setOrganizationDisplayName (Ljava/lang/String;)V
 	public final fun setOrganizationName (Ljava/lang/String;)V
 	public final fun setOrganizationUrl (Ljava/lang/String;)V
-	public final fun setSigningCredential-zw1Ut7c (Lorg/opensaml/security/x509/BasicX509Credential;)V
+	public final fun setSigningCredential (Lio/ktor/server/auth/saml/SamlKey;)V
 	public final fun setSupportedNameIdFormats (Ljava/util/List;)V
 	public final fun setWantAssertionsSigned (Z)V
 	public final fun singleLogout (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V

@@ -14,7 +14,6 @@ import io.ktor.server.sessions.*
 import io.ktor.util.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
@@ -83,6 +82,7 @@ public class Saml internal constructor(
      * @throws IllegalArgumentException when [name] is invalid or already registered, or when another provider
      * is registered with the same service provider and identity provider entity IDs.
      * @throws SamlMetadataFetchException when the metadata cannot be fetched after all configured attempts.
+     * @throws SamlInvalidMetadataException when the fetched document is not valid identity provider metadata.
      */
     public suspend fun identityProvider(
         name: String,
@@ -203,9 +203,8 @@ public class Saml internal constructor(
                 try {
                     refresher.refresh()
                     consecutiveFailures = 0
-                } catch (cause: CancellationException) {
-                    throw cause
                 } catch (cause: Throwable) {
+                    ensureActive()
                     application.monitor.raiseCatching(
                         definition = SamlMetadataRefreshFailed,
                         value = SamlMetadataRefreshFailure(provider, ++consecutiveFailures, cause),

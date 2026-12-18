@@ -20,9 +20,8 @@ import java.security.cert.X509Certificate
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlKey)
  */
-@JvmInline
 @ExperimentalKtorApi
-public value class SamlKey internal constructor(internal val credential: BasicX509Credential)
+public class SamlKey internal constructor(internal val credential: BasicX509Credential)
 
 /**
  * Helper object for cryptographic operations used in SAML.

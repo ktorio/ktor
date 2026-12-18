@@ -37,7 +37,7 @@ internal sealed class SamlEndpoint(val routePath: String) {
             if (value.startsWith("/")) {
                 return Relative(samlRoutePath(value), rootPath)
             }
-            val url = runCatching { Url(value) }.getOrNull()
+            val url = parseUrl(value)
             require(url != null && url.protocol.name in listOf("http", "https") && url.user == null) {
                 "SAML endpoint must be a path that starts with '/' or an absolute HTTP(S) URL, but was $value"
             }

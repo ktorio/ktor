@@ -10,12 +10,12 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.server.auth.saml.protocol.*
 import io.ktor.utils.io.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.Logger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -24,54 +24,57 @@ import kotlin.time.TimeSource
 
 /**
  * Exception thrown when IdP metadata fetch or parsing fails during registration or refresh.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlMetadataFetchException)
  */
 @ExperimentalKtorApi
-public class SamlMetadataFetchException(message: String, cause: Throwable? = null) : Exception(message, cause)
+public class SamlMetadataFetchException internal constructor(message: String, cause: Throwable) :
+    Exception(message, cause)
 
 /**
  * Fetches IdP metadata XML from [url] and parses it into [SamlIdentityProviderMetadata].
  *
- * @throws SamlMetadataFetchException when the metadata cannot be fetched or parsed.
+ * @throws SamlMetadataFetchException when the metadata cannot be fetched.
+ * @throws SamlInvalidMetadataException when the fetched document is not valid metadata.
  */
 internal suspend fun HttpClient.fetchSamlIdentityProviderMetadata(url: String): SamlIdentityProviderMetadata {
     val xml = try {
         get(url) {
             expectSuccess = true
         }.bodyAsText()
-    } catch (cause: CancellationException) {
-        throw cause
     } catch (cause: Exception) {
-        throw SamlMetadataFetchException("Failed to fetch SAML IdP metadata from $url", cause)
+        currentCoroutineContext().ensureActive()
+        throw SamlMetadataFetchException("Failed to fetch SAML identity provider metadata from $url", cause)
     }
-    return try {
-        parseSamlIdentityProviderMetadata(xml)
-    } catch (cause: Exception) {
-        throw SamlMetadataFetchException("Failed to parse SAML IdP metadata from $url", cause)
-    }
+    return parseSamlIdentityProviderMetadata(xml)
 }
 
 /**
  * Fetches IdP metadata from [url], trying up to [maxAttempts] times with [retryDelay] between the attempts.
+ *
+ * @throws SamlMetadataFetchException when the last attempt cannot fetch the metadata.
+ * @throws SamlInvalidMetadataException when the document of the last attempt is not valid metadata.
  */
 internal suspend fun HttpClient.fetchSamlIdentityProviderMetadata(
     url: String,
     maxAttempts: Int,
     retryDelay: Duration,
-    onRetry: (nextAttempt: Int, cause: SamlMetadataFetchException) -> Unit,
+    onRetry: (nextAttempt: Int, cause: Exception) -> Unit,
 ): SamlIdentityProviderMetadata {
     var attempt = 1
     while (true) {
-        try {
+        val failure = try {
             return fetchSamlIdentityProviderMetadata(url)
         } catch (cause: SamlMetadataFetchException) {
-            if (attempt >= maxAttempts) {
-                val message = "Failed to fetch SAML IdP metadata after $maxAttempts attempt(s)"
-                throw SamlMetadataFetchException(message, cause)
-            }
-            attempt++
-            onRetry(attempt, cause)
-            delay(retryDelay)
+            cause
+        } catch (cause: SamlInvalidMetadataException) {
+            cause
         }
+        currentCoroutineContext().ensureActive()
+        if (attempt >= maxAttempts) throw failure
+        attempt++
+        onRetry(attempt, failure)
+        delay(retryDelay)
     }
 }
 
@@ -94,10 +97,10 @@ internal class SamlMetadataRefresher(
 
     suspend fun refresh() {
         val newMetadata = client.fetchSamlIdentityProviderMetadata(metadataUrl)
-        val entityId = trustedMetadata.current.entityId
-        if (newMetadata.entityId != entityId) {
-            val message = "The entity ID in the refreshed metadata changed from $entityId to ${newMetadata.entityId}"
-            throw SamlMetadataFetchException(message)
+        if (newMetadata.entityId != trustedMetadata.current.entityId) {
+            throw SamlInvalidMetadataException(
+                "The entity ID in the refreshed metadata differs from the entity ID of the registered identity provider"
+            )
         }
         trustedMetadata.update(newMetadata)
     }
@@ -119,17 +122,23 @@ internal class SamlMetadataRefresher(
                 return false
             }
             lastSignatureFailureRefresh = TimeSource.Monotonic.markNow()
-            try {
-                withTimeout(SignatureFailureRefreshTimeout) { refresh() }
-                logger.info("Refreshed SAML identity provider metadata after a signature failed verification")
-                true
-            } catch (cause: SamlMetadataFetchException) {
-                logger.warn("SAML metadata refresh after a failed signature did not succeed: ${cause.message}")
-                false
-            } catch (_: TimeoutCancellationException) {
-                logger.warn("SAML metadata refresh after a failed signature timed out")
-                false
-            }
+            refreshWithinTimeout()
         }
+    }
+
+    private suspend fun refreshWithinTimeout(): Boolean {
+        val refreshed = try {
+            withTimeoutOrNull(SignatureFailureRefreshTimeout) { refresh() }
+        } catch (cause: Exception) {
+            currentCoroutineContext().ensureActive()
+            logger.warn("SAML metadata refresh after a failed signature did not succeed: ${cause.message}")
+            return false
+        }
+        if (refreshed == null) {
+            logger.warn("SAML metadata refresh after a failed signature timed out")
+            return false
+        }
+        logger.info("Refreshed SAML identity provider metadata after a signature failed verification")
+        return true
     }
 }

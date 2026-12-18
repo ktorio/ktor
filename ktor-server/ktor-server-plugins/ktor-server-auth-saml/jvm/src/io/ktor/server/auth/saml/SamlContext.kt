@@ -102,6 +102,7 @@ internal class SamlTrustedMetadata(
     private val config: SamlIdentityProviderConfig,
     initialMetadata: SamlIdentityProviderMetadata,
 ) {
+    @Volatile
     var signatureVerifier: SamlSignatureVerifier = createSignatureVerifier(initialMetadata)
         private set
 

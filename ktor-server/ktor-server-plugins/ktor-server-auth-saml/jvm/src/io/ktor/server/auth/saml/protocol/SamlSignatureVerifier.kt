@@ -24,9 +24,11 @@ import org.opensaml.security.credential.impl.CollectionCredentialResolver
 import org.opensaml.xmlsec.config.impl.DefaultSecurityConfigurationBootstrap
 import org.opensaml.xmlsec.signature.Signature
 import org.opensaml.xmlsec.signature.support.SignatureConstants
+import org.opensaml.xmlsec.signature.support.SignatureException
 import org.opensaml.xmlsec.signature.support.SignatureValidator
 import org.opensaml.xmlsec.signature.support.impl.ExplicitKeySignatureTrustEngine
 import org.w3c.dom.Element
+import java.security.PublicKey
 import kotlin.io.encoding.Base64
 
 /**
@@ -118,16 +120,20 @@ internal class SamlSignatureVerifier(
 
         try {
             signatureProfileValidator.validate(signature)
-        } catch (e: Exception) {
-            throw SamlValidationException("Signature profile validation failed: ${e.message}", e)
+        } catch (cause: SignatureException) {
+            throw SamlValidationException("Signature profile validation failed: ${cause.message}", cause)
         }
 
-        val valid = credentials.any { credential ->
-            runCatching { SignatureValidator.validate(signature, credential) }.isSuccess
-        }
-        if (!valid) {
+        if (credentials.none { credential -> signature.isValidWith(credential) }) {
             throw SamlSignatureVerificationException("Signature verification failed with all IdP credentials")
         }
+    }
+
+    private fun Signature.isValidWith(credential: Credential): Boolean = try {
+        SignatureValidator.validate(this, credential)
+        true
+    } catch (_: SignatureException) {
+        false
     }
 
     /** Verifies the query string signature of the HTTP-Redirect binding. */
@@ -146,25 +152,30 @@ internal class SamlSignatureVerifier(
 
         val signatureBytes = try {
             Base64.decode(source = signatureBase64)
-        } catch (e: Exception) {
-            throw SamlValidationException("Invalid Base64 signature", e)
+        } catch (cause: IllegalArgumentException) {
+            throw SamlValidationException("Invalid Base64 signature", cause)
         }
 
         val signedBytes = signedQueryString(queryString).toByteArray(Charsets.UTF_8)
 
-        val verified = credentials.any { credential ->
+        val isVerified = credentials.any { credential ->
             val publicKey = credential.publicKey ?: return@any false
-            runCatching {
-                val signature = signatureAlgorithm.toJcaSignature()
-                signature.initVerify(publicKey)
-                signature.update(signedBytes)
-                signature.verify(signatureBytes)
-            }.getOrDefault(false)
+            signatureAlgorithm.verifies(publicKey, signedBytes, signatureBytes)
         }
-
-        if (!verified) {
+        if (!isVerified) {
             throw SamlSignatureVerificationException("HTTP-Redirect signature verification failed")
         }
+    }
+
+    private fun SignatureAlgorithm.verifies(publicKey: PublicKey, signedBytes: ByteArray, signature: ByteArray) = try {
+        val verifier = toJcaSignature()
+        verifier.initVerify(publicKey)
+        verifier.update(signedBytes)
+        verifier.verify(signature)
+    } catch (_: java.security.InvalidKeyException) {
+        false // The key of this credential is of another type than the algorithm.
+    } catch (_: java.security.SignatureException) {
+        false // The signature bytes are malformed for this key
     }
 
     /**

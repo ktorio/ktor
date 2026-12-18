@@ -6,6 +6,8 @@ package io.ktor.server.auth.saml
 
 import io.ktor.server.auth.saml.protocol.*
 import io.ktor.utils.io.*
+import net.shibboleth.shared.xml.XMLParserException
+import org.opensaml.core.xml.io.UnmarshallingException
 import org.opensaml.saml.common.xml.SAMLConstants
 import org.opensaml.saml.saml2.metadata.Endpoint
 import org.opensaml.saml.saml2.metadata.EntityDescriptor
@@ -14,9 +16,20 @@ import org.opensaml.security.credential.Credential
 import org.opensaml.security.credential.UsageType
 import org.opensaml.security.x509.BasicX509Credential
 import org.opensaml.xmlsec.signature.KeyInfo
-import java.io.ByteArrayInputStream
+import java.security.cert.CertificateException
+import java.security.cert.CertificateExpiredException
 import java.security.cert.CertificateFactory
+import java.security.cert.CertificateNotYetValidException
 import java.security.cert.X509Certificate
+
+/**
+ * Thrown when a document is not valid SAML identity provider metadata.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlInvalidMetadataException)
+ */
+@ExperimentalKtorApi
+public class SamlInvalidMetadataException internal constructor(message: String, cause: Throwable? = null) :
+    Exception(message, cause)
 
 /**
  * Parses SAML IdP metadata from an XML string.
@@ -27,30 +40,45 @@ import java.security.cert.X509Certificate
  * @param validateCertificateExpiration Whether to reject metadata with a signing certificate that is expired or
  * not yet valid. Default is `true`.
  * @return the parsed metadata.
- * @throws IllegalArgumentException when the metadata has no Single Sign-On endpoint or no signing certificate.
+ * @throws SamlInvalidMetadataException when the XML is malformed.
  */
 @ExperimentalKtorApi
 public fun parseSamlIdentityProviderMetadata(
     xml: String,
     validateCertificateExpiration: Boolean = true
 ): SamlIdentityProviderMetadata {
-    val entityDescriptor = LibSaml.parserPool.parseXmlBytes<EntityDescriptor>(xml.toByteArray())
+    val entityDescriptor = try {
+        LibSaml.parserPool.parseXmlBytes<EntityDescriptor>(xml.toByteArray())
+    } catch (cause: XMLParserException) {
+        throw SamlInvalidMetadataException("The identity provider metadata is not well-formed XML", cause)
+    } catch (cause: UnmarshallingException) {
+        throw SamlInvalidMetadataException("The identity provider metadata is not an EntityDescriptor document", cause)
+    }
     return entityDescriptor.extractIdPMetadata(validateCertificateExpiration)
 }
 
 private fun EntityDescriptor.extractIdPMetadata(validateCertificateExpiration: Boolean): SamlIdentityProviderMetadata {
-    val entityId = requireNotNull(entityID) { "EntityDescriptor must have an entityID" }
-    val idpDescriptor = requireNotNull(getIDPSSODescriptor(SAMLConstants.SAML20P_NS)) {
-        "No IDPSSODescriptor found in metadata"
-    }
+    val entityId = entityID?.takeIf { it.isNotBlank() }
+        ?: throw SamlInvalidMetadataException("The EntityDescriptor of the identity provider metadata has no entityID")
+    val idpDescriptor = getIDPSSODescriptor(SAMLConstants.SAML20P_NS)
+        ?: throw SamlInvalidMetadataException("No IDPSSODescriptor found in metadata")
 
     val singleSignOn = idpDescriptor.singleSignOnServices
     val singleLogout = idpDescriptor.singleLogoutServices
+    val singleSignOnRedirectUrl = singleSignOn.locationFor(SAMLConstants.SAML2_REDIRECT_BINDING_URI)
+    val singleSignOnPostUrl = singleSignOn.locationFor(SAMLConstants.SAML2_POST_BINDING_URI)
+    if (singleSignOnRedirectUrl == null && singleSignOnPostUrl == null) {
+        throw SamlInvalidMetadataException("No SingleSignOnService endpoint found in metadata")
+    }
+    val signingCredentials = idpDescriptor.extractSigningCredentials(validateCertificateExpiration)
+    if (signingCredentials.isEmpty()) {
+        throw SamlInvalidMetadataException("No signing certificates found in IdP metadata")
+    }
     return SamlIdentityProviderMetadata(
         entityId = entityId,
-        signingCredentials = idpDescriptor.extractSigningCredentials(validateCertificateExpiration),
-        singleSignOnRedirectUrl = singleSignOn.locationFor(SAMLConstants.SAML2_REDIRECT_BINDING_URI),
-        singleSignOnPostUrl = singleSignOn.locationFor(SAMLConstants.SAML2_POST_BINDING_URI),
+        signingCredentials = signingCredentials,
+        singleSignOnRedirectUrl = singleSignOnRedirectUrl,
+        singleSignOnPostUrl = singleSignOnPostUrl,
         singleLogoutRedirectUrl = singleLogout.locationFor(SAMLConstants.SAML2_REDIRECT_BINDING_URI),
         singleLogoutPostUrl = singleLogout.locationFor(SAMLConstants.SAML2_POST_BINDING_URI),
     )
@@ -71,7 +99,6 @@ private fun IDPSSODescriptor.extractSigningCredentials(
         val keyInfo = keyDescriptor.keyInfo ?: continue
         for (cert in keyInfo.extractCertificates(validateCertificateExpiration)) {
             val credential = BasicX509Credential(cert)
-            // Set entity ID using the parent EntityDescriptor's entity ID
             parentId?.let { credential.entityId = it }
             add(credential)
         }
@@ -80,18 +107,32 @@ private fun IDPSSODescriptor.extractSigningCredentials(
 
 private fun KeyInfo.extractCertificates(validateCertificateExpiration: Boolean): List<X509Certificate> {
     val certificateFactory = CertificateFactory.getInstance("X.509")
-    return buildList {
-        x509Datas.forEach { x509Data ->
-            x509Data.x509Certificates.forEach { x509CertificateType ->
-                val certValue = x509CertificateType.value ?: return@forEach
-                val certBytes = certValue.decodeSamlBase64()
-                val certInputStream = ByteArrayInputStream(certBytes)
-                val cert = certificateFactory.generateCertificate(certInputStream) as X509Certificate
-                if (validateCertificateExpiration) {
-                    cert.checkValidity()
-                }
-                add(cert)
-            }
+    val encodedCertificates = x509Datas.flatMap { it.x509Certificates }.mapNotNull { it.value }
+    return encodedCertificates.map { encoded ->
+        val certificate = certificateFactory.parseCertificate(encoded)
+        if (validateCertificateExpiration) {
+            certificate.requireValidNow()
         }
+        certificate
+    }
+}
+
+private fun CertificateFactory.parseCertificate(encoded: String): X509Certificate {
+    val bytes = encoded.decodeSamlBase64OrNull()
+        ?: throw SamlInvalidMetadataException("A signing certificate of the identity provider is not valid Base64")
+    return try {
+        generateCertificate(bytes.inputStream()) as X509Certificate
+    } catch (cause: CertificateException) {
+        throw SamlInvalidMetadataException("A signing certificate of the identity provider cannot be parsed", cause)
+    }
+}
+
+private fun X509Certificate.requireValidNow() {
+    try {
+        checkValidity()
+    } catch (cause: CertificateExpiredException) {
+        throw SamlInvalidMetadataException("A signing certificate of the identity provider is expired", cause)
+    } catch (cause: CertificateNotYetValidException) {
+        throw SamlInvalidMetadataException("A signing certificate of the identity provider is not yet valid", cause)
     }
 }

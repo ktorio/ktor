@@ -4,7 +4,6 @@
 
 package io.ktor.server.auth.saml
 
-import io.ktor.http.*
 import io.ktor.network.tls.certificates.*
 import java.security.cert.X509Certificate
 import kotlin.io.encoding.Base64
@@ -47,6 +46,19 @@ class SamlConfigTest {
             TEST_IDP_METADATA.signingCredentials.single().publicKey,
             metadata.signingCredentials.single().publicKey
         )
+    }
+
+    @Test
+    fun `invalid metadata is reported with SamlInvalidMetadataException`() {
+        val invalidDocuments = listOf(
+            "not xml",
+            "<Other xmlns=\"urn:example\"/>",
+            idpMetadataXml(IDP_ENTITY_ID, "not base64 !"),
+            idpMetadataXml(IDP_ENTITY_ID, "AAAA"),
+        )
+        for (xml in invalidDocuments) {
+            assertFailsWith<SamlInvalidMetadataException>(xml) { parseSamlIdentityProviderMetadata(xml) }
+        }
     }
 
     @Test

@@ -55,8 +55,10 @@ public class SamlIdentityProvider internal constructor(
      *
      * @throws IllegalStateException when the provider is configured with static
      * [SamlIdentityProviderConfig.metadata].
-     * @throws SamlMetadataFetchException when the metadata cannot be fetched or parsed, or names another
-     * entity ID. The provider keeps using the current metadata.
+     * @throws SamlMetadataFetchException when the metadata cannot be fetched. The provider keeps using
+     * the current metadata.
+     * @throws SamlInvalidMetadataException when the fetched document is not valid identity provider metadata
+     * or names another entity ID. The provider keeps using the current metadata.
      */
     public suspend fun refreshMetadata() {
         val refresher = checkNotNull(context.metadataRefresher) {

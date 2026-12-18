@@ -19,7 +19,9 @@ import org.opensaml.xmlsec.encryption.support.ChainingEncryptedKeyResolver
 import org.opensaml.xmlsec.encryption.support.InlineEncryptedKeyResolver
 import org.opensaml.xmlsec.encryption.support.SimpleRetrievalMethodEncryptedKeyResolver
 import org.opensaml.xmlsec.keyinfo.impl.StaticKeyInfoCredentialResolver
-import kotlin.time.*
+import kotlin.time.Clock
+import kotlin.time.toJavaDuration
+import kotlin.time.toKotlinInstant
 
 /**
  * Validates SAML responses of the identity provider: decrypts assertions, verifies signatures, validates
@@ -103,8 +105,8 @@ internal class SamlResponseProcessor(private val context: SamlContext) {
     }
 
     private fun EncryptedAssertion.decrypt(): Assertion = withValidationException {
-        val decryptionCredential = checkNotNull(decryptionCredential) {
-            "No valid decryption credential is provided"
+        val decryptionCredential = samlRequire(decryptionCredential) {
+            "The response has an encrypted assertion, but no decryption credential is configured"
         }
         val kekResolver = StaticKeyInfoCredentialResolver(decryptionCredential)
 

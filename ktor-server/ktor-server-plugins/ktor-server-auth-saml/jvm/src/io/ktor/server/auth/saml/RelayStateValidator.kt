@@ -7,6 +7,7 @@ package io.ktor.server.auth.saml
 import io.ktor.http.*
 import io.ktor.utils.io.*
 import java.net.URI
+import java.net.URISyntaxException
 
 /**
  * Validates RelayState URLs to prevent open redirect attacks.
@@ -77,7 +78,7 @@ public interface RelayStateValidator {
         }
 
         private val allowedPaths = allowedUrls.filter { it.startsWith("/") && !it.startsWith("//") }
-        private val allowedAbsoluteUrls = allowedUrls.mapNotNull { runCatching { Url(it) }.getOrNull() }
+        private val allowedAbsoluteUrls = allowedUrls.mapNotNull { parseUrl(it) }
 
         public constructor(vararg allowedUrls: String) : this(allowedUrls.toList())
 
@@ -135,11 +136,12 @@ private fun containsDangerousPatterns(url: String): Boolean {
     return url.startsWith("//") || url.contains("\\") || url.any { it.isISOControl() }
 }
 
-/**
- * Normalizes a relative path that starts with `/`.
- */
 private fun normalizeRelativePath(url: String): String? {
-    val normalized = runCatching { URI(url).normalize().toString() }.getOrNull() ?: return null
+    val normalized = try {
+        URI(url).normalize().toString()
+    } catch (_: URISyntaxException) {
+        return null
+    }
     return normalized.takeIf { it.startsWith("/") && !it.startsWith("//") }
 }
 
@@ -150,7 +152,7 @@ private val SafeProtocols = listOf("http", "https")
  * (`user:pass@host`).
  */
 private fun safeAbsoluteUrl(url: String): Url? {
-    val parsed = runCatching { Url(url) }.getOrNull() ?: return null
+    val parsed = parseUrl(url) ?: return null
     if (parsed.user != null || parsed.password != null) return null
     return parsed.takeIf { it.protocol.name in SafeProtocols }
 }

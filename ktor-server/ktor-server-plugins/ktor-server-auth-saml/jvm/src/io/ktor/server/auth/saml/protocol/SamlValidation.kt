@@ -4,6 +4,12 @@
 
 package io.ktor.server.auth.saml.protocol
 
+import net.shibboleth.shared.xml.XMLParserException
+import org.opensaml.core.xml.io.UnmarshallingException
+import org.opensaml.saml.common.assertion.AssertionValidationException
+import org.opensaml.xmlsec.encryption.support.DecryptionException
+import java.io.IOException
+
 internal open class SamlValidationException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
@@ -26,12 +32,23 @@ internal inline fun samlAssert(value: Boolean, crossinline lazyMessage: () -> St
     }
 }
 
-internal inline fun <T> withValidationException(crossinline block: () -> T): T {
+/**
+ * Runs [block], which decodes, parses, decrypts, or validates a message of the identity provider, and reports
+ * the failures that a malformed message causes as [SamlValidationException]. Any other failure is a defect or
+ * a configuration error and propagates unchanged.
+ */
+internal inline fun <T> withValidationException(block: () -> T): T {
     try {
         return block()
-    } catch (e: SamlValidationException) {
-        throw e
-    } catch (e: Exception) {
-        throw SamlValidationException("SAML validation failed", e)
+    } catch (cause: XMLParserException) {
+        throw SamlValidationException("The SAML message is not well-formed XML", cause)
+    } catch (cause: UnmarshallingException) {
+        throw SamlValidationException("The SAML message has an unexpected structure", cause)
+    } catch (cause: DecryptionException) {
+        throw SamlValidationException("The SAML assertion cannot be decrypted", cause)
+    } catch (cause: AssertionValidationException) {
+        throw SamlValidationException("The SAML assertion cannot be validated", cause)
+    } catch (cause: IOException) {
+        throw SamlValidationException("The SAML message cannot be inflated", cause)
     }
 }
