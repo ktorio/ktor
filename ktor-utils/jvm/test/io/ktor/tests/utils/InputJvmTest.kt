@@ -22,6 +22,14 @@ class InputJvmTest {
     }
 
     @Test
+    fun `KTOR-5571 read returns bytes as unsigned values`() {
+        val stream = byteArrayOf(0xf1.toByte(), 0xff.toByte()).inputStream().asInput().asStream()
+        assertEquals(0xf1, stream.read())
+        assertEquals(0xff, stream.read())
+        assertEquals(-1, stream.read())
+    }
+
+    @Test
     fun testReadBatch() {
         val stream = byteArrayOf(1, 2, 3, 4).inputStream().asInput().asStream()
         stream.skip(1)
