@@ -45,17 +45,21 @@ internal class SamlContext(
     val replayCache: SamlReplayCache = config.replayCacheInstance ?: InMemorySamlReplayCache()
 
     val loginPath: String = samlRoutePath(config.loginPath)
-    val logoutPath: String? = config.logoutPath?.let(::samlRoutePath)
     val metadataPath: String? = serviceProvider.metadataPath?.let(::samlRoutePath)
     val assertionConsumerServicePath: String = serviceProvider.assertionConsumerService.routePath
-    val singleLogoutPath: String? =
-        if (serviceProvider.singleLogout != null) serviceProvider.singleLogoutService.routePath else null
 
     /** Where the user is sent when there is no better target: the root of the application. */
     val homePath: String = serviceProvider.rootPath + "/"
 
-    /** The binding of Single Logout messages, or `null` when logout is not enabled. */
-    val singleLogoutBinding: SamlBinding? = serviceProvider.singleLogout?.binding
+    /** `null` when logout is not enabled with [SamlIdentityProviderConfig.logout]. */
+    val logout: SamlLogoutSettings? = config.logoutPath?.let { path ->
+        SamlLogoutSettings(
+            path = samlRoutePath(path),
+            endpoint = serviceProvider.singleLogoutService,
+            binding = serviceProvider.singleLogoutOptions.binding,
+            requireSigned = serviceProvider.singleLogoutOptions.requireSigned,
+        )
+    }
 
     val signatureVerifier: SamlSignatureVerifier get() = trustedMetadata.signatureVerifier
 
@@ -90,10 +94,21 @@ internal class SamlContext(
             }
         }
 
-    /** The IdP's Single Logout endpoint, or `null` when logout is off or the IdP has none for the binding. */
-    val singleLogoutUrl: String?
-        get() = singleLogoutBinding?.let { identityProviderMetadata.singleLogoutUrl(it) }
+    /** The IdP's Single Logout endpoint, or `null` when the IdP has none for the binding of [logout]. */
+    fun singleLogoutUrl(logout: SamlLogoutSettings): String? =
+        identityProviderMetadata.singleLogoutUrl(logout.binding)
 }
+
+/**
+ * @property path path of the logout route of the application.
+ * @property endpoint the Single Logout endpoint of the service provider, which the identity provider talks to.
+ */
+internal class SamlLogoutSettings(
+    val path: String,
+    val endpoint: SamlEndpoint,
+    val binding: SamlBinding,
+    val requireSigned: Boolean,
+)
 
 /**
  * The identity provider metadata in use and the signature verifier that trusts its keys.

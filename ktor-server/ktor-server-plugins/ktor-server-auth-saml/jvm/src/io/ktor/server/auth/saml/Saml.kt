@@ -29,9 +29,9 @@ private val ProviderNameRegex = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
  * [SamlIdentityProvider.session].
  *
  * Identity provider metadata can be supplied in two ways:
- * - `metadataUrl`: fetched during registration, then refreshed periodically and when a signature fails with
+ * - `metadataUrl(...)`: fetched during registration, then refreshed periodically and when a signature fails with
  *   all known certificates.
- * - `metadata`: static, parsed with [parseSamlIdentityProviderMetadata].
+ * - `metadata(...)`: static, parsed with [parseSamlIdentityProviderMetadata].
  *
  * ```kotlin
  * val saml = install(Saml) {
@@ -41,7 +41,7 @@ private val ProviderNameRegex = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
  * }
  *
  * val okta = saml.identityProvider("okta") {
- *     metadataUrl = "https://example.okta.com/app/metadata"
+ *     metadataUrl("https://example.okta.com/app/metadata")
  *     serviceProvider { entityId = "https://myapp.example.com/saml/okta" }
  *     stateEncryptionKey = AuthenticationStateEncryptionKey.of(key)
  *     logout()
@@ -95,12 +95,18 @@ public class Saml internal constructor(
                 validate()
             }
             val serviceProvider = providerConfig.buildServiceProvider(config, application.samlRootPath())
-            val initialMetadata = discoverInitialMetadata(providerConfig)
+            val metadataSource = providerConfig.metadataSource
+            val initialMetadata = when (metadataSource) {
+                is SamlMetadataSource.Static -> metadataSource.metadata
+                is SamlMetadataSource.Remote -> fetchInitialMetadata(name, metadataSource.url)
+            }
             val trustedMetadata = SamlTrustedMetadata(providerConfig, initialMetadata)
-            val refresher = providerConfig.metadataUrl?.let { metadataUrl ->
-                SamlMetadataRefresher(
+            val refresher = when (metadataSource) {
+                is SamlMetadataSource.Static -> null
+
+                is SamlMetadataSource.Remote -> SamlMetadataRefresher(
                     client,
-                    metadataUrl,
+                    metadataSource.url,
                     trustedMetadata,
                     config.metadataRefreshOnSignatureFailure,
                     samlProviderLogger(name),
@@ -150,22 +156,17 @@ public class Saml internal constructor(
         }
     }
 
-    private suspend fun discoverInitialMetadata(
-        providerConfig: SamlIdentityProviderConfig,
-    ): SamlIdentityProviderMetadata {
-        providerConfig.metadata?.let { return it }
-
-        return client.fetchSamlIdentityProviderMetadata(
-            url = checkNotNull(providerConfig.metadataUrl),
+    private suspend fun fetchInitialMetadata(providerName: String, url: String): SamlIdentityProviderMetadata =
+        client.fetchSamlIdentityProviderMetadata(
+            url = url,
             maxAttempts = config.initialMetadataAttempts,
             retryDelay = config.initialMetadataRetryDelay,
         ) { nextAttempt, cause ->
             application.log.warn(
-                "SAML IdP metadata fetch failed for provider ${providerConfig.name}. " +
+                "SAML IdP metadata fetch failed for provider $providerName. " +
                     "Retrying attempt $nextAttempt/${config.initialMetadataAttempts}: ${cause.message}"
             )
         }
-    }
 
     private suspend fun commitProvider(provider: SamlIdentityProvider) = registrationMutex.withLock {
         requireUniqueEntityIds(provider)

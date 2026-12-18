@@ -30,11 +30,11 @@ internal class LogoutResult(
  * Validates LogoutRequest and LogoutResponse messages of the identity provider: issuer, issue instant,
  * destination, signature, and replay.
  */
-internal class SamlLogoutProcessor(private val context: SamlContext) {
+internal class SamlLogoutProcessor(private val context: SamlContext, logout: SamlLogoutSettings) {
     private val clockSkew = context.config.clockSkew
     private val messageLifetime = context.config.messageLifetime
     private val maxInflatedSize = context.config.maxInflatedMessageSize
-    private val requireSigned = checkNotNull(context.serviceProvider.singleLogout).requireSigned
+    private val requireSigned = logout.requireSigned
 
     private val messageValidator = SamlMessageValidator(context, messageLifetime)
 

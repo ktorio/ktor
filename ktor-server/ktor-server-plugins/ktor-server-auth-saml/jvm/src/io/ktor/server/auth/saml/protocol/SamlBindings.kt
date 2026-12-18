@@ -71,23 +71,33 @@ internal fun SamlContext.encode(
  * A SAML message received from the identity provider, with the parts of the request its signature is verified with.
  *
  * @property encoded the Base64-encoded message, deflated for the HTTP-Redirect binding.
- * @property queryString the raw query string, which the string signed in the HTTP-Redirect binding is taken from.
- * @property signature the `Signature` parameter of the HTTP-Redirect binding.
- * @property signatureAlgorithm the `SigAlg` parameter of the HTTP-Redirect binding.
  */
-internal class SamlInboundMessage(
-    val encoded: String,
-    val binding: SamlBinding,
-    val queryString: String? = null,
-    val signature: String? = null,
-    val signatureAlgorithm: String? = null,
-)
+internal sealed interface SamlInboundMessage {
+    val encoded: String
+
+    class Post(override val encoded: String) : SamlInboundMessage
+
+    /**
+     * @property queryString the raw query string, which the signed string is taken from.
+     * @property signature the `Signature` parameter, or `null` when the message is not signed.
+     * @property signatureAlgorithm the `SigAlg` parameter, or `null` when the message is not signed.
+     */
+    class Redirect(
+        override val encoded: String,
+        val queryString: String,
+        val signature: String?,
+        val signatureAlgorithm: String?,
+    ) : SamlInboundMessage
+}
 
 internal inline fun <reified T : XMLObject> ParserPool.parse(
     message: SamlInboundMessage,
     maxInflatedSize: Int,
 ): T = withValidationException {
-    val isDeflated = message.binding == SamlBinding.HttpRedirect
+    val isDeflated = when (message) {
+        is SamlInboundMessage.Redirect -> true
+        is SamlInboundMessage.Post -> false
+    }
     val xml = message.encoded.decodeSamlMessage(isDeflated, maxInflatedSize)
     parseXmlBytes(xml.toByteArray())
 }

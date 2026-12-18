@@ -19,10 +19,11 @@ class SamlSpMetadataGeneratorTest {
         LibSaml.ensureInitialized()
     }
 
-    private fun renderMetadata(sp: SamlServiceProviderMetadata): String {
+    private fun renderMetadata(sp: SamlServiceProviderMetadata, isLogoutEnabled: Boolean = true): String {
         var xml = ""
+        val singleLogoutEndpoint = if (isLogoutEnabled) sp.singleLogoutService else null
         testApplication {
-            routing { get("/metadata") { xml = sp.metadataXml(call) } }
+            routing { get("/metadata") { xml = sp.metadataXml(call, singleLogoutEndpoint) } }
             // Endpoint URLs take the scheme, host, and port of the request.
             client.get("/metadata") { header(HttpHeaders.Host, "sp.example.com") }
         }
@@ -34,7 +35,6 @@ class SamlSpMetadataGeneratorTest {
         val spMetadata = SamlServiceProviderMetadata {
             entityId = "https://sp.example.com"
             assertionConsumerServiceUrl = "/saml/acs"
-            singleLogoutEnabled = true
             singleLogout(url = "/saml/slo")
             supportedNameIdFormats = emptyList()
         }
@@ -53,7 +53,6 @@ class SamlSpMetadataGeneratorTest {
         val spMetadata = SamlServiceProviderMetadata {
             entityId = "https://sp.example.com/saml/metadata"
             assertionConsumerServiceUrl = "/saml/acs"
-            singleLogoutEnabled = true
             singleLogout(url = "/saml/slo")
             signingCredential = SamlCrypto.loadCredential(
                 keystorePath = tempKeyStore.absolutePath,
@@ -95,7 +94,7 @@ class SamlSpMetadataGeneratorTest {
             entityId = "https://sp.example.com"
             assertionConsumerServiceUrl = "/saml/acs"
         }
-        val xml = renderMetadata(spMetadata)
+        val xml = renderMetadata(spMetadata, isLogoutEnabled = false)
 
         assertFalse(xml.contains("SingleLogoutService"))
         assertTrue(xml.contains("AssertionConsumerService"))
@@ -108,7 +107,6 @@ class SamlSpMetadataGeneratorTest {
         val spMetadata = SamlServiceProviderMetadata {
             entityId = "https://sp.example.com"
             assertionConsumerServiceUrl = "/saml/acs"
-            singleLogoutEnabled = true
             singleLogout(url = "/saml/slo")
             signingCredential = SamlKey(rsaCredential)
             // No separate encryption credential - should use signing credential
@@ -128,7 +126,6 @@ class SamlSpMetadataGeneratorTest {
         val spMetadata = SamlServiceProviderMetadata {
             entityId = "https://sp.example.com"
             assertionConsumerServiceUrl = "/saml/acs"
-            singleLogoutEnabled = true
             singleLogout(url = "/saml/slo")
             signingCredential = SamlKey(ecdsaSigningCredential)
             // No encryption credential

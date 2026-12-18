@@ -33,8 +33,9 @@ class SamlStateStoreTest {
             get("/$provider/login") { store.writeAuthenticationRequest(call, "_login").also { call.respondText("") } }
             get("/$provider/logout") { store.writeLogoutRequest(call, "_logout").also { call.respondText("") } }
             get("/$provider/read") {
-                val state = store.read(call)
-                call.respondText("${state?.authenticationRequestId}/${state?.logoutRequestId}")
+                val loginRequestId = store.readRequestId(call, SamlPendingRequest.Login)
+                val logoutRequestId = store.readRequestId(call, SamlPendingRequest.Logout)
+                call.respondText("$loginRequestId/$logoutRequestId")
             }
         }
     }

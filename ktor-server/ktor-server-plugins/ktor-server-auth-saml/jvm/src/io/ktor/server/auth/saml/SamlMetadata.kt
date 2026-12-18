@@ -35,9 +35,8 @@ public class SingleLogoutOptions internal constructor() {
 }
 
 /**
- * Configuration of the service provider, which is this application. Configure it with
- * [SamlPluginConfig.serviceProvider] for all identity providers and with
- * [SamlIdentityProviderConfig.serviceProvider] for one of them.
+ * Service provider settings of this application. Set them in [SamlPluginConfig.serviceProvider] for all
+ * identity providers, or in [SamlIdentityProviderConfig.serviceProvider] for one.
  *
  * ```kotlin
  * serviceProvider {
@@ -252,13 +251,6 @@ public class SamlServiceProviderMetadata internal constructor() {
     internal val singleLogoutService: SamlEndpoint by lazy { SamlEndpoint.parse(singleLogoutOptions.url, rootPath) }
 
     internal val singleLogoutOptions = SingleLogoutOptions()
-
-    /** Whether logout is enabled with [SamlIdentityProviderConfig.logout]. */
-    internal var singleLogoutEnabled: Boolean = false
-
-    /** The Single Logout settings, or `null` when logout is not enabled. */
-    internal val singleLogout: SingleLogoutOptions?
-        get() = singleLogoutOptions.takeIf { singleLogoutEnabled }
 
     internal val technicalContacts = mutableListOf<SamlContactPerson>()
     internal val supportContacts = mutableListOf<SamlContactPerson>()

@@ -16,7 +16,7 @@ class SamlConfigTest {
 
         assertEquals(null, metadata.entityId)
         assertEquals("/saml/acs", metadata.assertionConsumerServiceUrl)
-        assertNull(metadata.singleLogout)
+        assertEquals("/saml/slo", metadata.singleLogoutOptions.url)
         assertTrue(metadata.wantAssertionsSigned)
     }
 
@@ -25,14 +25,13 @@ class SamlConfigTest {
         val metadata = SamlServiceProviderMetadata {
             entityId = "https://example.com"
             assertionConsumerServiceUrl = "/acs"
-            singleLogoutEnabled = true
             singleLogout(url = "/slo")
             wantAssertionsSigned = false
         }
 
         assertEquals("https://example.com", metadata.entityId)
         assertEquals("/acs", metadata.assertionConsumerServiceUrl)
-        assertEquals("/slo", checkNotNull(metadata.singleLogout).url)
+        assertEquals("/slo", metadata.singleLogoutOptions.url)
         assertFalse(metadata.wantAssertionsSigned)
     }
 

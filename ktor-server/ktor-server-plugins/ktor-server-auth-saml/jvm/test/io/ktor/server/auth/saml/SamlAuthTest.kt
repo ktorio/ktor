@@ -403,10 +403,12 @@ class SamlAuthTest {
                 serviceProvider {
                     entityId = "https://sp.example.com/idp2"
                 }
-                metadata = SamlIdentityProviderMetadata(
-                    entityId = "https://idp2.example.com",
-                    singleSignOnRedirectUrl = "https://idp2.example.com/sso",
-                    signingCredentials = listOf(otherIdp.credential),
+                metadata(
+                    SamlIdentityProviderMetadata(
+                        entityId = "https://idp2.example.com",
+                        singleSignOnRedirectUrl = "https://idp2.example.com/sso",
+                        signingCredentials = listOf(otherIdp.credential),
+                    )
                 )
             }
             routing {
@@ -513,10 +515,12 @@ class SamlAuthTest {
         serviceProvider {
             entityId = SP_ENTITY_ID
         }
-        metadata = SamlIdentityProviderMetadata(
-            entityId = IDP_ENTITY_ID,
-            singleSignOnRedirectUrl = IDP_SSO_URL,
-            signingCredentials = listOf(idpCredentials.credential),
+        metadata(
+            SamlIdentityProviderMetadata(
+                entityId = IDP_ENTITY_ID,
+                singleSignOnRedirectUrl = IDP_SSO_URL,
+                signingCredentials = listOf(idpCredentials.credential),
+            )
         )
         stateEncryptionKey = SamlTestApp.stateEncryptionKey
         allowIdentityProviderInitiatedSingleSignOn = true

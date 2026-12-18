@@ -204,14 +204,15 @@ internal class SamlSignatureVerifier(
 
     /** HTTP-Redirect messages are signed over the query string, HTTP-POST messages in the XML. */
     fun verify(signedObject: SignableSAMLObject, message: SamlInboundMessage) {
-        if (message.binding == SamlBinding.HttpPost) {
-            return verifyObject(signedObject)
+        when (message) {
+            is SamlInboundMessage.Post -> verifyObject(signedObject)
+
+            is SamlInboundMessage.Redirect -> verifyQueryString(
+                queryString = message.queryString,
+                signatureBase64 = samlRequire(message.signature) { "Signature is missing" },
+                signatureAlgorithmUri = samlRequire(message.signatureAlgorithm) { "SigAlg is missing" }
+            )
         }
-        verifyQueryString(
-            queryString = checkNotNull(message.queryString),
-            signatureBase64 = samlRequire(message.signature) { "Signature is missing" },
-            signatureAlgorithmUri = samlRequire(message.signatureAlgorithm) { "SigAlg is missing" }
-        )
     }
 }
 

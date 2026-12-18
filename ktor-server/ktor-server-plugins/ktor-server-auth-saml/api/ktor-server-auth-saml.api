@@ -177,8 +177,6 @@ public final class io/ktor/server/auth/saml/SamlIdentityProviderConfig {
 	public final fun getMaxXmlAttributes ()I
 	public final fun getMaxXmlDepth ()I
 	public final fun getMessageLifetime-UwyO8pc ()J
-	public final fun getMetadata ()Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;
-	public final fun getMetadataUrl ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getNameIdFormat-W8VwlJw ()Ljava/lang/String;
 	public final fun getPendingRequestTimeout-UwyO8pc ()J
@@ -193,6 +191,8 @@ public final class io/ktor/server/auth/saml/SamlIdentityProviderConfig {
 	public static synthetic fun logout$default (Lio/ktor/server/auth/saml/SamlIdentityProviderConfig;Ljava/lang/String;Lio/ktor/server/auth/UnauthorizedHandler;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public final fun logoutRequest (Lkotlin/jvm/functions/Function3;)V
 	public final fun logoutResponse (Lkotlin/jvm/functions/Function3;)V
+	public final fun metadata (Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;)V
+	public final fun metadataUrl (Ljava/lang/String;)V
 	public final fun onAuthenticated (Lkotlin/jvm/functions/Function3;)V
 	public final fun onAuthenticationFailed (Lio/ktor/server/auth/UnauthorizedHandler;)V
 	public final fun replayCache (Lio/ktor/server/auth/saml/SamlReplayCache;)V
@@ -211,8 +211,6 @@ public final class io/ktor/server/auth/saml/SamlIdentityProviderConfig {
 	public final fun setMaxXmlAttributes (I)V
 	public final fun setMaxXmlDepth (I)V
 	public final fun setMessageLifetime-LRDsOJo (J)V
-	public final fun setMetadata (Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;)V
-	public final fun setMetadataUrl (Ljava/lang/String;)V
 	public final fun setNameIdFormat-eInvKLk (Ljava/lang/String;)V
 	public final fun setPendingRequestTimeout-LRDsOJo (J)V
 	public final fun setRelayStateValidator (Lio/ktor/server/auth/saml/RelayStateValidator;)V

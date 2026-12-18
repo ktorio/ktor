@@ -560,13 +560,14 @@ class SamlLogoutTest {
         idpMetadata: SamlIdentityProviderMetadata,
         requireSignedLogout: Boolean = false,
         replayCache: SamlReplayCache = InMemorySamlReplayCache(),
-    ) = SamlLogoutProcessor(
-        SamlTestUtils.createTestContext(
+    ): SamlLogoutProcessor {
+        val context = SamlTestUtils.createTestContext(
             idpMetadata = idpMetadata,
             serviceProvider = { singleLogout { requireSigned = requireSignedLogout } },
             configure = { replayCache(replayCache) },
         )
-    )
+        return SamlLogoutProcessor(context, checkNotNull(context.logout))
+    }
 
     companion object {
         private val TEST_CERTIFICATE_BASE64: String by lazy {

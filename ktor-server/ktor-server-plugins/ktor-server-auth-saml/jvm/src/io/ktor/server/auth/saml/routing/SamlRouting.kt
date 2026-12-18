@@ -27,18 +27,17 @@ internal fun Application.configureSamlRoutes(provider: SamlIdentityProvider) {
 
         context.metadataPath?.let { path ->
             get(path) {
-                val text = context.serviceProvider.metadataXml(call)
+                val text = context.serviceProvider.metadataXml(call, context.logout?.endpoint)
                 call.respondText(text, ContentType.Application.Xml)
             }
         }
 
         if (logout != null && session != null) {
-            val singleLogoutPath = checkNotNull(context.singleLogoutPath)
-            get(singleLogoutPath) { logout.handleSingleLogout() }
-            post(singleLogoutPath) { logout.handleSingleLogout() }
+            get(logout.singleLogoutPath) { logout.handleSingleLogout() }
+            post(logout.singleLogoutPath) { logout.handleSingleLogout() }
 
             authenticateWith(session) {
-                post(checkNotNull(context.logoutPath)) {
+                post(logout.logoutPath) {
                     logout.startLogout(call.session)
                 }
             }
@@ -64,8 +63,10 @@ internal suspend fun RoutingContext.send(
     }
 }
 
-internal fun SamlServiceProviderMetadata.metadataXml(call: ApplicationCall): String {
+internal fun SamlServiceProviderMetadata.metadataXml(
+    call: ApplicationCall,
+    singleLogoutEndpoint: SamlEndpoint?
+): String {
     val assertionConsumerServiceUrl = assertionConsumerService.url(call)
-    val singleLogoutUrl = if (singleLogout != null) singleLogoutService.url(call) else null
-    return toXml(assertionConsumerServiceUrl, singleLogoutUrl)
+    return toXml(assertionConsumerServiceUrl, singleLogoutUrl = singleLogoutEndpoint?.url(call))
 }

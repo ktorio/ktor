@@ -432,6 +432,7 @@ object SamlTestUtils {
     ): SamlContext {
         val config = SamlIdentityProviderConfig("test").apply {
             requireDestination = false
+            logout()
             configure()
         }
         return SamlContext(
@@ -439,7 +440,6 @@ object SamlTestUtils {
             serviceProvider = SamlServiceProviderMetadata {
                 this.entityId = spEntityId
                 this.signingCredential = signingCredential?.let { SamlKey(it) }
-                singleLogoutEnabled = true
                 singleLogout(url = "/saml/slo")
                 serviceProvider()
             },
@@ -756,7 +756,7 @@ internal suspend fun SamlLogoutProcessor.processRequest(
     signature: String? = null,
     signatureAlgorithm: String? = null,
 ): LogoutRequestResult = processRequest(
-    message = SamlInboundMessage(samlRequestBase64, binding, queryString, signature, signatureAlgorithm),
+    message = inboundMessage(samlRequestBase64, binding, queryString, signature, signatureAlgorithm),
     expectedDestination = SamlTestUtils.TEST_SLO_URL,
 )
 
@@ -771,7 +771,7 @@ internal suspend fun SamlLogoutProcessor.processResponse(
     signature: String? = null,
     signatureAlgorithm: String? = null,
 ): LogoutResult = processResponse(
-    message = SamlInboundMessage(samlResponseBase64, binding, queryString, signature, signatureAlgorithm),
+    message = inboundMessage(samlResponseBase64, binding, queryString, signature, signatureAlgorithm),
     expectedRequestId = expectedRequestId,
     expectedDestination = SamlTestUtils.TEST_SLO_URL,
 )
@@ -786,3 +786,31 @@ internal fun SamlContext.buildAuthenticationRequestRedirect(
 internal fun SamlServiceProviderMetadata(
     configure: SamlServiceProviderMetadata.() -> Unit
 ): SamlServiceProviderMetadata = SamlServiceProviderMetadata().apply(configure)
+
+private fun inboundMessage(
+    encoded: String,
+    binding: SamlBinding,
+    queryString: String?,
+    signature: String?,
+    signatureAlgorithm: String?,
+): SamlInboundMessage = when (binding) {
+    SamlBinding.HttpPost -> SamlInboundMessage.Post(encoded)
+
+    SamlBinding.HttpRedirect -> SamlInboundMessage.Redirect(
+        encoded,
+        queryString.orEmpty(),
+        signature,
+        signatureAlgorithm
+    )
+}
+
+/** Test-only overload for a context with logout enabled, as [SamlTestUtils.createTestContext] makes it. */
+internal fun SamlContext.buildLogoutRequest(
+    credential: SamlCredential,
+    relayState: String? = null
+): SamlOutboundMessage =
+    buildLogoutRequest(checkNotNull(logout), credential, relayState)
+
+/** Test-only overload for a context with logout enabled, as [SamlTestUtils.createTestContext] makes it. */
+internal fun SamlContext.buildLogoutResponse(inResponseTo: String, relayState: String?): SamlOutboundMessage =
+    buildLogoutResponse(checkNotNull(logout), inResponseTo, relayState)

@@ -75,14 +75,13 @@ private fun XMLObjectBuilderFactory.buildSsoDescriptor(
         wantAssertionsSigned = metadata.wantAssertionsSigned
         assertionConsumerServices.add(acs)
 
-        // Add SLO endpoint if configured
-        metadata.singleLogout?.let { logoutOptions ->
+        singleLogoutUrl?.let { url ->
             val service = build<SingleLogoutService>(SingleLogoutService.DEFAULT_ELEMENT_NAME) {
-                binding = when (logoutOptions.binding) {
+                binding = when (metadata.singleLogoutOptions.binding) {
                     SamlBinding.HttpRedirect -> SAMLConstants.SAML2_REDIRECT_BINDING_URI
                     SamlBinding.HttpPost -> SAMLConstants.SAML2_POST_BINDING_URI
                 }
-                location = checkNotNull(singleLogoutUrl) { "Single Logout is enabled, but its URL is missing" }
+                location = url
             }
             singleLogoutServices.add(service)
         }

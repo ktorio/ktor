@@ -82,36 +82,34 @@ public class SamlIdentityProvider internal constructor(
 
     private val sessionIndex: SamlSessionIndex? = createSessionIndex()
 
-    private val sessions: SamlSessions? = createSessions()
+    private val sessions: SamlSessions? = sessionScheme?.let { SamlSessions(it.name, sessionIndex) }
 
     internal val loginHandler = SamlLoginHandler(context, stateStore, sessions, logger)
 
     internal val logoutHandler: SamlLogoutHandler? = createLogoutHandler()
 
     init {
-        if (logoutHandler != null && context.singleLogoutUrl == null) {
+        val logout = context.logout
+        if (logout != null && context.singleLogoutUrl(logout) == null) {
             logger.warn(
                 "The metadata of SAML identity provider $name has no Single Logout endpoint for " +
-                    "the ${context.singleLogoutBinding} binding. Logout clears only the session of this application."
+                    "the ${logout.binding} binding. Logout clears only the session of this application."
             )
         }
     }
 
     private fun createSessionIndex(): SamlSessionIndex? {
         val sessionConfig = config.sessionConfig ?: return null
-        if (context.singleLogoutBinding == null) return null
+        if (context.logout == null) return null
         return SamlSessionIndex(name, sessionConfig.storage, sessionConfig.maxSessionsPerUser)
     }
 
-    private fun createSessions(): SamlSessions? {
-        val scheme = sessionScheme ?: return null
-        return SamlSessions(scheme.name, sessionIndex)
-    }
-
     private fun createLogoutHandler(): SamlLogoutHandler? {
-        val sessions = sessions ?: return null
-        if (sessionIndex == null) return null
-        return SamlLogoutHandler(context, stateStore, sessions, logger)
+        val logout = context.logout ?: return null
+        val sessions = checkNotNull(sessions) {
+            "Logout of SAML identity provider $name requires sessions, which the configuration validates"
+        }
+        return SamlLogoutHandler(context, logout, stateStore, sessions, logger)
     }
 
     private fun ephemeralStateEncryptionKey(): AuthenticationStateEncryptionKey {

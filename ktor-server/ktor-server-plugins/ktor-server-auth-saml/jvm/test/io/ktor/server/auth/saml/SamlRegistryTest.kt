@@ -75,22 +75,14 @@ class SamlRegistryTest {
     }
 
     @Test
-    fun `exactly one metadata source is required`() = testApplication {
+    fun `a metadata source is required`() = testApplication {
         application {
             val saml = install(Saml) { metadataRefreshInterval = Duration.ZERO }
 
             val none = assertFailsWith<IllegalArgumentException> {
                 saml.identityProvider("none") { serviceProvider { entityId = "https://sp.example.com" } }
             }
-            assertContains(none.message.orEmpty(), "Found: none")
-
-            val several = assertFailsWith<IllegalArgumentException> {
-                saml.identityProvider("several") {
-                    configure()
-                    metadataUrl = "https://idp.example.com/metadata"
-                }
-            }
-            assertContains(several.message.orEmpty(), "Found: metadataUrl, metadata")
+            assertContains(none.message.orEmpty(), "requires a metadata source")
         }
     }
 
@@ -101,10 +93,12 @@ class SamlRegistryTest {
 
             assertFailsWith<IllegalArgumentException> {
                 saml.identityProvider("okta") {
-                    metadata = SamlIdentityProviderMetadata(
-                        entityId = "https://idp.example.com",
-                        singleSignOnRedirectUrl = "https://idp.example.com/sso",
-                        signingCredentials = listOf(SamlTestUtils.sharedIdpCredentials.credential),
+                    metadata(
+                        SamlIdentityProviderMetadata(
+                            entityId = "https://idp.example.com",
+                            singleSignOnRedirectUrl = "https://idp.example.com/sso",
+                            signingCredentials = listOf(SamlTestUtils.sharedIdpCredentials.credential),
+                        )
                     )
                 }
             }
@@ -124,7 +118,7 @@ class SamlRegistryTest {
                 metadataRefreshInterval = Duration.ZERO
             }
             fun SamlIdentityProviderConfig.fromUrl() {
-                metadataUrl = "https://idp.example.com/metadata"
+                metadataUrl("https://idp.example.com/metadata")
             }
 
             assertFailsWith<IllegalArgumentException> {
@@ -217,10 +211,12 @@ class SamlRegistryTest {
                 }
             }
             val first = saml.identityProvider("first") {
-                metadata = SamlIdentityProviderMetadata(
-                    entityId = "https://idp.example.com",
-                    singleSignOnRedirectUrl = "https://idp.example.com/sso",
-                    signingCredentials = listOf(SamlTestUtils.sharedIdpCredentials.credential),
+                metadata(
+                    SamlIdentityProviderMetadata(
+                        entityId = "https://idp.example.com",
+                        singleSignOnRedirectUrl = "https://idp.example.com/sso",
+                        signingCredentials = listOf(SamlTestUtils.sharedIdpCredentials.credential),
+                    )
                 )
             }
             val second = saml.identityProvider("second") { configure(sp = "https://sp.example.com/second") }
@@ -241,7 +237,7 @@ class SamlRegistryTest {
                 httpClient = mockClient
                 metadataRefreshInterval = Duration.ZERO
             }.identityProvider("discovered") {
-                metadataUrl = "https://idp.discovered.example.com/metadata"
+                metadataUrl("https://idp.discovered.example.com/metadata")
                 serviceProvider { entityId = "https://sp.example.com/discovered" }
             }
             assertEquals("https://idp.discovered.example.com", provider.currentMetadata().entityId)
@@ -273,7 +269,7 @@ class SamlRegistryTest {
 
             assertFailsWith<SamlMetadataFetchException> {
                 saml.identityProvider("okta") {
-                    metadataUrl = "https://idp.example.com/metadata"
+                    metadataUrl("https://idp.example.com/metadata")
                     serviceProvider { entityId = "https://sp.example.com" }
                 }
             }
@@ -295,7 +291,7 @@ class SamlRegistryTest {
                 httpClient = mockClient
                 metadataRefreshInterval = 20.milliseconds
             }.identityProvider("refresh") {
-                metadataUrl = "$idp/metadata"
+                metadataUrl("$idp/metadata")
                 serviceProvider { entityId = "https://sp.example.com/refresh" }
                 allowIdentityProviderInitiatedSingleSignOn = true
                 requireDestination = false
@@ -397,7 +393,7 @@ class SamlRegistryTest {
     }
 
     private fun SamlIdentityProviderConfig.configureRefresh() {
-        metadataUrl = "$RefreshIdp/metadata"
+        metadataUrl("$RefreshIdp/metadata")
         serviceProvider { entityId = "https://sp.example.com/refresh" }
         allowIdentityProviderInitiatedSingleSignOn = true
         requireDestination = false
@@ -441,7 +437,7 @@ class SamlRegistryTest {
                 metadataRefreshInterval = 20.milliseconds
                 metadataRefreshFailureDelay = 10.milliseconds
             }.identityProvider("refresh") {
-                metadataUrl = "$idp/metadata"
+                metadataUrl("$idp/metadata")
                 serviceProvider { entityId = "https://sp.example.com/refresh" }
             }
         }
@@ -458,10 +454,12 @@ class SamlRegistryTest {
         idp: String = "https://idp.example.com",
     ) {
         serviceProvider { entityId = sp }
-        metadata = SamlIdentityProviderMetadata(
-            entityId = idp,
-            singleSignOnRedirectUrl = "$idp/sso",
-            signingCredentials = listOf(SamlTestUtils.sharedIdpCredentials.credential),
+        metadata(
+            SamlIdentityProviderMetadata(
+                entityId = idp,
+                singleSignOnRedirectUrl = "$idp/sso",
+                signingCredentials = listOf(SamlTestUtils.sharedIdpCredentials.credential),
+            )
         )
     }
 

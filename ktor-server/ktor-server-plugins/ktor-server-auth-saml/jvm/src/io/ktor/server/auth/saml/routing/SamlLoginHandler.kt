@@ -41,7 +41,7 @@ internal class SamlLoginHandler(
         val response = parameters["SAMLResponse"]
             ?: return fail(AuthenticationFailedCause.NoCredentials)
         val relayState = parameters["RelayState"]
-        val expectedRequestId = stateStore.read(call)?.authenticationRequestId
+        val expectedRequestId = stateStore.readRequestId(call, SamlPendingRequest.Login)
         if (noPendingLogin(expectedRequestId)) {
             val message =
                 "No pending login request: the login state is missing or expired, and IdP-initiated SSO is not allowed"

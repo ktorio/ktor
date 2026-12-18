@@ -84,10 +84,12 @@ class SamlLogoutIntegrationTest {
     @Test
     fun `logout is local when the identity provider has no Single Logout endpoint`() = testApplication {
         installSamlWithLogout {
-            metadata = SamlIdentityProviderMetadata(
-                entityId = IDP_ENTITY_ID,
-                singleSignOnRedirectUrl = IDP_SSO_URL,
-                signingCredentials = listOf(SamlTestApp.idpCredentials.credential),
+            metadata(
+                SamlIdentityProviderMetadata(
+                    entityId = IDP_ENTITY_ID,
+                    singleSignOnRedirectUrl = IDP_SSO_URL,
+                    signingCredentials = listOf(SamlTestApp.idpCredentials.credential),
+                )
             )
         }
         val browser = browser()

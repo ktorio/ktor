@@ -20,12 +20,16 @@ import org.slf4j.Logger
  */
 internal class SamlLogoutHandler(
     private val context: SamlContext,
+    private val logout: SamlLogoutSettings,
     private val stateStore: SamlStateStore,
     private val sessions: SamlSessions,
     private val logger: Logger,
 ) {
     private val config = context.config
-    private val processor = SamlLogoutProcessor(context)
+    private val processor = SamlLogoutProcessor(context, logout)
+
+    val logoutPath: String get() = logout.path
+    val singleLogoutPath: String get() = logout.endpoint.routePath
 
     /**
      * Ends the login session and sends a LogoutRequest to the IdP.
@@ -34,11 +38,11 @@ internal class SamlLogoutHandler(
     context(ctx: RoutingContext)
     suspend fun startLogout(credential: SamlCredential) {
         sessions.end(ctx.call, credential)
-        if (context.singleLogoutUrl == null) {
+        if (context.singleLogoutUrl(logout) == null) {
             return config.logoutSuccess(ctx)
         }
         val relayState = ctx.call.request.queryParameters["RelayState"]
-        val request = context.buildLogoutRequest(credential, relayState)
+        val request = context.buildLogoutRequest(logout, credential, relayState)
         stateStore.writeLogoutRequest(ctx.call, request.messageId)
         // The logout route is a POST, so the browser must switch to GET for the redirect.
         ctx.send(request, postHandler = config.logoutRequestHandler, redirectStatus = HttpStatusCode.SeeOther)
@@ -76,9 +80,11 @@ internal class SamlLogoutHandler(
     context(ctx: RoutingContext)
     private fun inboundMessage(encoded: String, parameters: Parameters): SamlInboundMessage {
         val request = ctx.call.request
-        return SamlInboundMessage(
+        if (request.httpMethod == HttpMethod.Post) {
+            return SamlInboundMessage.Post(encoded)
+        }
+        return SamlInboundMessage.Redirect(
             encoded = encoded,
-            binding = if (request.httpMethod == HttpMethod.Post) SamlBinding.HttpPost else SamlBinding.HttpRedirect,
             queryString = request.queryString(),
             signature = parameters["Signature"],
             signatureAlgorithm = parameters["SigAlg"],
@@ -87,7 +93,7 @@ internal class SamlLogoutHandler(
 
     private fun expectedDestination(call: ApplicationCall): String? {
         if (!config.requireDestination) return null
-        return context.serviceProvider.singleLogoutService.url(call)
+        return logout.endpoint.url(call)
     }
 
     context(ctx: RoutingContext)
@@ -103,14 +109,14 @@ internal class SamlLogoutHandler(
         sessions.endByIdentityProvider(ctx.call, logoutRequest)
 
         val relayState = parameters["RelayState"]
-        val response = context.buildLogoutResponse(inResponseTo = logoutRequest.requestId, relayState = relayState)
+        val response = context.buildLogoutResponse(logout, inResponseTo = logoutRequest.requestId, relayState)
         ctx.send(response, postHandler = config.logoutResponseHandler)
     }
 
     context(ctx: RoutingContext)
     private suspend fun handleLogoutResponse(message: SamlInboundMessage) {
         val call = ctx.call
-        val expectedRequestId = stateStore.read(call)?.logoutRequestId
+        val expectedRequestId = stateStore.readRequestId(call, SamlPendingRequest.Logout)
         stateStore.clear(call)
         if (expectedRequestId == null) {
             return fail("No pending logout request")

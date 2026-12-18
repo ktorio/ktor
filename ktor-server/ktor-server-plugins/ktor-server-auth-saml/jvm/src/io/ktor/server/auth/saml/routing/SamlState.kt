@@ -17,12 +17,14 @@ internal const val SamlStateCookiePrefix = "KTOR_SAML_STATE"
 internal fun samlStateCookieName(providerName: String): String =
     "${SamlStateCookiePrefix}_${providerName.uppercase()}"
 
-/** The ID of the request the browser was sent to the IdP with; the response must name it in `InResponseTo`. */
+@Serializable
+internal enum class SamlPendingRequest { Login, Logout }
+
 @Serializable
 internal class SamlState(
     val provider: String,
-    val authenticationRequestId: String? = null,
-    val logoutRequestId: String? = null,
+    val request: SamlPendingRequest,
+    val requestId: String,
     val expiresAt: Instant,
 )
 
@@ -43,27 +45,26 @@ internal class SamlStateStore(
     )
     private val codec = AuthenticationStateCodec(encryptionKey, SamlState.serializer())
 
-    fun read(call: ApplicationCall): SamlState? {
+    fun readRequestId(call: ApplicationCall, request: SamlPendingRequest): String? {
         val state = cookie.read(call)?.let(codec::decode) ?: return null
-        return state.takeIf { it.provider == providerName && it.expiresAt > clock.now() }
+        val isPending = state.provider == providerName && state.request == request && state.expiresAt > clock.now()
+        return state.requestId.takeIf { isPending }
     }
 
     fun writeAuthenticationRequest(call: ApplicationCall, requestId: String) {
-        write(call, SamlState(providerName, authenticationRequestId = requestId, expiresAt = expiresAt()))
+        write(call, SamlPendingRequest.Login, requestId)
     }
 
     fun writeLogoutRequest(call: ApplicationCall, requestId: String) {
-        val state = SamlState(providerName, logoutRequestId = requestId, expiresAt = expiresAt())
-        write(call, state)
+        write(call, SamlPendingRequest.Logout, requestId)
     }
 
     fun clear(call: ApplicationCall) {
         cookie.clear(call)
     }
 
-    private fun write(call: ApplicationCall, state: SamlState) {
+    private fun write(call: ApplicationCall, request: SamlPendingRequest, requestId: String) {
+        val state = SamlState(providerName, request, requestId, expiresAt = clock.now() + ttl)
         cookie.write(call, codec.encode(state))
     }
-
-    private fun expiresAt(): Instant = clock.now() + ttl
 }

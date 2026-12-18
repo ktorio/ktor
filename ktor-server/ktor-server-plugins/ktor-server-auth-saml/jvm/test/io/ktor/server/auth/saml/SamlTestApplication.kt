@@ -99,13 +99,15 @@ internal fun ApplicationTestBuilder.installSaml(
                 entityId = SamlTestApp.SP_ENTITY_ID
                 signingCredential = SamlKey(SamlTestApp.spCredentials.credential)
             }
-            metadata = SamlIdentityProviderMetadata(
-                entityId = SamlTestApp.IDP_ENTITY_ID,
-                singleSignOnRedirectUrl = SamlTestApp.IDP_SSO_URL,
-                singleSignOnPostUrl = SamlTestApp.IDP_SSO_URL,
-                singleLogoutRedirectUrl = SamlTestApp.IDP_SLO_URL,
-                singleLogoutPostUrl = SamlTestApp.IDP_SLO_URL,
-                signingCredentials = listOf(SamlTestApp.idpCredentials.credential),
+            metadata(
+                SamlIdentityProviderMetadata(
+                    entityId = SamlTestApp.IDP_ENTITY_ID,
+                    singleSignOnRedirectUrl = SamlTestApp.IDP_SSO_URL,
+                    singleSignOnPostUrl = SamlTestApp.IDP_SSO_URL,
+                    singleLogoutRedirectUrl = SamlTestApp.IDP_SLO_URL,
+                    singleLogoutPostUrl = SamlTestApp.IDP_SLO_URL,
+                    signingCredentials = listOf(SamlTestApp.idpCredentials.credential),
+                )
             )
             stateEncryptionKey = SamlTestApp.stateEncryptionKey
             allowIdentityProviderInitiatedSingleSignOn = true

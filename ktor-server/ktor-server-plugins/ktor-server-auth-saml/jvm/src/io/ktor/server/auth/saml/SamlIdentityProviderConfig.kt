@@ -36,21 +36,33 @@ public typealias SamlAuthenticatedHandler = suspend RoutingContext.(SamlCredenti
 @ExperimentalKtorApi
 public class SamlIdentityProviderConfig internal constructor(public val name: String) {
     /**
-     * URL of the identity provider metadata document. The metadata is fetched during registration and refreshed
-     * every [SamlPluginConfig.metadataRefreshInterval].
+     * Sets the URL of the identity provider metadata document. The metadata is fetched during registration and
+     * refreshed every [SamlPluginConfig.metadataRefreshInterval].
      *
-     * Exactly one metadata source must be configured: this URL or [metadata].
+     * A provider has one metadata source: this URL or static [metadata]. The last call of the two wins.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.metadataUrl)
+     *
+     * @param url URL of the metadata document.
+     * @throws IllegalArgumentException when [url] is blank.
      */
-    public var metadataUrl: String? = null
+    public fun metadataUrl(url: String) {
+        require(url.isNotBlank()) { "metadataUrl must not be blank for SAML identity provider '$name'" }
+        configuredMetadataSource = SamlMetadataSource.Remote(url)
+    }
 
     /**
-     * Static identity provider metadata, parsed with [parseSamlIdentityProviderMetadata]. It is not refreshed.
+     * Sets static identity provider metadata, parsed with [parseSamlIdentityProviderMetadata]. It is not refreshed.
+     *
+     * A provider has one metadata source: this metadata or [metadataUrl]. The last call of the two wins.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.SamlIdentityProviderConfig.metadata)
+     *
+     * @param metadata the identity provider metadata.
      */
-    public var metadata: SamlIdentityProviderMetadata? = null
+    public fun metadata(metadata: SamlIdentityProviderMetadata) {
+        configuredMetadataSource = SamlMetadataSource.Static(metadata)
+    }
 
     /**
      * Key used to encrypt the temporary cookie that links a request sent to the identity provider with its response.
@@ -388,19 +400,15 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
 
     internal var replayCacheInstance: SamlReplayCache? = null
 
+    private var configuredMetadataSource: SamlMetadataSource? = null
+
+    internal val metadataSource: SamlMetadataSource
+        get() = requireNotNull(configuredMetadataSource) {
+            "SAML identity provider '$name' requires a metadata source. Call metadataUrl(...) or metadata(...)."
+        }
+
     internal fun validate() {
-        val sources = listOfNotNull(
-            metadataUrl?.let { "metadataUrl" },
-            metadata?.let { "metadata" },
-        )
-        require(sources.size == 1) {
-            val found = if (sources.isEmpty()) "none" else sources.joinToString()
-            "SAML identity provider '$name' requires exactly one metadata source: " +
-                "metadataUrl or metadata. Found: $found."
-        }
-        metadataUrl?.let { url ->
-            require(url.isNotBlank()) { "metadataUrl must not be blank for SAML identity provider '$name'" }
-        }
+        metadataSource
         if (logoutPath != null) {
             require(sessionConfig != null) {
                 "logout() requires sessions for SAML identity provider '$name'. Remove disableSessions()."
@@ -446,7 +454,6 @@ public class SamlIdentityProviderConfig internal constructor(public val name: St
         pluginConfig.sharedServiceProviderConfigure?.invoke(serviceProvider)
         serviceProviderConfigure?.invoke(serviceProvider)
 
-        serviceProvider.singleLogoutEnabled = logoutPath != null
         validate(serviceProvider)
         return serviceProvider
     }
@@ -471,7 +478,13 @@ private fun SamlIdentityProviderConfig.validate(serviceProvider: SamlServiceProv
     serviceProvider.metadataPath?.let(::samlRoutePath)
     logoutPath?.let(::samlRoutePath)
     serviceProvider.assertionConsumerService
-    if (serviceProvider.singleLogout != null) serviceProvider.singleLogoutService
+    if (logoutPath != null) serviceProvider.singleLogoutService
+}
+
+internal sealed interface SamlMetadataSource {
+    class Remote(val url: String) : SamlMetadataSource
+
+    class Static(val metadata: SamlIdentityProviderMetadata) : SamlMetadataSource
 }
 
 private val DefaultLogoutFailure = UnauthorizedHandler { call.respond(HttpStatusCode.BadRequest) }
