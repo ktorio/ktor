@@ -39,11 +39,18 @@ public class OAuthAuthenticationProvider internal constructor(config: Config) : 
     internal val fallback: suspend ApplicationCall.(AuthenticationFailedCause.Error) -> Unit = config.fallback
 
     override suspend fun onAuthenticate(context: AuthenticationContext) {
-        val settings = providerLookup?.invoke(context.call) ?: settings ?: return
+        val settings = providerLookup?.invoke(context.call) ?: settings
         when (settings) {
+            null -> context.rejectMissingSettings()
             is OAuthServerSettings.OAuth1aServerSettings -> context(context, settings) { authenticateOAuth1a() }
             is OAuthServerSettings.OAuth2ServerSettings -> context(context, settings) { authenticateOAuth2() }
         }
+    }
+
+    private suspend fun AuthenticationContext.rejectMissingSettings() {
+        val cause = AuthenticationFailedCause.Error("OAuth provider '$name' found no server settings for the request")
+        fallback(call, cause)
+        error(OAuthKey, cause)
     }
 
     context(context: AuthenticationContext, settings: OAuthServerSettings.OAuth2ServerSettings)
