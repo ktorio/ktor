@@ -92,9 +92,7 @@ private fun IDPSSODescriptor.extractSigningCredentials(
 ): List<Credential> = buildList {
     val parentId = (parent as? EntityDescriptor)?.entityID
     for (keyDescriptor in keyDescriptors) {
-        if (keyDescriptor.use != null && keyDescriptor.use != UsageType.SIGNING) {
-            continue
-        }
+        if (keyDescriptor.use == UsageType.ENCRYPTION) continue
         val keyInfo = keyDescriptor.keyInfo ?: continue
         for (cert in keyInfo.extractCertificates(validateCertificateExpiration)) {
             val credential = BasicX509Credential(cert)

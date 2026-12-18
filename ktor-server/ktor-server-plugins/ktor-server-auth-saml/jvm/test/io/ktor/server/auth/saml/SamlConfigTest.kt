@@ -61,6 +61,22 @@ class SamlConfigTest {
     }
 
     @Test
+    fun `certificate of a key descriptor without use is trusted for signing`() {
+        val signingXml = idpMetadataXml(IDP_ENTITY_ID, TEST_CERTIFICATE_BASE64)
+        val unspecifiedXml = signingXml.replace(" use=\"signing\"", "")
+        assertNotEquals(signingXml, unspecifiedXml)
+
+        val metadata = parseSamlIdentityProviderMetadata(unspecifiedXml)
+        assertEquals(
+            TEST_IDP_METADATA.signingCredentials.single().publicKey,
+            metadata.signingCredentials.single().publicKey
+        )
+
+        val encryptionXml = signingXml.replace("use=\"signing\"", "use=\"encryption\"")
+        assertFailsWith<SamlInvalidMetadataException> { parseSamlIdentityProviderMetadata(encryptionXml) }
+    }
+
+    @Test
     fun `test idpMetadata parsing`() {
         assertEquals("https://idp.example.com", TEST_IDP_METADATA.entityId)
         assertEquals("https://idp.example.com/sso", TEST_IDP_METADATA.singleSignOnRedirectUrl)
