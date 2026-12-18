@@ -30,6 +30,12 @@
 * [KTOR-10232](https://youtrack.jetbrains.com/issue/KTOR-10232) Darwin: a matching pin still fails with -1200, because completionHandler gets a nil proposedCredential
 * [KTOR-10220](https://youtrack.jetbrains.com/issue/KTOR-10220) DefaultHeaders: Date header can be empty or out of date
 
+### Security fixes
+* [KTOR-10091](https://youtrack.jetbrains.com/issue/KTOR-10091) A query parameter bypasses path-based `staticFiles` filters
+* [KTOR-10240](https://youtrack.jetbrains.com/issue/KTOR-10240) staticFiles Auth bypass: ..//%2e%2e in the path skips authenticate {} and serves protected files unauthenticated
+* [KTOR-10234](https://youtrack.jetbrains.com/issue/KTOR-10234) Ktor 3.6.2 webResources serves META-INF unauthenticated (variant of CVE-2026-142043)
+* [KTOR-10247](https://youtrack.jetbrains.com/issue/KTOR-10247) Vulnerable transitive dependencies (jackson) of ktor-bom 3.6.2
+* [KTOR-9905](https://youtrack.jetbrains.com/issue/KTOR-9905) Client leaks Cookie and other sensitive headers to a different host across an HTTP redirect
 
 # 3.6.2
 > Published 25 November 2026
@@ -63,7 +69,6 @@
 * [KTOR-10051](https://youtrack.jetbrains.com/issue/KTOR-10051) JWT verifier(issuer) accepts tokens with a different issuer
 * [KTOR-9992](https://youtrack.jetbrains.com/issue/KTOR-9992) CIO: Accept loop spins when accept() fails synchronously
 * [KTOR-9959](https://youtrack.jetbrains.com/issue/KTOR-9959) Sockets: CIO writer busy-loops when a nonblocking write returns zero
-* [KTOR-9905](https://youtrack.jetbrains.com/issue/KTOR-9905) Client leaks Cookie and other sensitive headers to a different host across an HTTP redirect
 * [KTOR-9906](https://youtrack.jetbrains.com/issue/KTOR-9906) HttpCookies: The storage does not validate the Set-Cookie `Domain` attribute (RFC 6265 §5.3) — cross-domain cookie injection
 * [KTOR-9731](https://youtrack.jetbrains.com/issue/KTOR-9731) CIO: HttpRequestLifecycle cancels `Connection: close` call too soon, sending an incomplete response
 * [KTOR-9477](https://youtrack.jetbrains.com/issue/KTOR-9477) Sessions: Session forgery vulnerability in the SessionTransportTransformerEncrypt component
@@ -201,6 +206,13 @@
 * [KTOR-9640](https://youtrack.jetbrains.com/issue/KTOR-9640) ktor-io reader/writer ignores autoFlush
 * [KTOR-9889](https://youtrack.jetbrains.com/issue/KTOR-9889) DI: Concurrent module loading can cause a deadlock
 * [KTOR-9886](https://youtrack.jetbrains.com/issue/KTOR-9886) Netty: inverted skippedRead CAS leaves runningLimit read-resumption broken; runningLimit = 1 deadlocks keep-alive connections
+
+# 3.5.4
+> Published 17 Dec 2026
+
+### Security fixes
+* [KTOR-10091](https://youtrack.jetbrains.com/issue/KTOR-10091) A query parameter bypasses path-based `staticFiles` filters
+* [KTOR-10240](https://youtrack.jetbrains.com/issue/KTOR-10240) staticFiles Auth bypass: ..//%2e%2e in the path skips authenticate {} and serves protected files unauthenticated
 
 # 3.5.3
 > Published 26 Nov 2026
@@ -367,6 +379,13 @@
 * [KTOR-6683](https://youtrack.jetbrains.com/issue/KTOR-6683) Plugin onCallReceive/transformBody is not called for receive<ByteArray>()
 * [KTOR-7416](https://youtrack.jetbrains.com/issue/KTOR-7416) Jetty, Java: Custom Host header doesn't override the default value
 * [KTOR-9203](https://youtrack.jetbrains.com/issue/KTOR-9203) CIOMultipartDataBase: Call thread is blocked when releasing file parts
+
+# 3.4.5
+> Published 17 Dec 2026
+
+### Security fixes
+* [KTOR-10091](https://youtrack.jetbrains.com/issue/KTOR-10091) A query parameter bypasses path-based `staticFiles` filters
+* [KTOR-10240](https://youtrack.jetbrains.com/issue/KTOR-10240) staticFiles Auth bypass: ..//%2e%2e in the path skips authenticate {} and serves protected files unauthenticated
 
 # 3.4.4
 > Published 26 Nov 2026
@@ -558,6 +577,13 @@
 * [KTOR-6198](https://youtrack.jetbrains.com/issue/KTOR-6198) Client/WebSocket/Darwin close code and reason are incorrect
 * [KTOR-7824](https://youtrack.jetbrains.com/issue/KTOR-7824) Ktor doesn't parse multiple headers
 
+# 3.3.5
+> Published 17 Dec 2026
+
+### Security fixes
+* [KTOR-10091](https://youtrack.jetbrains.com/issue/KTOR-10091) A query parameter bypasses path-based `staticFiles` filters
+* [KTOR-10240](https://youtrack.jetbrains.com/issue/KTOR-10240) staticFiles Auth bypass: ..//%2e%2e in the path skips authenticate {} and serves protected files unauthenticated
+
 # 3.3.4
 > Published 26 Nov 2026
 
@@ -666,6 +692,13 @@
 * HttpCache: all header values but first in HttpResponse.varyKeys() are ignored ([KTOR-6402](https://youtrack.jetbrains.com/issue/KTOR-6402))
 * HttpCache: plugin selects wrong cache entry when filtering Vary headers with different case ([KTOR-7621](https://youtrack.jetbrains.com/issue/KTOR-7621))
 * CountedByteWriteChannel: autoFlush of the source channel doesn't make the channel auto flushing ([KTOR-8411](https://youtrack.jetbrains.com/issue/KTOR-8411))
+
+# 3.2.5
+> Published 17 Dec 2026
+
+### Security fixes
+* [KTOR-10091](https://youtrack.jetbrains.com/issue/KTOR-10091) A query parameter bypasses path-based `staticFiles` filters
+* [KTOR-10240](https://youtrack.jetbrains.com/issue/KTOR-10240) staticFiles Auth bypass: ..//%2e%2e in the path skips authenticate {} and serves protected files unauthenticated
 
 # 3.2.4
 > Published 26 Nov 2026
@@ -787,6 +820,13 @@
 * Application job is not joined during shutdown ([KTOR-8291](https://youtrack.jetbrains.com/issue/KTOR-8291))
 * HttpCache: InvalidCacheStateException thrown when Vary header has different entries is overly severe ([KTOR-8345](https://youtrack.jetbrains.com/issue/KTOR-8345))
 * Fix socket channel close handling ([KTOR-8201](https://youtrack.jetbrains.com/issue/KTOR-8201))
+
+# 3.1.5
+> Published 17 Dec 2026
+
+### Security fixes
+* [KTOR-10091](https://youtrack.jetbrains.com/issue/KTOR-10091) A query parameter bypasses path-based `staticFiles` filters
+* [KTOR-10240](https://youtrack.jetbrains.com/issue/KTOR-10240) staticFiles Auth bypass: ..//%2e%2e in the path skips authenticate {} and serves protected files unauthenticated
 
 # 3.1.4
 > Published 26 Nov 2026
