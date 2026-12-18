@@ -81,7 +81,6 @@ public interface SamlReplayCheckResult {
  *
  * For production deployments with multiple instances, implement a distributed cache
  * using Redis, Memcached, a database, or another shared storage mechanism.
- * See [SamlReplayCache] documentation for implementation examples.
  *
  * **Memory Considerations**: The cache grows with each unique assertion until entries
  * expire or the [maxSize] limit is reached. Ensure adequate memory for your expected

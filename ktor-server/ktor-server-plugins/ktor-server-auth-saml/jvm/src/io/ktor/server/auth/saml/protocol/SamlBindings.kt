@@ -109,23 +109,22 @@ private fun SamlContext.buildRedirectUrl(
     relayState: String?,
 ): String {
     val enc = Charsets.UTF_8.name
-    val urlEncodedMessage = URLEncoder.encode(encodedMessage, enc)
-
-    val parameters = StringBuilder()
-    parameters.append(parameterName).append("=").append(urlEncodedMessage)
-
-    if (!relayState.isNullOrBlank()) {
-        parameters.append("&RelayState=").append(URLEncoder.encode(relayState, enc))
+    val signedParameters = buildString {
+        append(parameterName).append("=").append(URLEncoder.encode(encodedMessage, enc))
+        if (!relayState.isNullOrBlank()) {
+            append("&RelayState=").append(URLEncoder.encode(relayState, enc))
+        }
+        if (signingCredential != null) {
+            append("&SigAlg=").append(URLEncoder.encode(signatureAlgorithm.requireXmlUri(), enc))
+        }
     }
-    if (signingCredential != null) {
-        parameters
-            .append("&SigAlg=")
-            .append(URLEncoder.encode(signatureAlgorithm.requireXmlUri(), enc))
+    val parameters = when (signingCredential) {
+        null -> signedParameters
 
-        val signature = signQueryString(parameters.toString(), signingCredential, signatureAlgorithm)
-        parameters
-            .append("&Signature=")
-            .append(URLEncoder.encode(signature, enc))
+        else -> {
+            val signature = signQueryString(signedParameters, signingCredential, signatureAlgorithm)
+            signedParameters + "&Signature=" + URLEncoder.encode(signature, enc)
+        }
     }
 
     val separator = if (destinationUrl.contains("?")) "&" else "?"
@@ -189,11 +188,9 @@ internal fun SignableSAMLObject.marshalSignAndEncodeForPostBinding(
 ): String {
     if (signingCredential != null) {
         addXmlSignature(signingCredential, signatureAlgorithm)
-    }
-    var xml = marshalToString()
-    if (signingCredential != null) {
+        marshalToString()
         Signer.signObject(checkNotNull(signature))
-        xml = marshalToString()
     }
+    val xml = marshalToString()
     return Base64.encode(source = xml.toByteArray(Charsets.UTF_8))
 }

@@ -14,8 +14,6 @@ import io.ktor.server.sessions.*
 import io.ktor.util.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 private val ProviderNameRegex = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -36,7 +34,7 @@ private val ProviderNameRegex = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
  * ```kotlin
  * val saml = install(Saml) {
  *     serviceProvider {
- *         signingCredential = SamlCrypto.loadCredential(...)
+ *         signingCredential = SamlKey.fromKeyStore(...)
  *     }
  * }
  *
@@ -66,7 +64,7 @@ public class Saml internal constructor(
 
     /** Names of the providers whose registration is in progress. */
     private val pendingNames = mutableSetOf<String>()
-    private val registrationMutex = Mutex()
+    private val registrationLock = Any()
 
     /**
      * Registers a SAML identity provider and its routes.
@@ -126,7 +124,7 @@ public class Saml internal constructor(
         }
     }
 
-    private suspend fun reserveProviderName(name: String) = registrationMutex.withLock {
+    private fun reserveProviderName(name: String) = synchronized(registrationLock) {
         require(name.matches(ProviderNameRegex)) {
             "SAML identity provider name $name is invalid. Use lowercase letters, digits, and hyphen-separated segments"
         }
@@ -135,12 +133,8 @@ public class Saml internal constructor(
         }
     }
 
-    private suspend fun releaseProviderName(name: String) {
-        withContext(NonCancellable) {
-            registrationMutex.withLock {
-                pendingNames.remove(name)
-            }
-        }
+    private fun releaseProviderName(name: String) {
+        synchronized(registrationLock) { pendingNames.remove(name) }
     }
 
     private fun requireUniqueEntityIds(provider: SamlIdentityProvider) {
@@ -168,7 +162,7 @@ public class Saml internal constructor(
             )
         }
 
-    private suspend fun commitProvider(provider: SamlIdentityProvider) = registrationMutex.withLock {
+    private fun commitProvider(provider: SamlIdentityProvider) = synchronized(registrationLock) {
         requireUniqueEntityIds(provider)
         warnAboutInMemorySessions(provider)
         application.configureSamlRoutes(provider)
@@ -195,10 +189,9 @@ public class Saml internal constructor(
         application.launch {
             var consecutiveFailures = 0
             while (isActive) {
-                val duration = if (consecutiveFailures > 0) {
-                    config.metadataRefreshFailureDelay
-                } else {
-                    config.metadataRefreshInterval
+                val duration = when {
+                    consecutiveFailures > 0 -> config.metadataRefreshFailureDelay
+                    else -> config.metadataRefreshInterval
                 }
                 delay(duration)
                 try {

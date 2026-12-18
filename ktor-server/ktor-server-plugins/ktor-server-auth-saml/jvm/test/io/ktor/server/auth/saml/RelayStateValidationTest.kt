@@ -155,7 +155,7 @@ class RelayStateValidationTest {
 
     @Test
     fun `Custom validator uses provided function`() {
-        val validator = RelayStateValidator.Custom { url ->
+        val validator = RelayStateValidator { url ->
             url.startsWith("/safe/") && !url.contains("..")
         }
 
@@ -167,7 +167,7 @@ class RelayStateValidationTest {
 
     @Test
     fun `Custom validator can allow all URLs`() {
-        val validator = RelayStateValidator.Custom { true }
+        val validator = RelayStateValidator { true }
 
         assertTrue(validator.validate("https://any.com/path"))
         assertTrue(validator.validate("/any/path"))
@@ -177,7 +177,7 @@ class RelayStateValidationTest {
 
     @Test
     fun `Custom validator can block all URLs`() {
-        val validator = RelayStateValidator.Custom { false }
+        val validator = RelayStateValidator { false }
 
         assertFalse(validator.validate("https://safe.com/path"))
         assertFalse(validator.validate("/safe/path"))

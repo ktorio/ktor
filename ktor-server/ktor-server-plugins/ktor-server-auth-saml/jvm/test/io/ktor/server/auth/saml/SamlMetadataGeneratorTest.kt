@@ -54,7 +54,7 @@ class SamlSpMetadataGeneratorTest {
             entityId = "https://sp.example.com/saml/metadata"
             assertionConsumerServiceUrl = "/saml/acs"
             singleLogout(url = "/saml/slo")
-            signingCredential = SamlCrypto.loadCredential(
+            signingCredential = SamlKey.fromKeyStore(
                 keystorePath = tempKeyStore.absolutePath,
                 keystorePassword = "test-pass",
                 keyAlias = "test-key",

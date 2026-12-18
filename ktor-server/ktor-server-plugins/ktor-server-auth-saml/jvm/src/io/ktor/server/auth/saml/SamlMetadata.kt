@@ -41,7 +41,7 @@ public class SingleLogoutOptions internal constructor() {
  * ```kotlin
  * serviceProvider {
  *     entityId = "https://myapp.example.com/saml/okta"
- *     signingCredential = SamlCrypto.loadCredential(
+ *     signingCredential = SamlKey.fromKeyStore(
  *         keystorePath = "/path/to/keystore.jks",
  *         keystorePassword = "password",
  *         keyAlias = "sp-key",
@@ -199,12 +199,12 @@ public class SamlServiceProviderMetadata internal constructor() {
     /**
      * The SP's signing credential containing a certificate and private key for signing SAML requests and metadata.
      *
-     * Use [SamlCrypto.loadCredential] to load the credential from a KeyStore.
+     * Use [SamlKey.fromKeyStore] to load the credential from a KeyStore.
      *
      * ## Example
      * ```kotlin
      * serviceProvider {
-     *     signingCredential = SamlCrypto.loadCredential(
+     *     signingCredential = SamlKey.fromKeyStore(
      *         keystorePath = "/path/to/keystore.jks",
      *         keystorePassword = "password",
      *         keyAlias = "sp-key",
@@ -222,13 +222,13 @@ public class SamlServiceProviderMetadata internal constructor() {
      *
      * This credential is used to decrypt encrypted assertions from the IdP using RSA key transport (RSA-OAEP).
      * If not set, [signingCredential] will be used for decryption if it has an RSA key.
-     * Use [SamlCrypto.loadCredential] to load the credential from a KeyStore.
+     * Use [SamlKey.fromKeyStore] to load the credential from a KeyStore.
      *
      * ## Example
      * ```kotlin
      * serviceProvider {
      *     // RSA credential for encryption
-     *     encryptionCredential = SamlCrypto.loadCredential(
+     *     encryptionCredential = SamlKey.fromKeyStore(
      *         keystorePath = "/path/to/keystore.jks",
      *         keystorePassword = "password",
      *         keyAlias = "sp-encryption-key",

@@ -38,10 +38,9 @@ public class SamlPostBindingMessage internal constructor(
     public val relayState: String?,
 ) {
     internal fun toAutoSubmitHtml(): String {
-        val relayStateInput = if (relayState != null) {
-            """<input type="hidden" name="RelayState" value="${relayState.escapeHTML()}"/>"""
-        } else {
-            ""
+        val relayStateInput = when (relayState) {
+            null -> ""
+            else -> """<input type="hidden" name="RelayState" value="${relayState.escapeHTML()}"/>"""
         }
         return """
             |<!DOCTYPE html>

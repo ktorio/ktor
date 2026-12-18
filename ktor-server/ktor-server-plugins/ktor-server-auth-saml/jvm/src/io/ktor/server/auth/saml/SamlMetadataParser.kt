@@ -92,7 +92,6 @@ private fun IDPSSODescriptor.extractSigningCredentials(
 ): List<Credential> = buildList {
     val parentId = (parent as? EntityDescriptor)?.entityID
     for (keyDescriptor in keyDescriptors) {
-        // Use keys designated for signing or unspecified usage
         if (keyDescriptor.use != null && keyDescriptor.use != UsageType.SIGNING) {
             continue
         }

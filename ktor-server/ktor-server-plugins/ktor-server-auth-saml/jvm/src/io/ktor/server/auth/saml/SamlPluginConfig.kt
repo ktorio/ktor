@@ -77,7 +77,7 @@ public class SamlPluginConfig {
      * ```kotlin
      * install(Saml) {
      *     serviceProvider {
-     *         signingCredential = SamlCrypto.loadCredential(...)
+     *         signingCredential = SamlKey.fromKeyStore(...)
      *         organizationName = "Example Corp"
      *     }
      * }

@@ -17,12 +17,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 class SamlResponseProcessorTest {
-    private lateinit var replayCache: InMemorySamlReplayCache
-
-    @BeforeTest
-    fun setup() {
-        replayCache = InMemorySamlReplayCache()
-    }
+    private val replayCache = InMemorySamlReplayCache()
 
     @AfterTest
     fun teardown() {
@@ -642,7 +637,7 @@ class SamlResponseProcessorTest {
         val exception = assertFailsWith<SamlValidationException> {
             processorDestRequired.processResponse(encode(responseNoDestRequired), null)
         }
-        assertTrue(exception.message!!.contains("Destination"))
+        assertContains(exception.message.orEmpty(), "Destination")
 
         val assertionCorrectDest = SamlTestUtils.createTestAssertion(
             issuerEntityId = IDP_ENTITY_ID,

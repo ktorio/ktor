@@ -50,16 +50,8 @@ public final class io/ktor/server/auth/saml/RelayStateValidator$AllowList : io/k
 	public fun validate (Ljava/lang/String;)Z
 }
 
-public final class io/ktor/server/auth/saml/RelayStateValidator$Custom : io/ktor/server/auth/saml/RelayStateValidator {
-	public fun <init> (Lkotlin/jvm/functions/Function1;)V
-	public fun validate (Ljava/lang/String;)Z
-}
-
 public final class io/ktor/server/auth/saml/RelayStateValidator$Default : io/ktor/server/auth/saml/RelayStateValidator {
 	public static final field INSTANCE Lio/ktor/server/auth/saml/RelayStateValidator$Default;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
 	public fun validate (Ljava/lang/String;)Z
 }
 
@@ -149,12 +141,6 @@ public final synthetic class io/ktor/server/auth/saml/SamlCredential$$serializer
 	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
 }
 
-public final class io/ktor/server/auth/saml/SamlCrypto {
-	public static final field INSTANCE Lio/ktor/server/auth/saml/SamlCrypto;
-	public final fun loadCredential (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/ktor/server/auth/saml/SamlKey;
-	public static synthetic fun loadCredential$default (Lio/ktor/server/auth/saml/SamlCrypto;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/auth/saml/SamlKey;
-}
-
 public final class io/ktor/server/auth/saml/SamlIdentityProvider {
 	public final fun currentMetadata ()Lio/ktor/server/auth/saml/SamlIdentityProviderMetadata;
 	public final fun getName ()Ljava/lang/String;
@@ -234,6 +220,12 @@ public final class io/ktor/server/auth/saml/SamlInvalidMetadataException : java/
 }
 
 public final class io/ktor/server/auth/saml/SamlKey {
+	public static final field Companion Lio/ktor/server/auth/saml/SamlKey$Companion;
+}
+
+public final class io/ktor/server/auth/saml/SamlKey$Companion {
+	public final fun fromKeyStore (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/ktor/server/auth/saml/SamlKey;
+	public static synthetic fun fromKeyStore$default (Lio/ktor/server/auth/saml/SamlKey$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/auth/saml/SamlKey;
 }
 
 public final class io/ktor/server/auth/saml/SamlKt {

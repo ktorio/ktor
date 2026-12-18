@@ -26,6 +26,7 @@ internal class SamlSessionIndex(
     private val clock: Clock = Clock.System,
 ) {
     private val mutex = Mutex()
+    private val logger = samlProviderLogger(providerName)
 
     suspend fun add(credential: SamlCredential, sessionId: String): Unit = mutex.withLock {
         val key = keyOf(credential.nameId)
@@ -79,7 +80,8 @@ internal class SamlSessionIndex(
         SamlSessionFormat.decodeFromString(listSerializer, storage.read(key))
     } catch (_: NoSuchElementException) {
         emptyList()
-    } catch (_: SerializationException) {
+    } catch (cause: SerializationException) {
+        logger.debug("The SAML session index entry of a user cannot be read and is discarded", cause)
         emptyList()
     }
 

@@ -86,7 +86,7 @@ internal class SamlMessageValidator(private val context: SamlContext, private va
         if (expectedDestination == null) {
             return
         }
-        samlRequire(destination != null) { "$messageType Destination is not present" }
+        samlRequire(destination) { "$messageType Destination is not present" }
         samlAssert(destination == expectedDestination) { "$messageType Destination mismatch" }
     }
 }

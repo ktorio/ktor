@@ -82,6 +82,10 @@ class SamlSessionIndexTest {
         index.add(credential, sessionId)
     }
 
-    private suspend fun exists(sessionId: String): Boolean =
-        runCatching { storage.read(sessionId) }.isSuccess
+    private suspend fun exists(sessionId: String): Boolean = try {
+        storage.read(sessionId)
+        true
+    } catch (_: NoSuchElementException) {
+        false
+    }
 }

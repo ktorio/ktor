@@ -15,15 +15,14 @@ import java.net.URISyntaxException
  * SAML RelayState is a parameter passed through the authentication flow that typically
  * contains a URL to redirect users to after authentication.
  *
- * Three implementations are provided:
+ * Two implementations are provided:
  * - [RelayStateValidator.Default]: Allows all URLs that pass basic safety checks (default)
  * - [RelayStateValidator.AllowList]: Only allows URLs matching a configured allowlist
- * - [RelayStateValidator.Custom]: Uses a user-provided validation function
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.saml.RelayStateValidator)
  */
 @ExperimentalKtorApi
-public interface RelayStateValidator {
+public fun interface RelayStateValidator {
     /**
      * Validates that the relay state URL is safe for redirect.
      *
@@ -46,7 +45,7 @@ public interface RelayStateValidator {
      * - Non-HTTP(S) schemes (javascript:, data:, ftp:, etc.)
      * - URLs with userinfo (`https://user:pass@host`)
      */
-    public data object Default : RelayStateValidator {
+    public object Default : RelayStateValidator {
         override fun validate(url: String): Boolean = when {
             containsDangerousPatterns(url) -> false
             url.startsWith("/") -> normalizeRelativePath(url) != null
@@ -98,16 +97,10 @@ public interface RelayStateValidator {
 
         /** Compares scheme, host, port, and the path prefix up to a segment boundary. */
         private fun isAllowedAbsoluteRelayState(target: Url, allowed: Url): Boolean {
-            // Exact protocol match (case-insensitive)
             if (!target.protocol.name.equals(allowed.protocol.name, ignoreCase = true)) return false
-
-            // Exact host match (case-insensitive per RFC 3986)
             if (!target.host.equals(allowed.host, ignoreCase = true)) return false
-
-            // Exact port match
             if (target.port != allowed.port) return false
 
-            // Path prefix match with segment boundary check
             val allowedPath = allowed.encodedPath.ifBlank { "/" }
             val targetPath = target.encodedPath.ifBlank { "/" }
 
@@ -116,19 +109,6 @@ public interface RelayStateValidator {
             if (allowedPath.endsWith("/")) return true
             return targetPath.getOrNull(allowedPath.length) == '/'
         }
-    }
-
-    /**
-     * Validator that uses a custom validation function.
-     *
-     * **Note:** The custom function is responsible for all validation,
-     * including basic safety checks. Consider using [Default] or [AllowList]
-     * for common use cases.
-     *
-     * @param validator Function that returns `true` if the URL is allowed
-     */
-    public class Custom(private val validator: (String) -> Boolean) : RelayStateValidator {
-        override fun validate(url: String): Boolean = validator(url)
     }
 }
 

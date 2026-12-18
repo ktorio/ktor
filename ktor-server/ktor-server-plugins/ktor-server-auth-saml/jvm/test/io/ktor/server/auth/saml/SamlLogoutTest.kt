@@ -390,7 +390,7 @@ class SamlLogoutTest {
                 binding = SamlBinding.HttpPost
             )
         }
-        assertTrue(requestException.message!!.contains("Issuer is required"))
+        assertContains(requestException.message.orEmpty(), "Issuer is required")
 
         val responseWithoutIssuer = SamlTestUtils.createLogoutResponse(
             inResponseTo = "_request123",

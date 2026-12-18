@@ -68,7 +68,7 @@ object SamlTestUtils {
     /**
      * Test credential holder for signing and encryption operations.
      */
-    data class TestCredentials(
+    class TestCredentials(
         val credential: BasicX509Credential,
         val keyPair: KeyPair,
         val certificate: X509Certificate
@@ -590,7 +590,7 @@ object SamlTestUtils {
      * @property fullQueryString The complete query string including the Signature parameter
      * @property samlMessageBase64 The Base64-encoded (and deflated) SAML message
      */
-    data class SignedRedirectMessage(
+    class SignedRedirectMessage(
         val fullQueryString: String,
         val samlMessageBase64: String,
         val signatureBase64: String,

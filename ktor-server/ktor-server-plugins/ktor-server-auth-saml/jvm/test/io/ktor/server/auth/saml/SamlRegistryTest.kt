@@ -246,7 +246,8 @@ class SamlRegistryTest {
         val response = createClient { followRedirects = false }.get("/saml/discovered/login")
 
         assertEquals(HttpStatusCode.Found, response.status)
-        assertTrue(response.headers[HttpHeaders.Location]!!.startsWith("https://idp.discovered.example.com/sso"))
+        val location = response.headers[HttpHeaders.Location].orEmpty()
+        assertTrue(location.startsWith("https://idp.discovered.example.com/sso"))
     }
 
     @Test
