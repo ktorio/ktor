@@ -41,6 +41,10 @@ public class HttpRequestRetryConfig {
     internal lateinit var delayMillis: HttpRetryDelayContext.(Int) -> Long
     internal var delay: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }
 
+    // The default conditions are replaced by the first user-defined condition instead of being combined with it
+    private var hasDefaultShouldRetry = false
+    private var hasDefaultShouldRetryOnException = false
+
     /**
      * Function that determines whether a request should be retried based on the response.
      *
@@ -75,6 +79,8 @@ public class HttpRequestRetryConfig {
     init {
         retryOnExceptionOrServerErrors(3)
         exponentialDelay()
+        hasDefaultShouldRetry = true
+        hasDefaultShouldRetryOnException = true
     }
 
     /**
@@ -100,6 +106,8 @@ public class HttpRequestRetryConfig {
     /**
      * Specifies retry logic for a response. The [block] accepts [HttpRequest] and [HttpResponse]
      * and should return `true` if this request should be retried.
+     * The [block] is combined with the conditions specified by previous calls of this function
+     * or [retryOnServerErrors], so the request is retried if any of them returns `true`.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.HttpRequestRetryConfig.retryIf)
      */
@@ -108,12 +116,20 @@ public class HttpRequestRetryConfig {
         block: HttpRetryShouldRetryContext.(HttpRequest, HttpResponse) -> Boolean
     ) {
         if (maxRetries != -1) this.maxRetries = maxRetries
-        shouldRetry = block
+        shouldRetry = if (::shouldRetry.isInitialized && !hasDefaultShouldRetry) {
+            val previous = shouldRetry
+            { request, response -> previous(request, response) || block(request, response) }
+        } else {
+            block
+        }
+        hasDefaultShouldRetry = false
     }
 
     /**
      * Specifies retry logic for failed requests. The [block] accepts [HttpRequestBuilder]
      * and [Throwable] and should return true if this request should be retried.
+     * The [block] is combined with the conditions specified by previous calls of this function
+     * or [retryOnException], so the request is retried if any of them returns `true`.
      * Note that, to retry on timeout exceptions, [HttpTimeout] plugin should be installed after [HttpRequestRetry].
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.HttpRequestRetryConfig.retryOnExceptionIf)
@@ -123,7 +139,13 @@ public class HttpRequestRetryConfig {
         block: HttpRetryShouldRetryContext.(HttpRequestBuilder, Throwable) -> Boolean
     ) {
         if (maxRetries != -1) this.maxRetries = maxRetries
-        shouldRetryOnException = block
+        shouldRetryOnException = if (::shouldRetryOnException.isInitialized && !hasDefaultShouldRetryOnException) {
+            val previous = shouldRetryOnException
+            { request, cause -> previous(request, cause) || block(request, cause) }
+        } else {
+            block
+        }
+        hasDefaultShouldRetryOnException = false
     }
 
     /**
