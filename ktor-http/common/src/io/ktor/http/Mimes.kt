@@ -6,7 +6,7 @@ package io.ktor.http
 
 import io.ktor.util.*
 
-internal const val INITIAL_MIMES_LIST_SIZE: Int = 1218
+internal const val INITIAL_MIMES_LIST_SIZE: Int = 1220
 
 private val rawMimes: String
     get() = """
@@ -101,9 +101,9 @@ application/pgp-encrypted,
 application/pgp-keys,key
 application/pgp-signature,pgp
 application/pics-rules,prf
-application/pkcs-12,p12
 application/pkcs-crl,crl
 application/pkcs10,p10
+application/pkcs12,p12 pfx
 application/pkcs7-mime,p7c p7m
 application/pkcs7-signature,p7s
 application/pkcs8,p8
@@ -995,6 +995,7 @@ xgl/movie,xmz
 # Deprecated media types
 application/ecmascript,es
 application/javascript,js
+application/pkcs-12,p12
 application/smil,smi sml
 application/vnd.frogans.fnc,fnc
 application/vnd.frogans.ltf,ltf
