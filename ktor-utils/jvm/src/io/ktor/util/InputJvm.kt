@@ -17,7 +17,7 @@ public fun Input.asStream(): InputStream = object : InputStream() {
 
     override fun read(): Int {
         if (endOfInput) return -1
-        return readByte().toInt()
+        return readByte().toInt() and 0xff
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
