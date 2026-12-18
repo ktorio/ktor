@@ -16,6 +16,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingRoot
 import io.ktor.server.routing.get
 import io.ktor.server.test.base.EngineTestBase
+import io.ktor.test.Flaky
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -28,6 +29,7 @@ abstract class HooksTestSuite<TEngine : ApplicationEngine, TConfiguration : Appl
         application.install(RoutingRoot, routingConfig)
     }
 
+    @Flaky("KTOR-10275")
     @Test
     fun responseSentBlockCalledOnException() = runTest(retries = 3) {
         var responseSentCalled = false

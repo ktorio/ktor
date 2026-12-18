@@ -6,6 +6,7 @@ import org.jetbrains.kotlin.gradle.targets.jvm.tasks.KotlinJvmTest
 
 plugins {
     id("ktorbuild.project.internal")
+    id("ktorbuild.project.flaky-tests")
 }
 
 kotlin {

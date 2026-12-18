@@ -8,6 +8,7 @@ plugins {
     id("ktorbuild.project.internal")
     id("kotlinx-serialization")
     id("test-server")
+    id("ktorbuild.project.flaky-tests")
 }
 
 kotlin {

@@ -8,6 +8,7 @@ description = ""
 
 plugins {
     id("ktorbuild.project.library")
+    id("ktorbuild.project.flaky-tests")
 }
 
 val enableAlpnProp = project.hasProperty("enableAlpn")

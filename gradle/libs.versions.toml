@@ -13,6 +13,7 @@ dokka = "2.3.0"
 kover = "0.9.11"
 kotlinter = "5.7.0"
 kotlinx-browser = "0.5.0"
+testmetadata = "0.1.0-dev4"
 
 netty = "4.2.22.Final"
 netty-tcnative = "2.0.86.Final"
@@ -42,6 +43,7 @@ jackson3 = "3.2.2"
 jackson-annotations = "2.22"
 
 junit = "5.14.4"
+konsist = "0.17.3"
 slf4j = "2.0.20"
 logback = "1.6.7"
 
@@ -211,6 +213,10 @@ slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 junit = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }
+
+testmetadata-gradlePlugin = { module = "io.ktor.test.metadata:ktor-test-metadata-gradle-plugin", version.ref = "testmetadata" }
+testmetadata-pluginAnnotations = { module = "io.ktor.test.metadata:plugin-annotations", version.ref = "testmetadata" }
 
 apache-httpasyncclient = { module = "org.apache.httpcomponents:httpasyncclient", version.ref = "apache" }
 apache-client5 = { module = "org.apache.httpcomponents.client5:httpclient5", version.ref = "apache5" }
