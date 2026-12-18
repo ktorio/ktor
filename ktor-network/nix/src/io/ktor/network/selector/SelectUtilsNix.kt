@@ -178,15 +178,20 @@ internal actual class SelectorHelper {
                     event.fail(IOException("Selectable closed"))
                 }
                 completed.add(event)
-            } else if (event.interest != SelectInterest.CLOSE) {
+            }
+        }
+
+        // Clear before adding interests, which may throw, so the descriptors are not closed again on failure
+        closeSet.clear()
+        watchSet.removeAll(completed)
+        completed.clear()
+
+        for (event in watchSet) {
+            if (event.interest != SelectInterest.CLOSE) {
                 addInterest(event, readSet, writeSet, errorSet)
                 maxDescriptor = max(maxDescriptor, event.descriptor)
             }
         }
-
-        closeSet.clear()
-        watchSet.removeAll(completed)
-        completed.clear()
 
         return maxDescriptor
     }
