@@ -23,6 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -159,6 +160,52 @@ class OAuthFlowTest {
         val response = testClient.get("/callback?error=access_denied&error_description=denied")
         assertEquals(HttpStatusCode.Forbidden, response.status)
         assertEquals("forbidden:access_denied: denied", response.bodyAsText())
+    }
+
+    @Test
+    fun `token endpoint failure status reaches onUnauthorized`() = testApplication {
+        val failure =
+            tokenRequestFailure(HttpStatusCode.InternalServerError, "<html>oops</html>", ContentType.Text.Html)
+        assertContains(failure.message, "failed with status 500")
+    }
+
+    @Test
+    fun `undecodable token response reaches onUnauthorized`() = testApplication {
+        val failure = tokenRequestFailure(HttpStatusCode.OK, "{not json}", ContentType.Application.Json)
+        assertContains(failure.message, "Failed to request OAuth2 access token")
+    }
+
+    private suspend fun ApplicationTestBuilder.tokenRequestFailure(
+        status: HttpStatusCode,
+        body: String,
+        contentType: ContentType,
+    ): AuthenticationFailedCause.Error {
+        externalServices {
+            hosts("http://oauth.test") {
+                routing {
+                    post("/token") { call.respondText(body, contentType, status) }
+                }
+            }
+        }
+        val oauthClient = createClient {}
+        var failure: AuthenticationFailedCause? = null
+        val scheme = oauth2(name = "test-oauth") {
+            client = oauthClient
+            settings = testProviderSettings { stateBinding = AcceptAnyState }
+            loginPath = "/login"
+            onUnauthorized = { cause ->
+                failure = cause
+                call.respond(HttpStatusCode.Forbidden)
+            }
+            callback("/callback") { call.respondText("done") }
+        }
+        routing {
+            install(scheme)
+        }
+
+        val response = client.get("/callback?code=test_code&state=test_state")
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+        return assertIs<AuthenticationFailedCause.Error>(failure)
     }
 
     @Test
@@ -615,4 +662,10 @@ private fun testProviderSettings(
     clientId = "test-client-id"
     clientSecret = "test-client-secret"
     configure()
+}
+
+private object AcceptAnyState : OAuth2StateBinding {
+    override suspend fun bind(call: ApplicationCall, state: String) {}
+
+    override suspend fun verify(call: ApplicationCall, state: String?): Boolean = true
 }
