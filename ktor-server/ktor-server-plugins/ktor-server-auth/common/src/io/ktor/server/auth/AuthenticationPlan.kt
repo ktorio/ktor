@@ -7,7 +7,6 @@ package io.ktor.server.auth
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.uri
 import io.ktor.util.logging.trace
-import io.ktor.utils.io.InternalAPI
 
 /**
  * A single step of an [AuthenticationPlan].

@@ -8,6 +8,7 @@ package io.ktor.server.auth.oidc
 
 import io.ktor.http.*
 import io.ktor.http.auth.*
+import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -117,7 +118,7 @@ internal fun OidcProvider.createOAuthSession(
     val sessionFormat = Json { ignoreUnknownKeys = true }
     val sessionSerializer = KotlinxSessionSerializer(OidcToken.Id.serializer(), sessionFormat)
 
-    val sessionFlowConfig = OAuthSessionFlowConfig<OidcToken.Id, OidcToken.Id>().apply {
+    val sessionFlowConfig = OAuthSessionFlowConfig<OidcToken.Id, OidcToken.Id>(name).apply {
         client = this@createOAuthSession.client
         providerLookup = { withCapturedState { oauthServerSettings() } }
         onUnauthorized = onOAuthFailure
@@ -160,44 +161,51 @@ internal fun OidcProvider.createOAuthSession(
 
 context(state: OidcProvider.State)
 internal fun OidcProvider.oauthServerSettings(): OAuthServerSettings.OAuth2ServerSettings {
-    return OAuthServerSettings.OAuth2ServerSettings(
-        name = name,
-        authorizeUrl = state.metadata.authorizationEndpoint,
-        accessTokenUrl = state.metadata.tokenEndpoint,
-        requestMethod = HttpMethod.Post,
-        clientId = oauthConfig.clientId,
-        clientSecret = oauthConfig.clientSecret,
-        accessTokenRequiresBasicAuth = useBasicTokenEndpointAuth(),
-        defaultScopes = oauthConfig.scopes,
-        extraAuthParameters = oauthConfig.resourceIndicators.map { "resource" to it },
-        extraTokenParameters = oauthConfig.resourceIndicators.map { "resource" to it },
-        authorizeUrlInterceptor = authorize@{ request ->
-            val state = parameters[OAuth2RequestParameters.State]
-            val transaction = state?.let {
-                request.call.readAuthorizationTransaction(stateCookie, stateCodec, it)
-            } ?: return@authorize
+    return oauth2Settings(name) {
+        authorizeUrl = state.metadata.authorizationEndpoint
+        accessTokenUrl = state.metadata.tokenEndpoint
+        clientId = oauthConfig.clientId
+        clientSecret = oauthConfig.clientSecret
+        clientAuthentication = tokenEndpointClientAuthentication()
+        for (scope in oauthConfig.scopes) {
+            scope(scope)
+        }
+        for (resource in oauthConfig.resourceIndicators) {
+            authorizeParameter("resource", resource)
+            tokenParameter("resource", resource)
+        }
+
+        interceptAuthorizeUrl { request ->
+            val authorizationState = parameters[OAuth2RequestParameters.State] ?: return@interceptAuthorizeUrl
+            val transaction = request.call.readAuthorizationTransaction(stateCookie, stateCodec, authorizationState)
+                ?: return@interceptAuthorizeUrl
             parameters.append("nonce", transaction.nonce)
             oauthConfig.codeChallengeMethod?.let { method ->
                 parameters.append("code_challenge", transaction.codeChallenge())
                 parameters.append("code_challenge_method", method.name)
             }
-        },
-        verifyState = { call, state ->
-            withCapturedState { call.validateAuthorizationResponseIssuer() }
-            state != null && call.readAuthorizationTransaction(stateCookie, stateCodec, state) != null
-        },
-        extraTokenParametersProvider = provider@{ call, callback ->
-            if (oauthConfig.codeChallengeMethod == null) {
-                return@provider emptyList()
-            }
+        }
+        stateBinding = OidcStateBinding(this@oauthServerSettings)
+        provideTokenParameters { call, callback ->
+            if (oauthConfig.codeChallengeMethod == null) return@provideTokenParameters emptyList()
             val transaction = call.readAuthorizationTransaction(stateCookie, stateCodec, callback.state)
-            transaction?.let { listOf("code_verifier" to it.codeVerifier) }.orEmpty()
-        },
-        onStateCreated = { call, state ->
-            val method = oauthConfig.codeChallengeMethod ?: CodeChallengeMethod.S256
-            call.createAuthorizationTransaction(stateCookie, stateCodec, method, state)
-        },
-    )
+                ?: return@provideTokenParameters emptyList()
+            listOf("code_verifier" to transaction.codeVerifier)
+        }
+    }
+}
+
+private class OidcStateBinding(private val provider: OidcProvider) : OAuth2StateBinding {
+    override suspend fun bind(call: ApplicationCall, state: String) {
+        val method = provider.oauthConfig.codeChallengeMethod ?: CodeChallengeMethod.S256
+        call.createAuthorizationTransaction(provider.stateCookie, provider.stateCodec, method, state)
+    }
+
+    override suspend fun verify(call: ApplicationCall, state: String?): Boolean {
+        provider.withCapturedState { call.validateAuthorizationResponseIssuer() }
+        if (state == null) return false
+        return call.readAuthorizationTransaction(provider.stateCookie, provider.stateCodec, state) != null
+    }
 }
 
 private fun RoutingContext.extractBearerHeader(extractor: OidcTokenExtractor?, logger: Logger?): HttpAuthHeader? {

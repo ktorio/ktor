@@ -9,6 +9,7 @@ import io.ktor.client.plugins.cookies.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -24,6 +25,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @Serializable
 data class OAuthSession(val accessToken: String)
@@ -40,14 +42,7 @@ class OAuthFlowTest {
     ) =
         oauth2Session<OAuthPrincipal, OAuthSession>(name) {
             client = testClient
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             loginPath = "$pathPrefix/login"
             callback("$pathPrefix/callback") {
                 val user = call.principal
@@ -127,14 +122,7 @@ class OAuthFlowTest {
         val testClient = createClient { install(HttpCookies) }
         val scheme = oauth2(name = "test-oauth") {
             client = testClient
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             loginPath = "/login"
             callback("/callback") { call.respondText("done") }
         }
@@ -155,14 +143,7 @@ class OAuthFlowTest {
         val testClient = createClient { install(HttpCookies) }
         val scheme = oauth2(name = "test-oauth") {
             client = testClient
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             loginPath = "/login"
             onUnauthorized = { cause ->
                 val message = (cause as? AuthenticationFailedCause.Error)?.message ?: cause.toString()
@@ -226,14 +207,7 @@ class OAuthFlowTest {
         val scheme = oauth2(name = "test-oauth") {
             client = testClient
             loginPath = "/login"
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             callback("/callback") { call.respondText("installed") }
         }
         mockOAuthServices()
@@ -242,7 +216,7 @@ class OAuthFlowTest {
             install(scheme)
         }
 
-        val response = testClient.get("/callback?code=test_code&state=test_state")
+        val response = performOAuthFlow(testClient)
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("installed", response.bodyAsText())
     }
@@ -294,14 +268,7 @@ class OAuthFlowTest {
                 oauth2(name = "google") {
                     client = c
                     loginPath = "/login"
-                    settings = OAuthServerSettings.OAuth2ServerSettings(
-                        name = "test-provider",
-                        authorizeUrl = "http://oauth.test/authorize",
-                        accessTokenUrl = "http://oauth.test/token",
-                        clientId = "test-client-id",
-                        clientSecret = "test-client-secret",
-                        requestMethod = HttpMethod.Post,
-                    )
+                    settings = testProviderSettings()
                 }
             }
         }
@@ -314,14 +281,7 @@ class OAuthFlowTest {
         val scheme = oauth2(name = "test-oauth") {
             client = testClient
             loginPath = "/login"
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             callback("/callback") { call.respondText("form_post") }
         }
         mockOAuthServices()
@@ -374,15 +334,7 @@ class OAuthFlowTest {
         val testClient = createClient { install(HttpCookies) }
         val scheme = oauth2(name = "test-oauth") {
             client = testClient
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-                accessTokenRequiresBasicAuth = true,
-            )
+            settings = testProviderSettings { clientAuthentication = OAuth2ClientAuthentication.Basic }
             loginPath = "/login"
             callback("/callback") { call.respondText("done") }
         }
@@ -416,14 +368,7 @@ class OAuthFlowTest {
         val testClient = createClient { install(HttpCookies) }
         val oauth = oauth2Session<OAuthPrincipal, OAuthSession>("test-oauth") {
             client = testClient
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             loginPath = "/login"
             callback("/callback") { call.respondText("ok") }
             sessions {
@@ -451,13 +396,13 @@ class OAuthFlowTest {
         val plantedId = attackerCallback.setCookie().first { it.name == "user_session" }.value
 
         // The victim completes a login while the attacker's session ID is planted in their cookies.
-        val victim = createClient {}
+        val victim = createClient { followRedirects = false }
         val victimLogin = victim.get("$pathPrefix/login")
-        val params = parseQueryString(victimLogin.bodyAsText())
-        val victimCallback =
-            victim.get("$pathPrefix/callback?code=${params["code"]!!}&state=${params["state"]!!}") {
-                header(HttpHeaders.Cookie, "user_session=$plantedId")
-            }
+        val state = Url(victimLogin.headers[HttpHeaders.Location]!!).parameters["state"]!!
+        val stateCookie = victimLogin.setCookie().single()
+        val victimCallback = victim.get("$pathPrefix/callback?code=test_code&state=$state") {
+            header(HttpHeaders.Cookie, "user_session=$plantedId; ${stateCookie.name}=${stateCookie.value}")
+        }
         assertEquals(HttpStatusCode.OK, victimCallback.status)
         val rotatedId = victimCallback.setCookie().first { it.name == "user_session" }.value
 
@@ -476,14 +421,7 @@ class OAuthFlowTest {
         val testClient = createClient { install(HttpCookies) }
         val scheme = oauth2Session<OAuthPrincipal, OAuthSession>("test-oauth") {
             client = testClient
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             loginPath = "/login"
             callback("/callback") {
                 call.respondText("success")
@@ -524,14 +462,7 @@ class OAuthFlowTest {
 
         val scheme = oauth2Session<OAuthPrincipal, OAuthSession>("test-oauth") {
             client = testClient
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             loginPath = "/login"
             callback("/callback") { call.respondText("success") }
             sessions {
@@ -566,14 +497,7 @@ class OAuthFlowTest {
 
         val scheme = oauth2Session<OAuthPrincipal, OAuthSession>("test-oauth") {
             client = testClient
-            settings = OAuthServerSettings.OAuth2ServerSettings(
-                name = "test-provider",
-                authorizeUrl = "http://oauth.test/authorize",
-                accessTokenUrl = "http://oauth.test/token",
-                clientId = "test-client-id",
-                clientSecret = "test-client-secret",
-                requestMethod = HttpMethod.Post,
-            )
+            settings = testProviderSettings()
             loginPath = "/login"
             callback("/callback") { call.respondText("success") }
             sessions {
@@ -595,4 +519,100 @@ class OAuthFlowTest {
         assertEquals(HttpStatusCode.InternalServerError, response.status)
         assertEquals(0, unauthorizedCalls)
     }
+
+    @Test
+    fun `login sets an HttpOnly state cookie named after the settings`() = testApplication {
+        val testClient = createClient { install(HttpCookies) }
+        routing { install(stateCheckedOAuth(testClient)) }
+
+        val browser = createClient { followRedirects = false }
+        val login = browser.get("/login")
+        val state = Url(login.headers[HttpHeaders.Location]!!).parameters["state"]
+        val stateCookie = login.setCookie().single()
+
+        assertEquals("KTOR_OAUTH_STATE_TEST-PROVIDER", stateCookie.name)
+        assertEquals(state, stateCookie.value)
+        assertTrue(stateCookie.httpOnly)
+        assertEquals("Lax", stateCookie.extensions["SameSite"])
+    }
+
+    @Test
+    fun `callback without the state cookie is rejected`() = testApplication {
+        val testClient = createClient { install(HttpCookies) }
+        routing { install(stateCheckedOAuth(testClient)) }
+        mockOAuthServices()
+
+        val browserWithoutCookies = createClient {}
+        val params = parseQueryString(browserWithoutCookies.get("/login").bodyAsText())
+        val response = browserWithoutCookies.get("/callback?code=${params["code"]!!}&state=${params["state"]!!}")
+
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+    }
+
+    @Test
+    fun `callback with a state other than the cookie is rejected`() = testApplication {
+        val testClient = createClient { install(HttpCookies) }
+        routing { install(stateCheckedOAuth(testClient)) }
+        mockOAuthServices()
+
+        val params = parseQueryString(testClient.get("/login").bodyAsText())
+        val response = testClient.get("/callback?code=${params["code"]!!}&state=forged-state")
+
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+    }
+
+    @Test
+    fun `callback state is accepted only once`() = testApplication {
+        val testClient = createClient { install(HttpCookies) }
+        routing { install(stateCheckedOAuth(testClient)) }
+        mockOAuthServices()
+
+        val params = parseQueryString(testClient.get("/login").bodyAsText())
+        val callbackUrl = "/callback?code=${params["code"]!!}&state=${params["state"]!!}"
+
+        assertEquals(HttpStatusCode.OK, testClient.get(callbackUrl).status)
+        assertEquals(HttpStatusCode.Forbidden, testClient.get(callbackUrl).status)
+    }
+
+    @Test
+    fun `custom state binding replaces the state cookie`() = testApplication {
+        val boundStates = mutableListOf<String>()
+        val binding = object : OAuth2StateBinding {
+            override suspend fun bind(call: ApplicationCall, state: String) {
+                boundStates += state
+            }
+
+            override suspend fun verify(call: ApplicationCall, state: String?): Boolean = state in boundStates
+        }
+        val testClient = createClient { install(HttpCookies) }
+        routing { install(stateCheckedOAuth(testClient, testProviderSettings { stateBinding = binding })) }
+        mockOAuthServices()
+
+        val browserWithoutCookies = createClient {}
+        val response = performOAuthFlow(browserWithoutCookies)
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(1, boundStates.size)
+    }
+
+    private fun stateCheckedOAuth(
+        testClient: HttpClient,
+        settings: OAuthServerSettings.OAuth2ServerSettings = testProviderSettings(),
+    ) = oauth2(name = "test-oauth") {
+        client = testClient
+        this.settings = settings
+        loginPath = "/login"
+        onUnauthorized = { call.respondText("rejected", status = HttpStatusCode.Forbidden) }
+        callback("/callback") { call.respondText("done") }
+    }
+}
+
+private fun testProviderSettings(
+    configure: OAuth2ServerSettingsConfig.() -> Unit = {}
+): OAuthServerSettings.OAuth2ServerSettings = oauth2Settings("test-provider") {
+    authorizeUrl = "http://oauth.test/authorize"
+    accessTokenUrl = "http://oauth.test/token"
+    clientId = "test-client-id"
+    clientSecret = "test-client-secret"
+    configure()
 }
