@@ -630,6 +630,88 @@ class HttpRequestRetryTest {
     }
 
     @Test
+    fun `retryIf is combined with retryOnServerErrors`() = testWithEngine(MockEngine) {
+        config {
+            engine {
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondError(HttpStatusCode.TooManyRequests) }
+                addHandler { respondOk() }
+            }
+            install(HttpRequestRetry) {
+                retryOnServerErrors(maxRetries = 3)
+                retryIf { _, response -> response.status == HttpStatusCode.TooManyRequests }
+                delay { }
+            }
+        }
+
+        test { client ->
+            val response = client.get { }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+    }
+
+    @Test
+    fun `multiple retryIf conditions are combined`() = testWithEngine(MockEngine) {
+        config {
+            engine {
+                addHandler { respondError(HttpStatusCode.TooManyRequests) }
+                addHandler { respondError(HttpStatusCode.Conflict) }
+                addHandler { respondOk() }
+            }
+            install(HttpRequestRetry) {
+                retryIf(maxRetries = 3) { _, response -> response.status == HttpStatusCode.TooManyRequests }
+                retryIf { _, response -> response.status == HttpStatusCode.Conflict }
+                delay { }
+            }
+        }
+
+        test { client ->
+            val response = client.get { }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+    }
+
+    @Test
+    fun `retryIf replaces the default retry condition`() = testWithEngine(MockEngine) {
+        config {
+            engine {
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondOk() }
+            }
+            install(HttpRequestRetry) {
+                retryIf { _, response -> response.status == HttpStatusCode.TooManyRequests }
+                delay { }
+            }
+        }
+
+        test { client ->
+            val response = client.get { }
+            assertEquals(HttpStatusCode.InternalServerError, response.status)
+        }
+    }
+
+    @Test
+    fun `retryOnExceptionIf is combined with retryOnException`() = testWithEngine(MockEngine) {
+        config {
+            engine {
+                addHandler { throw IOException("network error") }
+                addHandler { throw IllegalStateException("custom error") }
+                addHandler { respondOk() }
+            }
+            install(HttpRequestRetry) {
+                retryOnException(maxRetries = 3)
+                retryOnExceptionIf { _, cause -> cause is IllegalStateException }
+                delay { }
+            }
+        }
+
+        test { client ->
+            val response = client.get { }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+    }
+
+    @Test
     fun `request job tracks attempt until response body is consumed`() = testWithEngine(MockEngine) {
         lateinit var requestJob: Job
         config {
