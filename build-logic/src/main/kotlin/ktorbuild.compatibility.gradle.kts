@@ -1,20 +1,17 @@
 /*
  * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
-@file:OptIn(ExperimentalAbiValidation::class)
 
-import ktorbuild.internal.abiValidation
-import org.jetbrains.kotlin.gradle.dsl.abi.*
-import org.jetbrains.kotlin.gradle.dsl.kotlinExtension
+import org.gradle.api.plugins.ExtensionAware
 
-kotlinExtension.abiValidation {
-    enabled = true
+val kotlinExtension = extensions.getByName("kotlin") as ExtensionAware
+val legacyAbiValidation = kotlinExtension.extensions.findByName("abiValidation")
+if (legacyAbiValidation != null) {
+    val enabledProperty = legacyAbiValidation.javaClass.getMethod("getEnabled").invoke(legacyAbiValidation)
+    enabledProperty.javaClass.getMethod("set", Any::class.java).invoke(enabledProperty, true)
+} else {
+    val abiValidationGetter = kotlinExtension.javaClass.methods.firstOrNull {
+        it.name == "getAbiValidation" && it.parameterCount == 0
+    } ?: error("Kotlin Gradle Plugin does not expose ABI validation")
+    abiValidationGetter.invoke(kotlinExtension)
 }
-
-// The property 'enabled' is not a part of the AbiValidationVariantSpec, so we need this bridge-method to unify enabling
-private val AbiValidationVariantSpec.enabled: Property<Boolean>
-    get() = when (this) {
-        is AbiValidationMultiplatformExtension -> this.enabled
-        is AbiValidationExtension -> this.enabled
-        else -> error("Unexpected type: ${this::class.qualifiedName}")
-    }

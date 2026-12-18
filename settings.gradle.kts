@@ -16,6 +16,7 @@ pluginManagement {
     }
 
     includeBuild("build-settings-logic")
+    includeBuild("build-logic")
 }
 
 plugins {
@@ -210,7 +211,6 @@ projects {
     +"ktor-java-modules-test"
     +"ktor-dokka"
     +"ktor-version-catalog"
-    +"ktor-compiler-plugin"
 }
 
 // region Project hierarchy DSL
