@@ -630,7 +630,7 @@ class HttpRequestRetryTest {
     }
 
     @Test
-    fun `KTOR-5792 retryIf is combined with retryOnServerErrors`() = testWithEngine(MockEngine) {
+    fun `retryIf is combined with retryOnServerErrors`() = testWithEngine(MockEngine) {
         config {
             engine {
                 addHandler { respondError(HttpStatusCode.InternalServerError) }
@@ -651,7 +651,7 @@ class HttpRequestRetryTest {
     }
 
     @Test
-    fun `KTOR-5792 multiple retryIf conditions are combined`() = testWithEngine(MockEngine) {
+    fun `multiple retryIf conditions are combined`() = testWithEngine(MockEngine) {
         config {
             engine {
                 addHandler { respondError(HttpStatusCode.TooManyRequests) }
@@ -672,7 +672,7 @@ class HttpRequestRetryTest {
     }
 
     @Test
-    fun `KTOR-5792 retryIf replaces the default retry condition`() = testWithEngine(MockEngine) {
+    fun `retryIf replaces the default retry condition`() = testWithEngine(MockEngine) {
         config {
             engine {
                 addHandler { respondError(HttpStatusCode.InternalServerError) }
@@ -691,7 +691,7 @@ class HttpRequestRetryTest {
     }
 
     @Test
-    fun `KTOR-5792 retryOnExceptionIf is combined with retryOnException`() = testWithEngine(MockEngine) {
+    fun `retryOnExceptionIf is combined with retryOnException`() = testWithEngine(MockEngine) {
         config {
             engine {
                 addHandler { throw IOException("network error") }
