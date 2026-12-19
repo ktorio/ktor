@@ -101,6 +101,35 @@ class MicrometerMetricsTests {
     }
 
     @Test
+    fun `QUERY requests are measured`() = testApplication {
+        val testRegistry = SimpleMeterRegistry()
+
+        install(MicrometerMetrics) {
+            registry = testRegistry
+        }
+
+        routing {
+            query("/uri") {
+                call.respond("hello")
+            }
+        }
+
+        client.request("/uri") {
+            method = HttpMethod.Query
+        }
+
+        val timers = testRegistry.find(requestTimeTimerName).timers()
+        assertEquals(1, timers.size)
+
+        timers.single().run {
+            assertTag("method", "QUERY")
+            assertTag("route", "/uri")
+            assertTag("status", "200")
+            assertTag("throwable", "n/a")
+        }
+    }
+
+    @Test
     fun `errors are recorded`() = testApplication {
         val testRegistry = SimpleMeterRegistry()
 

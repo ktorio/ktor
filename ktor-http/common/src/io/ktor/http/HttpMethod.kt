@@ -74,7 +74,7 @@ public data class HttpMethod(val value: String) {
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.HttpMethod.Companion.DefaultMethods)
          */
         @JvmField
-        public val DefaultMethods: List<HttpMethod> = listOf(Get, Post, Put, Patch, Delete, Head, Options)
+        public val DefaultMethods: List<HttpMethod> = listOf(Get, Post, Put, Patch, Delete, Head, Options, Query)
 
         @Deprecated("Use Get const instead", ReplaceWith("HttpMethod.Get"))
         public fun getGet(): HttpMethod = Get
