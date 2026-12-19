@@ -4,7 +4,7 @@
 
 package io.ktor.server.metrics.micrometer
 
-import io.ktor.http.*
+import io.ktor.http.HttpMethod.Companion.DefaultMethods
 import io.ktor.server.application.*
 import io.ktor.server.application.hooks.*
 import io.ktor.server.request.*
@@ -142,20 +142,6 @@ public class MicrometerMetricsConfig {
      */
     public var registerDistributionStatisticConfig: Boolean = true
 
-    /**
-     * Specifies the HTTP request methods for which metrics are collected.
-     *
-     * By default, metrics are collected only for [HttpMethod.DefaultMethods].
-     * Add non-default methods, such as [HttpMethod.Query], to collect metrics
-     * for routes that use them.
-     * Setting this property replaces the default set of monitored methods.
-     *
-     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.monitoredHttpMethods)
-     *
-     * @see [MicrometerMetrics]
-     */
-    public var monitoredHttpMethods: Set<HttpMethod> = HttpMethod.DefaultMethods.toSet()
-
     internal var timerBuilder: Timer.Builder.(ApplicationCall, Throwable?) -> Unit = { _, _ -> }
     internal val filters = mutableListOf<(ApplicationCall) -> Boolean>()
 
@@ -238,7 +224,6 @@ public val MicrometerMetrics: ApplicationPlugin<MicrometerMetricsConfig> =
         val activeRequestsGaugeName = "$metricName.active"
         val registry = pluginConfig.registry
         val filters = pluginConfig.filters
-        val monitoredHttpMethods = pluginConfig.monitoredHttpMethods
 
         if (pluginConfig.registerDistributionStatisticConfig) {
             registry.config().meterFilter(object : MeterFilter {
@@ -269,7 +254,7 @@ public val MicrometerMetrics: ApplicationPlugin<MicrometerMetricsConfig> =
 
         @OptIn(InternalAPI::class)
         on(Metrics) { call ->
-            if (call.request.httpMethod in monitoredHttpMethods && (filters.isEmpty() || filters.any { it(call) })) {
+            if (call.request.httpMethod in DefaultMethods && (filters.isEmpty() || filters.any { it(call) })) {
                 active.incrementAndGet()
                 call.attributes.put(measureKey, CallMeasure(Timer.start(registry)))
             }

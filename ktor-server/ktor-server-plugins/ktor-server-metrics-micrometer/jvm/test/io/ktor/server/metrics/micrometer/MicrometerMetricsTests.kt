@@ -101,36 +101,11 @@ class MicrometerMetricsTests {
     }
 
     @Test
-    fun `QUERY requests are not measured by default`() = testApplication {
+    fun `QUERY requests are measured`() = testApplication {
         val testRegistry = SimpleMeterRegistry()
 
         install(MicrometerMetrics) {
             registry = testRegistry
-        }
-
-        routing {
-            query("/uri") {
-                call.respond("hello")
-            }
-        }
-
-        client.request("/uri") {
-            method = HttpMethod.Query
-        }
-
-        assertTrue(
-            testRegistry.find(requestTimeTimerName).timers().isEmpty(),
-            "QUERY requests should not be recorded unless explicitly configured"
-        )
-    }
-
-    @Test
-    fun `configured QUERY requests are measured`() = testApplication {
-        val testRegistry = SimpleMeterRegistry()
-
-        install(MicrometerMetrics) {
-            registry = testRegistry
-            monitoredHttpMethods = HttpMethod.DefaultMethods.toSet() + HttpMethod.Query
         }
 
         routing {
@@ -152,34 +127,6 @@ class MicrometerMetricsTests {
             assertTag("status", "200")
             assertTag("throwable", "n/a")
         }
-    }
-
-    @Test
-    fun `configured HTTP methods replace the default monitored methods`() = testApplication {
-        val testRegistry = SimpleMeterRegistry()
-
-        install(MicrometerMetrics) {
-            registry = testRegistry
-            monitoredHttpMethods = setOf(HttpMethod.Query)
-        }
-
-        routing {
-            get("/uri") {
-                call.respond("hello")
-            }
-            query("/uri") {
-                call.respond("hello")
-            }
-        }
-
-        client.get("/uri")
-        client.request("/uri") {
-            method = HttpMethod.Query
-        }
-
-        val timers = testRegistry.find(requestTimeTimerName).timers()
-        assertEquals(1, timers.size)
-        assertEquals("QUERY", timers.single().id.getTag("method"))
     }
 
     @Test
