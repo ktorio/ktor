@@ -77,30 +77,64 @@ internal fun HttpResponse.varyKeys(): Map<String, String> {
     return result
 }
 
-internal fun HttpResponse.cacheExpires(isShared: Boolean, fallback: () -> GMTDate = { GMTDate() }): GMTDate {
-    val cacheControl = headers.cacheControlDirectives()
+// RFC 9111 §1.2.2: use 2^31 seconds for overflowing delta-seconds values.
+private const val MAX_DELTA_SECONDS = 2_147_483_648L
 
-    val maxAgeKey = if (isShared && cacheControl.any { it.value.startsWith("s-maxage") }) "s-maxage" else "max-age"
+internal fun HttpResponse.cacheExpires(
+    isShared: Boolean,
+    fallback: () -> GMTDate = { responseTime },
+): GMTDate {
+    val directives = headers.getSplitValues(HttpHeaders.CacheControl).orEmpty()
 
-    val maxAge = cacheControl.firstOrNull { it.value.startsWith(maxAgeKey) }
-        ?.value?.split("=")
-        ?.getOrNull(1)?.toLongOrNull()
-
-    if (maxAge != null) {
-        return requestTime + maxAge * 1000L
+    // RFC 9111 §5.2 and §4.2.1: match names case-insensitively and use the first occurrence.
+    fun findDirective(name: String): String? = directives.firstOrNull {
+        it.substringBefore('=').trim().equals(name, ignoreCase = true)
     }
 
-    val expires = headers[HttpHeaders.Expires]
-    return expires?.let {
-        // Handle "0" case faster
-        if (it == "0" || it.isBlank()) return fallback()
+    // RFC 9111 §4.2.1: prefer s-maxage in shared caches, then max-age, then Expires.
+    val maxAge = if (isShared) {
+        findDirective("s-maxage") ?: findDirective("max-age")
+    } else {
+        findDirective("max-age")
+    }
 
-        return try {
-            it.fromHttpToGmtDate()
-        } catch (_: Throwable) {
-            fallback()
-        }
-    } ?: fallback()
+    // RFC 9110 §6.6.1: use the receipt time when Date is missing or invalid.
+    val dateValue = headers.httpDate(HttpHeaders.Date)?.timestamp ?: responseTime.timestamp
+    // RFC 9111 §5.1: use the first Age value and ignore invalid values.
+    val ageValue = headers[HttpHeaders.Age]?.substringBefore(',')?.trim()?.deltaSecondsMillis() ?: 0L
+
+    // RFC 9111 §4.2.1: treat invalid freshness information as stale.
+    val freshnessLifetime = if (maxAge != null) {
+        // RFC 9111 §5.2: accept both token and quoted-string arguments.
+        maxAge.substringAfter('=', "").trim().removeSurrounding("\"").deltaSecondsMillis() ?: return fallback()
+    } else {
+        // RFC 9111 §5.3: an invalid Expires value indicates an already expired response.
+        val expires = headers.httpDate(HttpHeaders.Expires) ?: return fallback()
+        expires.timestamp - dateValue
+    }
+
+    // RFC 9111 §4.2.3
+    val apparentAge = (responseTime.timestamp - dateValue).coerceAtLeast(0L)
+    val responseDelay = responseTime.timestamp - requestTime.timestamp
+    val correctedAgeValue = ageValue + responseDelay
+    val correctedInitialAge = maxOf(apparentAge, correctedAgeValue)
+
+    // RFC 9111 §4.2.3: calculate the expiration time.
+    val remainingFreshness = freshnessLifetime - correctedInitialAge
+    val expires = responseTime.timestamp + remainingFreshness
+    return GMTDate(expires)
+}
+
+private fun Headers.httpDate(name: String): GMTDate? {
+    val value = this[name] ?: return null
+    return runCatching { value.fromHttpToGmtDate() }.getOrNull()
+}
+
+private fun String.deltaSecondsMillis(): Long? {
+    // RFC 9111 §1.2.2: delta-seconds is a non-negative integer.
+    if (isEmpty() || any { it !in '0'..'9' }) return null
+    val seconds = toLongOrNull() ?: MAX_DELTA_SECONDS
+    return seconds.coerceAtMost(MAX_DELTA_SECONDS) * 1000L
 }
 
 internal fun shouldValidate(
