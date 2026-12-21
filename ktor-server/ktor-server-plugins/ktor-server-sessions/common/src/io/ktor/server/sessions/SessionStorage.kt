@@ -7,6 +7,8 @@ package io.ktor.server.sessions
 /**
  * A storage that provides the ability to [write], [read], and [invalidate] session data.
  *
+ * Reusing one session storage for different session providers is not allowed.
+ *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.sessions.SessionStorage)
  *
  * @see [Sessions]

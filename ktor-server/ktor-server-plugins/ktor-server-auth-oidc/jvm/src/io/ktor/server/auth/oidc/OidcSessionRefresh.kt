@@ -17,6 +17,9 @@ import kotlin.time.Instant
 
 context(ctx: RoutingContext)
 internal suspend fun OidcProvider.refreshSessionIfNeeded(token: OidcToken.Id): OidcToken.Id? {
+    if (!isIssuedFor(token)) {
+        return null
+    }
     if (managesRoute()) {
         return token
     }
@@ -35,6 +38,15 @@ internal suspend fun OidcProvider.refreshSessionIfNeeded(token: OidcToken.Id): O
 
         else -> error("Unsupported token refresh strategy ${strategy::class.simpleName}.")
     }
+}
+
+private fun OidcProvider.isIssuedFor(token: OidcToken.Id): Boolean {
+    val tokenIssuer = token.claims.issuer
+    if (tokenIssuer == issuer && oauthConfig.clientId in token.claims.audience) {
+        return true
+    }
+    logger.debug("OpenID Connect session was issued by {}, not by provider {}.", tokenIssuer, name)
+    return false
 }
 
 context(ctx: RoutingContext)
