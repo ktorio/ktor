@@ -53,8 +53,10 @@ internal class NettyHttp2Handler(
         when (message) {
             is Http2HeadersFrame -> {
                 state.isChannelReadCompleted.compareAndSet(expect = true, update = false)
-                state.activeRequests.incrementAndGet()
-                startHttp2(context, message.headers())
+                if (context.applicationCall == null) {
+                    state.activeRequests.incrementAndGet()
+                    startHttp2(context, message.headers())
+                }
                 if (message.isEndStream) {
                     context.applicationCall?.request?.apply {
                         closeContent()
@@ -79,13 +81,17 @@ internal class NettyHttp2Handler(
             }
 
             is Http2ResetFrame -> {
-                context.applicationCall?.request?.let { r ->
-                    val e = if (message.errorCode() == 0L) null else Http2ClosedChannelException(message.errorCode())
-                    r.closeContent(e)
-                }
+                handleReset(context, message)
             }
 
             else -> context.fireChannelRead(message)
+        }
+    }
+
+    override fun userEventTriggered(context: ChannelHandlerContext, event: Any) {
+        when (event) {
+            is Http2ResetFrame -> handleReset(context, event)
+            else -> context.fireUserEventTriggered(event)
         }
     }
 
@@ -119,6 +125,11 @@ internal class NettyHttp2Handler(
         call.onConnectionClosed()
     }
 
+    private fun handleReset(context: ChannelHandlerContext, frame: Http2ResetFrame) {
+        val cause = if (frame.errorCode() == 0L) null else Http2ClosedChannelException(frame.errorCode())
+        context.applicationCall?.request?.closeContent(cause)
+    }
+
     override fun channelReadComplete(context: ChannelHandlerContext) {
         state.isChannelReadCompleted.compareAndSet(expect = false, update = true)
         responseWriter.flushIfNeeded()
@@ -127,6 +138,11 @@ internal class NettyHttp2Handler(
 
     @Suppress("OverridingDeprecatedMember")
     override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
+        if (Http2CodecUtil.getEmbeddedHttp2Exception(cause) != null) {
+            ctx.applicationCall?.request?.closeContent(cause)
+            ctx.fireExceptionCaught(cause)
+            return
+        }
         ctx.close()
     }
 
@@ -183,7 +199,9 @@ internal class NettyHttp2Handler(
     internal fun startHttp2PushPromise(context: ChannelHandlerContext, builder: ResponsePushBuilder) {
         val channel = context.channel() as Http2StreamChannel
         val streamId = channel.stream().id()
-        val codec = channel.parent().pipeline().get(Http2MultiplexCodec::class.java)!!
+        val codec = checkNotNull(channel.parent().pipeline().get(Http2FrameCodec::class.java)) {
+            "HTTP/2 frame codec is missing from the parent channel pipeline"
+        }
         val connection = codec.connection()
 
         if (!connection.remote().allowPushTo()) {
@@ -320,7 +338,7 @@ internal object NettyHttp2ApplicationCallSink : ChannelInboundHandlerAdapter() {
 /**
  * A no-op tail handler installed on the HTTP/2 *connection* (parent) pipeline that swallows
  * connection-level [Http2Frame] messages (e.g. SETTINGS, PING, GOAWAY) which Netty's
- * [Http2MultiplexCodec] forwards down the parent pipeline after handling them.
+ * [Http2FrameCodec] forwards down the parent pipeline after handling them.
  *
  * Without this sink, those frames reach Netty's default tail handler and trigger
  * "Discarded inbound message ... at the tail of the pipeline" warnings. Non-frame messages are
