@@ -65,7 +65,7 @@ public class WebResourcesConfig internal constructor() {
 
     init {
         excludes.add { path ->
-            val trimmed = path.trimStart('/')
+            val trimmed = path.trimStart('/').uppercase()
             trimmed == "WEB-INF" || trimmed.startsWith("WEB-INF/") ||
                 trimmed == "META-INF" || trimmed.startsWith("META-INF/")
         }
