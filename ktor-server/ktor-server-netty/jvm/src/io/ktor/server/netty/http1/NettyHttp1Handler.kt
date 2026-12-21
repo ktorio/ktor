@@ -6,7 +6,6 @@ package io.ktor.server.netty.http1
 
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
-import io.ktor.server.http.*
 import io.ktor.server.netty.*
 import io.ktor.server.netty.NettyApplicationCallHandler.CallHandlerCoroutineName
 import io.ktor.server.netty.NettyDispatcher.CurrentContext
@@ -195,8 +194,7 @@ internal class NettyHttp1Handler(
         }
         while (true) {
             val call = activeCalls.poll() ?: break
-            @OptIn(InternalAPI::class)
-            call.attributes.getOrNull(HttpRequestCloseHandlerKey)?.invoke()
+            call.onConnectionClosed()
         }
         handlerJob.complete()
     }

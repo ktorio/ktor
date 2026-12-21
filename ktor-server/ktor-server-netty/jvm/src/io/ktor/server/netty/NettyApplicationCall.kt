@@ -6,6 +6,8 @@ package io.ktor.server.netty
 
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
+import io.ktor.server.http.*
+import io.ktor.utils.io.*
 import io.netty.buffer.ByteBuf
 import io.netty.channel.ChannelFuture
 import io.netty.channel.ChannelHandlerContext
@@ -30,6 +32,15 @@ public abstract class NettyApplicationCall(
      * Set success when the response is ready to read or failed if a response is cancelled
      */
     internal lateinit var finishedEvent: ChannelPromise
+
+    @Volatile
+    internal var lastResponseWrite: ChannelFuture? = null
+
+    @OptIn(InternalAPI::class)
+    internal fun onConnectionClosed() {
+        if (lastResponseWrite?.isSuccess == true) return
+        attributes.getOrNull(HttpRequestCloseHandlerKey)?.invoke()
+    }
 
     /**
      * Tracks the lifetime of the response write on the Netty I/O thread.
