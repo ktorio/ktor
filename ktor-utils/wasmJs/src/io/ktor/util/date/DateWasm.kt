@@ -21,20 +21,19 @@ public actual fun GMTDate(timestamp: Long?): GMTDate {
         val dayOfWeek = WeekDay.from((getUTCDay() + 6) % 7)
 
         val month = Month.from(getUTCMonth())
+        val year = getUTCFullYear()
+        val dayOfMonth = getUTCDate()
 
         return GMTDate(
-            getUTCSeconds(),
-            getUTCMinutes(),
-            getUTCHours(),
-
-            dayOfWeek,
-            getUTCDate(),
-            getUTCFullYear(),
-
-            month,
-            getUTCFullYear(),
-
-            getTime().toLong()
+            seconds = getUTCSeconds(),
+            minutes = getUTCMinutes(),
+            hours = getUTCHours(),
+            dayOfWeek = dayOfWeek,
+            dayOfMonth = dayOfMonth,
+            dayOfYear = dayOfYear(year, month.ordinal, dayOfMonth),
+            month = month,
+            year = year,
+            timestamp = getTime().toLong()
         )
     }
 }

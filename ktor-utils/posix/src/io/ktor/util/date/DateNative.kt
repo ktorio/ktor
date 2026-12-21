@@ -40,7 +40,8 @@ public actual fun GMTDate(timestamp: Long?): GMTDate = memScoped {
             hours = tm_hour,
             dayOfWeek = WeekDay.from(weekDay),
             dayOfMonth = tm_mday,
-            dayOfYear = tm_yday,
+            // tm_yday is zero-based
+            dayOfYear = tm_yday + 1,
             month = Month.from(tm_mon),
             year = year,
             timestamp = current

@@ -77,4 +77,16 @@ class GMTDateTest {
         assertEquals(-1, date.timestamp)
         assertEquals(1969, date.year)
     }
+
+    @Test
+    fun `day of year is one-based`() {
+        fun dayOfYear(timestamp: Long) = GMTDate(timestamp).dayOfYear
+
+        assertEquals(1, dayOfYear(43_200_000)) // 1970-01-01
+        assertEquals(61, dayOfYear(1_709_294_400_000)) // 2024-03-01
+        assertEquals(365, dayOfYear(1_704_024_000_000)) // 2023-12-31
+        assertEquals(366, dayOfYear(1_735_646_400_000)) // 2024-12-31
+        assertEquals(366, dayOfYear(978_264_000_000)) // 2000-12-31
+        assertEquals(365, dayOfYear(-43_200_000)) // 1969-12-31
+    }
 }
