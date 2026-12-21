@@ -5,6 +5,7 @@
 package io.ktor.tests.server.jetty.jakarta
 
 import io.ktor.server.jetty.jakarta.bodyWriter
+import io.ktor.utils.io.pool.NoPoolImpl
 import io.ktor.utils.io.writeByteArray
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
@@ -14,6 +15,8 @@ import org.eclipse.jetty.util.Callback
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -39,6 +42,41 @@ class JettyResponseBodyWriterTest {
             writer.job.join()
         }
         assertTrue(writer.job.isCompleted)
+    }
+
+    @Test
+    fun `cancelled writer finishes while Jetty still owns the pending buffer`() = runTest {
+        val callback = CompletableDeferred<Callback>()
+        val recycled = CompletableDeferred<ByteBuffer>()
+        val pool = object : NoPoolImpl<ByteBuffer>() {
+            override fun borrow(): ByteBuffer = ByteBuffer.allocate(32)
+
+            override fun recycle(instance: ByteBuffer) {
+                assertTrue(recycled.complete(instance), "Buffer recycled twice")
+            }
+        }
+        val bufferWritten = CompletableDeferred<ByteBuffer>()
+        val writer = bodyWriter(
+            responseProxy { buffer, writeCallback ->
+                bufferWritten.complete(buffer)
+                callback.complete(writeCallback)
+            },
+            pool
+        )
+
+        writer.channel.writeByteArray(byteArrayOf(1))
+        writer.channel.flush()
+
+        val pendingWrite = callback.await()
+        writer.job.cancel()
+        try {
+            withTimeout(5.seconds) { writer.job.join() }
+            assertFalse(recycled.isCompleted)
+        } finally {
+            pendingWrite.succeeded()
+        }
+
+        assertSame(bufferWritten.await(), withTimeout(5.seconds) { recycled.await() })
     }
 }
 
