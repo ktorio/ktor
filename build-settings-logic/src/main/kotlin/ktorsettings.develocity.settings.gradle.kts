@@ -11,7 +11,7 @@ plugins {
     id("com.gradle.common-custom-user-data-gradle-plugin")
 }
 
-val isCIRun = providers.environmentVariable("TEAMCITY_VERSION").isPresent
+val isCIRun = providers.environmentVariable("CI").orElse(providers.environmentVariable("TEAMCITY_VERSION")).isPresent
 
 develocity {
     val startParameter = gradle.startParameter
