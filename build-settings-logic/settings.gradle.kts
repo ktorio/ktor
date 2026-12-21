@@ -48,7 +48,7 @@ develocity {
     server = "https://develocity.jetbrains.com"
 }
 
-val isCIRun = providers.environmentVariable("TEAMCITY_VERSION").isPresent
+val isCIRun = providers.environmentVariable("CI").orElse(providers.environmentVariable("TEAMCITY_VERSION")).isPresent
 buildCache {
     if (isCIRun) {
         local {
