@@ -19,7 +19,7 @@ internal fun Project.configureOpenApi() {
 
     whenKotlinPluginApplied {
         // The Ktor OpenAPI compiler plugin artifact depends on Kotlin compiler internals that are
-        // only available starting from KotlinVersion.V2_4_0; loading it on older Kotlin versions
+        // only available starting from KotlinVersion.V2_2_0; loading it on older Kotlin versions
         // results in a NoClassDefFoundError at compile time. Skip applying it on incompatible
         // Kotlin versions instead of failing the build for users who don't even use OpenAPI.
         if (!isOpenApiCompilerPluginSupported()) return@whenKotlinPluginApplied
@@ -32,18 +32,9 @@ internal fun Project.configureOpenApi() {
                 if (!isOpenApiCompilerPluginSupported()) {
                     logger.warn(
                         "warning: Ktor OpenAPI inference is enabled but requires Kotlin " +
-                            "${KotlinVersion.V2_4_0} or higher (found ${getKotlinPluginVersion()}). " +
+                            "${KotlinVersion.V2_2_0} or higher (found ${getKotlinPluginVersion()}). " +
                             "OpenAPI inference will be skipped."
                     )
-                    return@afterEvaluate
-                }
-                if (!hasRoutingAnnotateDependency()) {
-                    // Automatically add the missing dependency to the implementation configuration
-                    dependencies.add(
-                        "implementation",
-                        "io.ktor:ktor-server-routing-openapi:${KtorGradlePlugin.KTOR_VERSION}"
-                    )
-                    logger.info("Ktor annotations dependency automatically included")
                 }
             } else {
                 logger.debug("OpenAPI inference is disabled")
@@ -57,7 +48,7 @@ internal fun Project.configureOpenApi() {
 /**
  * Whether the currently applied Kotlin Gradle plugin is new enough to load the Ktor OpenAPI
  * compiler plugin artifact. The compiler plugin uses Kotlin compiler internals that are only
- * available starting from [KotlinVersion.V2_4_0].
+ * available starting from [KotlinVersion.V2_2_0].
  */
 private fun Project.isOpenApiCompilerPluginSupported(): Boolean {
     val rawVersion = try {
@@ -71,15 +62,7 @@ private fun Project.isOpenApiCompilerPluginSupported(): Boolean {
         // If we can't parse the version, assume it's a recent enough development build.
         return true
     }
-    return version >= KotlinVersion.V2_4_0
-}
-
-private fun Project.hasRoutingAnnotateDependency(): Boolean {
-    return configurations.any { configuration ->
-        configuration.allDependencies.any {
-            it.name == "ktor-server-routing-openapi"
-        }
-    }
+    return version >= KotlinVersion.V2_2_0
 }
 
 public abstract class OpenApiExtension(

@@ -21,22 +21,6 @@ public final class io/ktor/plugin/KtorGradlePluginKt {
 public abstract interface annotation class io/ktor/plugin/OpenApiPreview : java/lang/annotation/Annotation {
 }
 
-public final class io/ktor/plugin/features/CompilerPlugin : org/jetbrains/kotlin/gradle/plugin/KotlinCompilerPluginSupportPlugin {
-	public static final field CODE_INFERENCE Ljava/lang/String;
-	public static final field DEBUG Ljava/lang/String;
-	public static final field ENABLED Ljava/lang/String;
-	public static final field LOG_DIR Ljava/lang/String;
-	public static final field ONLY_COMMENTED Ljava/lang/String;
-	public fun <init> (Lorg/gradle/api/model/ObjectFactory;)V
-	public synthetic fun apply (Ljava/lang/Object;)V
-	public fun apply (Lorg/gradle/api/Project;)V
-	public fun applyToCompilation (Lorg/jetbrains/kotlin/gradle/plugin/KotlinCompilation;)Lorg/gradle/api/provider/Provider;
-	public fun getCompilerPluginId ()Ljava/lang/String;
-	public fun getPluginArtifact ()Lorg/jetbrains/kotlin/gradle/plugin/SubpluginArtifact;
-	public fun getPluginArtifactForNative ()Lorg/jetbrains/kotlin/gradle/plugin/SubpluginArtifact;
-	public fun isApplicable (Lorg/jetbrains/kotlin/gradle/plugin/KotlinCompilation;)Z
-}
-
 public final class io/ktor/plugin/features/DockerEnvironmentVariable {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V

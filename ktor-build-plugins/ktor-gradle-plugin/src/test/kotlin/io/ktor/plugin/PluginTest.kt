@@ -6,6 +6,9 @@ package io.ktor.plugin
 
 import io.ktor.plugin.KtorGradlePlugin.Companion.VERSION
 import io.ktor.plugin.features.CompilerPlugin
+import io.ktor.plugin.features.KtorExtension
+import io.ktor.plugin.features.OpenApiExtension
+import io.ktor.plugin.features.getExtension
 import io.ktor.plugin.internal.*
 import org.gradle.api.plugins.ApplicationPlugin
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
@@ -96,19 +99,15 @@ class PluginTest {
     }
 
     @Test
-    fun `compiler plugin is not applied on Kotlin older than 2_4_0`() {
-        // The test classpath uses a Kotlin Gradle plugin version below 2.4.0 (see TestConstants.kt
-        // and libs.versions.toml). The Ktor OpenAPI compiler plugin artifact requires Kotlin 2.4.0+
-        // and would fail with NoClassDefFoundError when loaded by an older compiler, so the Ktor
-        // Gradle plugin must NOT apply the CompilerPlugin support plugin in this case.
+    fun `compiler plugin is applied on Kotlin 2_2_0 or newer`() {
         val kotlinVersion = io.ktor.plugin.internal.KotlinVersion.parse(project.getKotlinPluginVersion())
         assertTrue(
-            kotlinVersion < io.ktor.plugin.internal.KotlinVersion.V2_4_0,
-            "Test precondition: this test must run with Kotlin < 2.4.0, but got $kotlinVersion"
+            kotlinVersion >= io.ktor.plugin.internal.KotlinVersion.V2_2_0,
+            "Test precondition: this test must run with Kotlin >= 2.2.0, but got $kotlinVersion"
         )
-        assertFalse(
+        assertTrue(
             project.plugins.hasPlugin(CompilerPlugin::class.java),
-            "CompilerPlugin must not be applied on Kotlin versions older than 2.4.0"
+            "CompilerPlugin must be applied on supported Kotlin versions"
         )
     }
 
@@ -117,9 +116,25 @@ class PluginTest {
         val deps = project.configurations
             .filter { it.name !in setOf("kotlinBuildToolsApiClasspath", "ktorCompilerPlugin") }
             .flatMap { it.dependencies }
+            .filterNot { it.group == "org.jetbrains.kotlin" && it.name.startsWith("kotlin-build-tools-") }
         assertEquals(1, deps.size, "Expected only the Ktor BOM dependency, but got: $deps")
         val bom = deps.single()
         assertEquals("io.ktor", bom.group)
         assertEquals("ktor-bom", bom.name)
+    }
+
+    @Test
+    fun `plugin adds the OpenAPI companion library when OpenAPI is enabled`() {
+        project.extensions.getByType(KtorExtension::class.java)
+            .getExtension<OpenApiExtension>()
+            .enabled.set(true)
+
+        project.evaluate()
+
+        val routingDependency = project.configurations
+            .getByName("implementation")
+            .dependencies
+            .single { it.group == "io.ktor" && it.name == "ktor-server-routing-openapi" }
+        assertEquals(VERSION, routingDependency.version)
     }
 }

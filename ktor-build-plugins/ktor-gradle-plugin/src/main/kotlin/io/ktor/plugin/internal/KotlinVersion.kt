@@ -14,6 +14,7 @@ internal value class KotlinVersion(private val value: Int) : Comparable<KotlinVe
     override fun compareTo(other: KotlinVersion): Int = value.compareTo(other.value)
 
     companion object {
+        val V2_2_0 = KotlinVersion(2_2_00)
         fun parse(version: String): KotlinVersion {
             val versionParts = version
                 .substringBefore("-")

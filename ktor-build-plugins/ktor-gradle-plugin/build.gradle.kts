@@ -15,13 +15,15 @@ plugins {
     id("com.gradle.plugin-publish")
     id("ktorbuild.codestyle")
     id("ktorbuild.compatibility")
-    id("com.github.gmazzo.buildconfig")
+    pluginDevKit("gradle-plugin")
     id("ktorbuild.publish")
 }
 
 group = "io.ktor"
 description = "Ktor Gradle plugin"
-val kotlinVersion = libs.versions.kotlin.get()
+val kotlinVersion = providers.gradleProperty("ktorbuild.kotlinVersion")
+    .orElse(libs.versions.kotlin)
+    .get()
 
 tasks.withType<FormatTask>().configureEach {
     exclude("**/BuildConfig.kt")
@@ -75,6 +77,12 @@ buildConfig {
     buildConfigField("String", "KTOR_VERSION", "\"${project.version}\"")
 }
 
+pluginDevKit {
+    compilerPlugin(project(":ktor-compiler-plugin"))
+    cliVersions(min = "2.2.0")
+    useLatestBootstrap()
+}
+
 gradlePlugin {
     website = "https://ktor.io"
     vcsUrl = "https://github.com/ktorio/ktor"
@@ -124,9 +132,11 @@ tasks.named("publishPlugins") {
 }
 
 val publishToMavenLocal = tasks.named("publishToMavenLocal")
+val publishCompilerPluginToMavenLocal = project(":ktor-compiler-plugin").tasks.named("publishToMavenLocal")
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     testLogging.events(*TestLogEvent.values())
+    systemProperty("ktor.version", project.version.toString())
 
     javaLauncher = javaToolchains.launcherFor {
         // Running Gradle 9.0+ requires at least Java 17
@@ -136,4 +146,7 @@ tasks.withType<Test>().configureEach {
     // The plugin should be published to MavenLocal to be available in integration tests
     // We can't use GradleRunner.withPluginClasspath() because of https://github.com/gradle/gradle/issues/22466
     dependsOn(publishToMavenLocal)
+    if (name.endsWith("FunctionalTest")) {
+        dependsOn(publishCompilerPluginToMavenLocal)
+    }
 }

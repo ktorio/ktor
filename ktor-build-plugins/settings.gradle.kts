@@ -9,6 +9,8 @@ enableFeaturePreview("STABLE_CONFIGURATION_CACHE")
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {
+    val kotlinVersion = providers.gradleProperty("ktorbuild.kotlinVersion").orElse("2.3.21").get()
+
     repositories {
         gradlePluginPortal()
 
@@ -17,6 +19,9 @@ pluginManagement {
     }
 
     plugins {
+        id("org.jetbrains.kotlin.jvm") version kotlinVersion
+        id("org.jetbrains.kotlin.multiplatform") version kotlinVersion
+        id("org.jetbrains.kotlin.plugin.serialization") version kotlinVersion
         id("com.github.gmazzo.buildconfig") version "6.0.7"
         id("com.gradle.plugin-publish") version "1.3.1"
     }
@@ -28,6 +33,7 @@ pluginManagement {
 plugins {
     id("ktorsettings")
     id("ktorsettings.artifacts-validation")
+    kotlin("compiler.plugin.devkit") version "0.2.0"
 }
 
 dependencyResolutionManagement {
@@ -41,4 +47,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ktor-build-plugins"
 
-include("ktor-gradle-plugin")
+include("ktor-compiler-plugin", "ktor-gradle-plugin")

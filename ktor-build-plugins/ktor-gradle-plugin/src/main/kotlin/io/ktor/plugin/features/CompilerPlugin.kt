@@ -4,18 +4,14 @@
 
 package io.ktor.plugin.features
 
-import io.ktor.plugin.KtorGradlePlugin.Companion.VERSION
-import org.gradle.api.model.ObjectFactory
+import io.ktor.plugin.generated.PluginInfo
+import org.gradle.api.Project
 import org.gradle.api.provider.Provider
+import org.jetbrains.kotlin.compiler.plugin.devkit.DevKitSupportPlugin
 import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
-import org.jetbrains.kotlin.gradle.plugin.KotlinCompilerPluginSupportPlugin
-import org.jetbrains.kotlin.gradle.plugin.SubpluginArtifact
 import org.jetbrains.kotlin.gradle.plugin.SubpluginOption
-import javax.inject.Inject
 
-public class CompilerPlugin @Inject constructor(
-    private val objects: ObjectFactory
-) : KotlinCompilerPluginSupportPlugin {
+internal class CompilerPlugin : DevKitSupportPlugin(PluginInfo.PLUGIN_INFO) {
     private companion object {
         const val ENABLED = "openApiEnabled"
         const val DEBUG = "openApiDebug"
@@ -24,31 +20,27 @@ public class CompilerPlugin @Inject constructor(
         const val LOG_DIR = "openApiLogDir"
     }
 
-    override fun getCompilerPluginId(): String =
-        "io.ktor.ktor-compiler-plugin"
-
-    override fun applyToCompilation(kotlinCompilation: KotlinCompilation<*>): Provider<List<SubpluginOption>> {
-        val project = kotlinCompilation.target.project
-        val ktorExtension = project.extensions.getByType(KtorExtension::class.java)
+    override fun Project.applyToCompilation(
+        kotlinCompilation: KotlinCompilation<*>,
+    ): Provider<List<SubpluginOption>> {
+        val ktorExtension = extensions.getByType(KtorExtension::class.java)
         val extension = ktorExtension.getExtension<OpenApiExtension>()
 
-        return project.provider {
+        return provider {
             buildList {
                 ktorOption(ENABLED, extension.enabled.getOrElse(false))
                 ktorOption(CODE_INFERENCE, extension.codeInferenceEnabled.getOrElse(false))
                 ktorOption(ONLY_COMMENTED, extension.onlyCommented.getOrElse(false))
                 ktorOption(DEBUG, extension.debug.getOrElse(false))
-                ktorOption(LOG_DIR, project.layout.buildDirectory.get().asFile.absolutePath)
+                ktorOption(LOG_DIR, layout.buildDirectory.get().asFile.absolutePath)
             }
         }
     }
 
-    override fun getPluginArtifact(): SubpluginArtifact =
-        SubpluginArtifact(
-            groupId = "io.ktor",
-            artifactId = "ktor-compiler-plugin",
-            version = VERSION
-        )
+    override fun Project.shouldAddRuntimeDependency(): Boolean =
+        extensions.getByType(KtorExtension::class.java)
+            .getExtension<OpenApiExtension>()
+            .enabled.getOrElse(false)
 
     override fun isApplicable(kotlinCompilation: KotlinCompilation<*>): Boolean {
         val project = kotlinCompilation.target.project
