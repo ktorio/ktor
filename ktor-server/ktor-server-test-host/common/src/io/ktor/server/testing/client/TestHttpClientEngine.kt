@@ -43,9 +43,10 @@ public class TestHttpClientEngine(override val config: TestHttpClientConfig) : H
     override suspend fun execute(data: HttpRequestData): HttpResponseData {
         val callContext = callContext()
         try {
+            val requestHeaders = data.headers.withHost(data.url)
             if (data.isUpgradeRequest()) {
                 val (testServerCall, session) = with(data) {
-                    bridge.runWebSocketRequest(url.fullPath, headers, body, callContext)
+                    bridge.runWebSocketRequest(url.fullPath, requestHeaders, body, callContext)
                 }
                 return with(testServerCall.response) {
                     httpResponseData(session)
@@ -56,7 +57,7 @@ public class TestHttpClientEngine(override val config: TestHttpClientConfig) : H
                 runRequest(
                     method,
                     url,
-                    headers,
+                    requestHeaders,
                     body,
                     url.protocol,
                     callContext.job,
@@ -136,6 +137,14 @@ public class TestHttpClientEngine(override val config: TestHttpClientConfig) : H
         override fun create(block: TestHttpClientConfig.() -> Unit): HttpClientEngine {
             val config = TestHttpClientConfig().apply(block)
             return TestHttpClientEngine(config)
+        }
+    }
+
+    private fun Headers.withHost(url: Url): Headers {
+        if (this[HttpHeaders.Host] != null) return this
+        return Headers.build {
+            appendAll(this@withHost)
+            append(HttpHeaders.Host, url.hostWithPort)
         }
     }
 
