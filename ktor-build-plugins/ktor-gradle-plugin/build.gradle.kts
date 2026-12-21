@@ -2,7 +2,13 @@
  * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
+import org.gradle.api.artifacts.Configuration
+import org.gradle.api.attributes.Bundling
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.LibraryElements
+import org.gradle.api.attributes.Usage
 import org.gradle.api.tasks.testing.logging.TestLogEvent
+import org.gradle.language.jvm.tasks.ProcessResources
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.plugins.signing.SigningExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
@@ -38,6 +44,21 @@ extensions.configure<SigningExtension> {
     isRequired = providers.environmentVariable("SIGN_KEY_ID").isPresent
 }
 
+// Resolves just the built jar of the `hotswap-agent-plugin` subproject (not its `compileOnly`
+// hotswap-agent dependency, which never leaves that project) so it can be bundled as a resource
+// below — the runtime jar merge in HotRun.kt then combines it with the consumer-resolved
+// hotswap-agent dependency jar for `-javaagent:`.
+val hotswapPluginArtifact: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+    }
+}
+
 dependencies {
     implementation(gradleApi())
 
@@ -45,6 +66,8 @@ dependencies {
     implementation("com.gradleup.shadow:shadow-gradle-plugin:9.1.0")
     implementation("com.google.cloud.tools:jib-gradle-plugin:3.5.4")
     implementation("org.graalvm.buildtools:native-gradle-plugin:0.10.6")
+
+    hotswapPluginArtifact(project(":ktor-gradle-plugin-hotswap-agent"))
 
     testImplementation("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
     testImplementation("io.mockk:mockk:1.14.11")
@@ -56,6 +79,12 @@ dependencies {
         implementation("org.apache.commons:commons-lang3:[3.18.0,)") {
             because("Versions 3.0..<3.18.0 are affected by CVE-2025-48924")
         }
+    }
+}
+
+tasks.named<ProcessResources>("processResources") {
+    from(hotswapPluginArtifact) {
+        into("io/ktor/plugin/hotreload")
     }
 }
 

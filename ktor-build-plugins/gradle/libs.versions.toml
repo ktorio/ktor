@@ -9,6 +9,7 @@ gradlePlugin-mavenPublishing = "0.37.0"
 junit = "5.14.4"
 mockk = "1.14.11"
 serialization = "1.11.0"
+hotswapAgent = "2.0.3"
 
 [libraries]
 gradlePlugin-kotlin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -30,6 +31,7 @@ kotlin-script-runtime = { module = "org.jetbrains.kotlin:kotlin-script-runtime",
 kotlin-annotations-jvm = { module = "org.jetbrains.kotlin:kotlin-annotations-jvm", version.ref = "kotlin" }
 
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+hotswapAgent = { module = "org.hotswapagent:hotswap-agent", version.ref = "hotswapAgent" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

@@ -4,7 +4,7 @@
 
 @file:Suppress("UnstableApiUsage")
 
-// Snapshot of ktorio/ktor-build-plugins at b757c93cc78277a72faa91277e0d6350c98ee122.
+// Snapshot of ktorio/ktor-build-plugins at 6ce7c347c5175765c2eba3ac302f40129976d803.
 enableFeaturePreview("STABLE_CONFIGURATION_CACHE")
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
@@ -47,4 +47,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ktor-build-plugins"
 
-include("ktor-compiler-plugin", "ktor-gradle-plugin")
+include("ktor-compiler-plugin", "ktor-gradle-plugin", "ktor-gradle-plugin-hotswap-agent")
