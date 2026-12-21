@@ -42,7 +42,9 @@ internal fun Project.configureJvm() {
 
 private fun Project.configureTests() {
     val jvmTest = tasks.named<KotlinJvmTest>("jvmTest") {
-        maxHeapSize = "2g"
+        maxHeapSize = "512m"
+        // Serial GC keeps the heap small for tests: little live data, many short-lived objects
+        jvmArgs("-XX:+UseSerialGC")
         exclude("**/*StressTest*")
         useJUnitPlatform()
         configureJavaToolchain(java.toolchain.languageVersion, ktorBuild.jvmTestToolchain)
