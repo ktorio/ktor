@@ -16,6 +16,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import libcurl.*
 import kotlin.coroutines.CoroutineContext
@@ -79,8 +81,12 @@ internal class CurlWebSocketSession(
             FrameType.PONG -> sendFrame(CURLWS_PONG or flags, frame.data)
 
             FrameType.CLOSE -> {
-                sendFrame(CURLWS_CLOSE or flags, frame.data)
-                close(null)
+                try {
+                    sendFrame(CURLWS_CLOSE or flags, frame.data)
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                }
+                close(cause = null)
                 socketJob.complete()
             }
         }

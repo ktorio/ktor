@@ -10,6 +10,9 @@ import io.ktor.server.engine.*
 import io.ktor.server.response.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import javax.servlet.http.*
 
 public abstract class ServletApplicationResponse(
@@ -45,6 +48,19 @@ public abstract class ServletApplicationResponse(
         responseJob.value.channel
     }
 
+    internal suspend fun awaitResponseWriter() {
+        if (!responseJob.isInitialized()) return
+
+        responseJob.value.apply {
+            runCatching {
+                channel.flushAndClose()
+            }.onFailure {
+                currentCoroutineContext().ensureActive()
+            }
+            join()
+        }
+    }
+
     public final override suspend fun responseChannel(): ByteWriteChannel = responseChannel.value
 
     init {
@@ -53,13 +69,7 @@ public abstract class ServletApplicationResponse(
             completed = true
 
             if (responseJob.isInitialized()) {
-                responseJob.value.apply {
-
-                    runCatching {
-                        channel.flushAndClose()
-                    }
-                    join()
-                }
+                awaitResponseWriter()
                 return@intercept
             }
 

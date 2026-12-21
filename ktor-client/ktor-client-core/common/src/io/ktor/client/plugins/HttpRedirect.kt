@@ -17,7 +17,7 @@ import io.ktor.utils.io.*
 private val ALLOWED_FOR_REDIRECT: Set<HttpMethod> = setOf(HttpMethod.Get, HttpMethod.Head)
 
 private val CROSS_AUTHORITY_REDIRECT_STRIPPED_HEADERS: Set<String> =
-    setOf(HttpHeaders.Authorization, HttpHeaders.Cookie)
+    setOf(HttpHeaders.Authorization, HttpHeaders.ProxyAuthorization, HttpHeaders.Cookie)
 
 private val LOGGER = KtorSimpleLogger("io.ktor.client.plugins.HttpRedirect")
 

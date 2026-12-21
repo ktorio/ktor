@@ -179,4 +179,28 @@ class CollectSchemaReferencesTest {
         assertTrue(containerRef is ReferenceOr.Reference)
         assertEquals("#/components/schemas/Container", containerRef.ref)
     }
+
+    @Test
+    fun `untitled schemas are still passed to schemaToComponent`() {
+        val operation = Operation(
+            requestBody = ReferenceOr.Value(
+                RequestBody(
+                    content = mapOf(
+                        ContentType.Application.Json to MediaType(
+                            schema = ReferenceOr.Value(JsonSchema(type = JsonType.OBJECT))
+                        )
+                    )
+                )
+            )
+        )
+        val collector = CollectSchemaReferences { schema ->
+            if (schema.type == JsonType.OBJECT) "UntitledObject" else null
+        }
+
+        val mapped = collector.map(operation)
+
+        val schema = mapped.requestBody?.valueOrNull()?.content?.get(ContentType.Application.Json)?.schema
+        assertTrue(schema is ReferenceOr.Reference)
+        assertEquals("#/components/schemas/UntitledObject", schema.ref)
+    }
 }

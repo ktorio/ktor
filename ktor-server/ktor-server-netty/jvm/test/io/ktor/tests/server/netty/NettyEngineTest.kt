@@ -7,6 +7,7 @@ package io.ktor.tests.server.netty
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.websocket.cio.*
+import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.network.selector.*
@@ -39,6 +40,7 @@ import io.netty.handler.codec.http3.*
 import io.netty.handler.codec.quic.QuicChannel
 import io.netty.handler.codec.quic.QuicSslContextBuilder
 import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.consumeAsFlow
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.net.InetSocketAddress
@@ -47,6 +49,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class NettyCompressionTest : CompressionTestSuite<NettyApplicationEngine, NettyApplicationEngine.Configuration>(Netty) {
     init {
@@ -133,6 +136,12 @@ class NettyDisabledHttp2Test :
         }
     }
 }
+
+class NettyRequestSmugglingTest :
+    RequestSmugglingTestSuite<NettyApplicationEngine, NettyApplicationEngine.Configuration>(Netty)
+
+class NettyHttp1SpecFramingTest :
+    Http1SpecFramingTestSuite<NettyApplicationEngine, NettyApplicationEngine.Configuration>(Netty)
 
 class NettySustainabilityTest : SustainabilityTestSuite<NettyApplicationEngine, NettyApplicationEngine.Configuration>(
     Netty
@@ -488,26 +497,7 @@ class NettyH2cFlushTest :
                     val writer = socket.openWriteChannel()
                     val reader = socket.openReadChannel()
 
-                    // HTTP/2 connection preface
-                    writer.writeStringUtf8("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
-                    writer.flush()
-
-                    // Send client SETTINGS
-                    writer.writeFully(h2Frame(null, Http2FrameTypes.SETTINGS, Http2Flags(), 0))
-                    writer.flush()
-
-                    // Read server SETTINGS
-                    val serverSettings = reader.readH2Frame()
-                    assertEquals(Http2FrameTypes.SETTINGS, serverSettings.frameType)
-
-                    // Read server SETTINGS ACK
-                    val serverAck = reader.readH2Frame()
-                    assertEquals(Http2FrameTypes.SETTINGS, serverAck.frameType)
-                    assertTrue(serverAck.flags.ack())
-
-                    // Send client SETTINGS ACK
-                    writer.writeFully(h2Frame(null, Http2FrameTypes.SETTINGS, Http2Flags().ack(true), 0))
-                    writer.flush()
+                    performH2cHandshake(writer, reader)
 
                     // Send SSE request on stream 3 (keeps connection busy)
                     writer.writeFully(h2HeadersFrame("/sse", SSE_STREAM_ID))
@@ -517,7 +507,7 @@ class NettyH2cFlushTest :
                     // writeAndFlush on the child channel is complete and respondWithBigBody
                     // is suspended in awaitContent(). No more flushes from SSE.
                     withTimeout(5_000.milliseconds) {
-                        waitForDataOnStream(reader, SSE_STREAM_ID)
+                        waitForFrameOnStream(reader, SSE_STREAM_ID, Http2FrameTypes.DATA)
                     }
 
                     // Send regular request on stream 5 (same TCP connection = same handler state)
@@ -581,19 +571,7 @@ class NettyH2cFlushTest :
                     val writer = socket.openWriteChannel()
                     val reader = socket.openReadChannel()
 
-                    writer.writeStringUtf8("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
-                    writer.flush()
-                    writer.writeFully(h2Frame(null, Http2FrameTypes.SETTINGS, Http2Flags(), 0))
-                    writer.flush()
-
-                    val serverSettings = reader.readH2Frame()
-                    assertEquals(Http2FrameTypes.SETTINGS, serverSettings.frameType)
-                    val serverAck = reader.readH2Frame()
-                    assertEquals(Http2FrameTypes.SETTINGS, serverAck.frameType)
-                    assertTrue(serverAck.flags.ack())
-
-                    writer.writeFully(h2Frame(null, Http2FrameTypes.SETTINGS, Http2Flags().ack(true), 0))
-                    writer.flush()
+                    performH2cHandshake(writer, reader)
 
                     // Phase 1: send /slow, wait for the server to receive it, then cancel with RST_STREAM
                     writer.writeFully(h2HeadersFrame("/slow", 3))
@@ -643,10 +621,110 @@ class NettyH2cFlushTest :
         }
     }
 
-    private suspend fun waitForDataOnStream(reader: ByteReadChannel, targetStreamId: Int) {
+    @Test
+    fun `H2 stream close does not cancel a call after its response is sent`() = runTest {
+        val handlerOutcome = CompletableDeferred<String>()
+
+        val server = createServer {
+            install(HttpRequestLifecycle) {
+                cancelCallOnClose = true
+            }
+            routing {
+                get("/respond-then-suspend") {
+                    respondThenAwaitClose("ok", handlerOutcome)
+                }
+            }
+        }
+        server.start(wait = false)
+
+        try {
+            SelectorManager().use { selector ->
+                aSocket(selector).tcp().connect("127.0.0.1", port).use { socket ->
+                    val writer = socket.openWriteChannel()
+                    val reader = socket.openReadChannel()
+
+                    performH2cHandshake(writer, reader)
+                    writer.writeFully(h2HeadersFrame("/respond-then-suspend", 3))
+                    writer.flush()
+
+                    val body = withTimeout(3_000.milliseconds) { readResponseForStream(reader, 3) }
+                    assertEquals("ok", body)
+
+                    val outcome = withTimeout(5_000.milliseconds) { handlerOutcome.await() }
+                    assertEquals("completed", outcome, "The call was cancelled after its response had been sent")
+                }
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `H2 stream reset cancels a call whose response is still queued by flow control`() = runTest {
+        val handlerOutcome = CompletableDeferred<String>()
+
+        val server = createServer {
+            install(HttpRequestLifecycle) {
+                cancelCallOnClose = true
+            }
+            routing {
+                get("/respond-then-suspend") {
+                    respondThenAwaitClose("ok", handlerOutcome)
+                }
+            }
+        }
+        server.start(wait = false)
+
+        try {
+            SelectorManager().use { selector ->
+                aSocket(selector).tcp().connect("127.0.0.1", port).use { socket ->
+                    val writer = socket.openWriteChannel()
+                    val reader = socket.openReadChannel()
+
+                    performH2cHandshake(writer, reader, initialWindowSize = 0)
+                    writer.writeFully(h2HeadersFrame("/respond-then-suspend", 3))
+                    writer.flush()
+                    withTimeout(3_000.milliseconds) { waitForFrameOnStream(reader, 3, Http2FrameTypes.HEADERS) }
+
+                    val cancelCode = Unpooled.buffer(4).writeInt(Http2Error.CANCEL.code().toInt())
+                    writer.writeFully(h2Frame(cancelCode, Http2FrameTypes.RST_STREAM, Http2Flags(), 3))
+                    writer.flush()
+
+                    val outcome = withTimeout(5_000.milliseconds) { handlerOutcome.await() }
+                    assertEquals("cancelled", outcome, "The reset arrived before the response was written")
+                }
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    private suspend fun performH2cHandshake(
+        writer: ByteWriteChannel,
+        reader: ByteReadChannel,
+        initialWindowSize: Int? = null,
+    ) {
+        val settings = initialWindowSize?.let { size ->
+            Unpooled.buffer().writeShort(Http2CodecUtil.SETTINGS_INITIAL_WINDOW_SIZE.code).writeInt(size)
+        }
+        writer.writeStringUtf8("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+        writer.writeFully(h2Frame(settings, Http2FrameTypes.SETTINGS, Http2Flags(), 0))
+        writer.flush()
+
+        val serverSettings = reader.readH2Frame()
+        assertEquals(Http2FrameTypes.SETTINGS, serverSettings.frameType)
+        val serverAck = reader.readH2Frame()
+        assertEquals(Http2FrameTypes.SETTINGS, serverAck.frameType)
+        assertTrue(serverAck.flags.ack())
+
+        writer.writeFully(h2Frame(null, Http2FrameTypes.SETTINGS, Http2Flags().ack(true), 0))
+        writer.flush()
+    }
+
+    private suspend fun waitForFrameOnStream(reader: ByteReadChannel, targetStreamId: Int, frameType: Byte) {
         while (true) {
             val frame = reader.readH2Frame()
-            if (frame.streamId == targetStreamId && frame.frameType == Http2FrameTypes.DATA) {
+            if (frame.streamId == targetStreamId && frame.frameType == frameType) {
                 return
             }
         }
@@ -1037,5 +1115,56 @@ class NettyHttpRequestLifecycleTest :
     init {
         enableSsl = true
         enableHttp2 = true
+    }
+
+    @Test
+    fun `connection close does not cancel a call after its response is sent`() = runTest {
+        val handlerOutcome = CompletableDeferred<String>()
+
+        val server = createServer {
+            install(HttpRequestLifecycle) {
+                cancelCallOnClose = true
+            }
+            routing {
+                get("/respond-then-suspend") {
+                    respondThenAwaitClose("pong", handlerOutcome)
+                }
+            }
+        }
+        startServer(server)
+
+        client = createApacheClient()
+        client.use {
+            withHttp1("http://127.0.0.1:$port/respond-then-suspend", port, {
+                header(HttpHeaders.Connection, "close")
+            }) {
+                assertEquals(HttpStatusCode.OK, status)
+                assertEquals("pong", bodyAsText())
+            }
+        }
+
+        val outcome = withTimeout(10.seconds) { handlerOutcome.await() }
+        assertEquals("completed", outcome, "The call was cancelled after its response had been sent")
+    }
+}
+
+private suspend fun RoutingContext.respondThenAwaitClose(text: String, outcome: CompletableDeferred<String>) {
+    val closeProcessed = CompletableDeferred<Unit>()
+    val nettyCall = call.pipelineCall.engineCall as NettyApplicationCall
+    nettyCall.context.pipeline().addLast(
+        object : ChannelInboundHandlerAdapter() {
+            override fun channelInactive(context: ChannelHandlerContext) {
+                closeProcessed.complete(Unit)
+                context.fireChannelInactive()
+            }
+        }
+    )
+    try {
+        call.respondText(text)
+        closeProcessed.await()
+        outcome.complete("completed")
+    } catch (cause: CancellationException) {
+        outcome.complete("cancelled")
+        throw cause
     }
 }

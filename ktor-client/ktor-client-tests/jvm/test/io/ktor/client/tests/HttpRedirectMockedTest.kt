@@ -239,16 +239,23 @@ class HttpRedirectMockedTest {
 
         test { client ->
             suspend fun run(url: String, block: suspend (HttpResponse) -> Unit) {
-                block(client.get(url) { header(HttpHeaders.Authorization, "aab") })
+                block(
+                    client.get(url) {
+                        header(HttpHeaders.Authorization, "aab")
+                        header(HttpHeaders.ProxyAuthorization, "aab")
+                    }
+                )
             }
 
             val results = HashMap<String, String>()
+            val proxyResults = HashMap<String, String>()
 
             repeat(5) {
                 val number = it + 1
                 run("http://localhost/path?i=$number") { response ->
                     assertEquals("OK", response.bodyAsText())
                     results[number.toString()] = response.headers["_auth"]!!
+                    proxyResults[number.toString()] = response.headers["_proxy_auth"]!!
                 }
             }
 
@@ -257,6 +264,7 @@ class HttpRedirectMockedTest {
             assertEquals("", results["3"])
             assertEquals("aab", results["4"])
             assertEquals("", results["5"])
+            assertEquals(results, proxyResults)
         }
     }
 
@@ -360,6 +368,7 @@ class HttpRedirectMockedTest {
                         HttpStatusCode.OK,
                         headers = Headers.build {
                             append("_auth", request.headers[HttpHeaders.Authorization] ?: "")
+                            append("_proxy_auth", request.headers[HttpHeaders.ProxyAuthorization] ?: "")
                             append("_cookie", request.headers[HttpHeaders.Cookie] ?: "")
                         }
                     )

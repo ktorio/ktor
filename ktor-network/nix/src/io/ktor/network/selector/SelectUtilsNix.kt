@@ -19,12 +19,14 @@ import kotlin.math.*
 @OptIn(InternalAPI::class)
 internal actual class SelectorHelper {
     private val fdSetSize: Int
+    private val closeDescriptor: (Int) -> Unit
 
     @OptIn(ExperimentalForeignApi::class)
     actual constructor() : this(fdSetSize = fd_setsize())
 
-    constructor(fdSetSize: Int) {
+    constructor(fdSetSize: Int, closeDescriptor: (Int) -> Unit = { close(it) }) {
         this.fdSetSize = fdSetSize
+        this.closeDescriptor = closeDescriptor
     }
 
     private val wakeupSignal = SignalPoint()
@@ -176,15 +178,20 @@ internal actual class SelectorHelper {
                     event.fail(IOException("Selectable closed"))
                 }
                 completed.add(event)
-            } else if (event.interest != SelectInterest.CLOSE) {
+            }
+        }
+
+        // Clear before adding interests, which may throw, so the descriptors are not closed again on failure
+        closeSet.clear()
+        watchSet.removeAll(completed)
+        completed.clear()
+
+        for (event in watchSet) {
+            if (event.interest != SelectInterest.CLOSE) {
                 addInterest(event, readSet, writeSet, errorSet)
                 maxDescriptor = max(maxDescriptor, event.descriptor)
             }
         }
-
-        closeSet.clear()
-        watchSet.removeAll(completed)
-        completed.clear()
 
         return maxDescriptor
     }
@@ -257,10 +264,6 @@ internal actual class SelectorHelper {
         SelectInterest.ACCEPT -> readSet
         SelectInterest.CONNECT -> writeSet
         SelectInterest.CLOSE -> error("Close should not be selected")
-    }
-
-    private fun closeDescriptor(descriptor: Int) {
-        close(descriptor)
     }
 
     private fun isDescriptorValid(descriptor: Int): Boolean {

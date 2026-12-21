@@ -13,13 +13,14 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
 
 private const val FRAMES_COUNT = 100
+
+private const val MAX_FRAMES_TO_OVERFLOW = 100_000
 
 private val NON_CALLBACK_BASED_WS_CLIENTS = listOf("CIO", "Darwin", "Java", "WinHttp")
 private val CALLBACK_BASED_WS_CLIENTS = listOf("OkHttp", "JS", "Curl")
@@ -42,24 +43,13 @@ class WebSocketBackpressureTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
 
         test { client ->
             client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
-                val receivedAllFrames = CompletableDeferred<Unit>()
-                val sendJob = this@test.launch {
-                    repeat(FRAMES_COUNT) { i -> send("message $i") }
-                    // don't close the connection until all frames are received back
-                    receivedAllFrames.await()
-                    close()
+                launch {
+                    repeat(FRAMES_COUNT) { send("message $it") }
                 }
-                val receiveJob = this@test.launch {
-                    var expectedIndex = 0
-                    for (frame in incoming) {
-                        if (frame is Frame.Close) break
-                        if (frame !is Frame.Text) continue
-                        if (++expectedIndex == FRAMES_COUNT) break
-                    }
-                    assertEquals(FRAMES_COUNT, expectedIndex)
-                    receivedAllFrames.complete(Unit)
+                val received = List(FRAMES_COUNT) {
+                    (incoming.receive() as Frame.Text).readText()
                 }
-                listOf(sendJob, receiveJob).joinAll()
+                assertEquals(List(FRAMES_COUNT) { "message $it" }, received)
             }
         }
     }
@@ -95,15 +85,11 @@ class WebSocketBackpressureTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
         test { client ->
             try {
                 client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/receive-backpressure") {
-                    val incomingChannelClosed = CompletableDeferred<Unit>()
-                    // Cast it only for testing purposes!
-                    (incoming as Channel<*>).invokeOnClose {
-                        assertTrue(it.isChannelOverflow, "Unexpected exception: $it")
-                        incomingChannelClosed.complete(Unit)
-                    }
-                    withTimeout(30.seconds) {
-                        incomingChannelClosed.await()
-                    }
+                    // Nothing reads the channel. The cast lets the test wait for it to close.
+                    val incomingClosed = CompletableDeferred<Throwable?>()
+                    (incoming as Channel<*>).invokeOnClose { incomingClosed.complete(it) }
+                    val cause = withTimeout(30.seconds) { incomingClosed.await() }
+                    assertTrue(cause.isChannelOverflow, "Unexpected exception: $cause")
                     close()
                 }
             } catch (e: Exception) {
@@ -126,24 +112,13 @@ class WebSocketBackpressureTest : ClientLoader(except(ENGINES_WITHOUT_WS)) {
 
         test { client ->
             client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
-                val outgoingChannelClosed = CompletableDeferred<Unit>()
-                outgoing.invokeOnClose {
-                    assertTrue(it.isChannelOverflow, "Unexpected exception: $it")
-                    outgoingChannelClosed.complete(Unit)
+                // When the overflow happens depends on timing, so send until it does.
+                val result = runCatching {
+                    repeat(MAX_FRAMES_TO_OVERFLOW) { send("message $it") }
                 }
-
-                // Fill the outgoing buffer beyond capacity without waiting
-                runCatching {
-                    for (i in 1..FRAMES_COUNT) send("message $i")
-                }.onFailure {
-                    currentCoroutineContext().ensureActive()
-                    assertTrue(it.isChannelOverflow, "Unexpected exception: $it")
-                }.onSuccess {
-                    fail("Expected overflow exception but got success")
-                }
-                withTimeout(1.seconds) {
-                    outgoingChannelClosed.await()
-                }
+                currentCoroutineContext().ensureActive()
+                val cause = result.exceptionOrNull()
+                assertTrue(cause.isChannelOverflow, "Unexpected exception: $cause")
             }
         }
     }

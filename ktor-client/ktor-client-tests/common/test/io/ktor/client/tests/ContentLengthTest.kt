@@ -42,22 +42,18 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
         }
     }
 
-    // KTOR-9937: OkHttp waits for the representation bytes on a keep-alive connection.
     // KTOR-8377: Browser engines remove Content-Length from GET responses.
     @Test
-    fun `304 response ignores representation content length`() = clientTests(except("web.browser:*", "OkHttp")) {
+    fun `304 response ignores representation content length`() = clientTests(except("web.browser:*")) {
         test { client ->
             client.get("$TEST_SERVER/content/no-body?status=304&length=150")
                 .assertResponse(HttpStatusCode.NotModified, contentLength = 150)
         }
     }
 
-    // KTOR-9937: OkHttp waits for the representation bytes on a keep-alive connection.
     // KTOR-8377: Browser engines remove Content-Length from GET responses.
     @Test
-    fun `streaming 304 response does not wait for representation bytes`() = clientTests(
-        except("web.browser:*", "OkHttp")
-    ) {
+    fun `streaming 304 response does not wait for representation bytes`() = clientTests(except("web.browser:*")) {
         test { client ->
             client.prepareGet("$TEST_SERVER/content/no-body?status=304&length=150").execute { response ->
                 response.assertResponse(HttpStatusCode.NotModified, contentLength = 150, content = null)

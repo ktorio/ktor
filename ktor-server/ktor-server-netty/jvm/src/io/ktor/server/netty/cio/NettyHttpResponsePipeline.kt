@@ -179,11 +179,13 @@ internal class NettyHttpResponsePipeline(
             null
         }
 
+        val lastResponseWrite = lastMessageFuture ?: lastFuture
+        call.lastResponseWrite = lastResponseWrite
         httpHandlerState.onLastResponseMessage(context)
         call.finishedEvent.setSuccess()
 
         if (prepareForClose) {
-            close(call, lastMessageFuture ?: lastFuture)
+            close(call, lastResponseWrite)
             return
         }
         scheduleFlush()

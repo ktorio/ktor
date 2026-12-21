@@ -7,7 +7,7 @@ package io.ktor.tests.server.netty
 import io.ktor.server.netty.*
 import kotlin.test.*
 
-class NettyUtilityTest {
+class TransferEncodingTest {
 
     @Test
     fun testTransferEncodingVerification() {

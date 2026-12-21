@@ -6,7 +6,6 @@ package io.ktor.server.netty.http1
 
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
-import io.ktor.server.http.*
 import io.ktor.server.netty.*
 import io.ktor.server.netty.NettyApplicationCallHandler.CallHandlerCoroutineName
 import io.ktor.server.netty.NettyDispatcher.CurrentContext
@@ -97,6 +96,20 @@ internal class NettyHttp1Handler(
     }
 
     override fun channelRead(context: ChannelHandlerContext, message: Any) {
+        // Malformed chunk framing leaves the connection in an unknown framing state (request smuggling risk),
+        // so it is answered with 400 and closed instead of being passed on as a (truncated) body.
+        if (message is HttpContent && message !is HttpRequest && message.decoderResult().isFailure) {
+            ReferenceCountUtil.release(message)
+            val calls = handlerJob.children.mapNotNull { (it as? NettyRequestCoroutine)?.http1Call }.toList()
+            if (calls.isEmpty()) {
+                context.close()
+            } else {
+                context.respond400BadRequestHttp1(calls)
+                val cancellation = CancellationException(message.decoderResult().cause())
+                handlerJob.children.forEach { it.cancel(cancellation) }
+            }
+            return
+        }
         // These flags track the state of the *live* physical read cycle currently in progress, so they must
         // only be touched here, for messages as they are actually decoded - never from drainPending, which
         // replays messages decoded during a past, already-completed read cycle.
@@ -184,9 +197,7 @@ internal class NettyHttp1Handler(
         }
         for (requestJob in handlerJob.children) {
             if (requestJob !is NettyRequestCoroutine) continue
-            val call = requestJob.http1Call ?: continue
-            @OptIn(InternalAPI::class)
-            call.attributes.getOrNull(HttpRequestCloseHandlerKey)?.invoke()
+            requestJob.http1Call?.onConnectionClosed()
         }
         handlerJob.complete()
     }

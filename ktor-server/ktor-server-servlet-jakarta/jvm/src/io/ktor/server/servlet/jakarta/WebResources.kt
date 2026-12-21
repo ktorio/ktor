@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.servlet.jakarta
@@ -10,8 +10,8 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.util.*
 import io.ktor.utils.io.*
-import java.net.*
-import kotlin.random.*
+import java.net.URL
+import kotlin.random.Random
 
 /**
  * Web resources serve configuration
@@ -66,8 +66,9 @@ public class WebResourcesConfig internal constructor() {
 
     init {
         excludes.add { path ->
-            val trimmed = path.trimStart('/')
-            trimmed == "WEB-INF" || trimmed.startsWith("WEB-INF/")
+            val trimmed = path.trimStart('/').uppercase()
+            trimmed == "WEB-INF" || trimmed.startsWith("WEB-INF/") ||
+                trimmed == "META-INF" || trimmed.startsWith("META-INF/")
         }
     }
 }

@@ -15,8 +15,6 @@ import io.netty.handler.codec.http.HttpResponseStatus
 import io.netty.handler.codec.http.HttpVersion
 import kotlinx.coroutines.CoroutineName
 
-private const val CHUNKED_VALUE = "chunked"
-
 /**
  * Contains shared constants and helper functions for Netty call handling.
  */
@@ -33,6 +31,14 @@ internal fun NettyHttp1ApplicationRequest.isValid(): Boolean {
 
     val encodings = headers.getAll(HttpHeaders.TransferEncoding) ?: return true
     return encodings.hasValidTransferEncoding()
+}
+
+internal fun ChannelHandlerContext.respond400BadRequestHttp1(activeCalls: Collection<NettyHttp1ApplicationCall>) {
+    activeCalls.forEach { it.response.markAsSent() }
+    val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.BAD_REQUEST)
+    response.headers().add(HttpHeaders.ContentLength, "0")
+    response.headers().add(HttpHeaders.Connection, "close")
+    writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
 }
 
 internal fun ChannelHandlerContext.respond408RequestTimeoutHttp1(activeCalls: Collection<NettyHttp1ApplicationCall>) {
@@ -72,32 +78,3 @@ private fun NettyHttp1ApplicationCall.logCause() {
 
 private val NettyHttp1ApplicationCall.failureCause: Throwable?
     get() = httpRequest.decoderResult()?.cause()
-
-internal fun List<String>.hasValidTransferEncoding(): Boolean {
-    forEachIndexed { headerIndex, header ->
-        val chunkedStart = header.indexOf(CHUNKED_VALUE)
-        if (chunkedStart == -1) return@forEachIndexed
-
-        if (chunkedStart > 0 && !header[chunkedStart - 1].isSeparator()) {
-            return@forEachIndexed
-        }
-
-        val afterChunked: Int = chunkedStart + CHUNKED_VALUE.length
-        if (afterChunked < header.length && !header[afterChunked].isSeparator()) {
-            return@forEachIndexed
-        }
-
-        if (headerIndex != lastIndex) {
-            return false
-        }
-
-        val chunkedIsNotLast = chunkedStart + CHUNKED_VALUE.length < header.length
-        if (chunkedIsNotLast) {
-            return false
-        }
-    }
-
-    return true
-}
-
-private fun Char.isSeparator(): Boolean = (this == ' ' || this == ',')

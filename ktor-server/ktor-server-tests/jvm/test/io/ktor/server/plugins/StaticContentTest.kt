@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.FileSystems
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardWatchEventKinds
@@ -58,9 +59,7 @@ class StaticContentTest {
         }
 
         suspend fun testVaryHeader(path: String) {
-            client.get(path).let { response ->
-                assertNull(response.headers[HttpHeaders.Vary])
-            }
+            assertNull(client.get(path).headers[HttpHeaders.Vary])
 
             client.get(path) {
                 headers {
@@ -1352,6 +1351,34 @@ class StaticContentTest {
         secondZipFile.delete()
     }
 
+    @Test
+    fun `static handlers reject path segments that do not match a single file name`() = testApplication {
+        routing {
+            staticRoutesWithProtectedNested()
+        }
+
+        val bypassPaths = listOf(
+            "x/../nested/file-nested.txt",
+            "x/%2e%2e/nested/file-nested.txt",
+            "./nested/file-nested.txt",
+            "%2e/nested/file-nested.txt",
+            "nested%2Ffile-nested.txt",
+            "x%2F..%2Fnested/file-nested.txt",
+            "nested%5Cfile-nested.txt",
+        )
+        for (prefix in staticRouteMounts.keys) {
+            assertEquals(HttpStatusCode.OK, client.get("$prefix/file.txt").status, "$prefix/file.txt")
+            assertEquals(
+                HttpStatusCode.Unauthorized,
+                client.get("$prefix/nested/file-nested.txt").status,
+                "$prefix/nested/file-nested.txt"
+            )
+            for (path in bypassPaths) {
+                assertEquals(HttpStatusCode.BadRequest, client.get("$prefix/$path").status, "$prefix/$path")
+            }
+        }
+    }
+
     private fun createZipFile(zipFileName: String, fileName: String, content: String): File {
         FileOutputStream(zipFileName).use { fos ->
             ZipOutputStream(fos).use { zos ->
@@ -1539,6 +1566,42 @@ class StaticContentTest {
         testResponse("static/error", "new.txt")
         testResponse("static/error", "new.txt.br", CompressedFileType.BROTLI)
     }
+
+    @Test
+    fun `query parameter does not override intrinsic parameter`(@TempDir temp: Path) = testApplication {
+        val publicDir = Files.createDirectory(temp.resolve("public"))
+        val privateDir = Files.createDirectory(publicDir.resolve("private"))
+        Files.write(publicDir.resolve("index.txt"), "public value".toByteArray())
+        Files.write(privateDir.resolve("index.txt"), "private value".toByteArray())
+
+        routing {
+            staticFiles("/assets", publicDir.toFile()) {
+                filter { it.request.path().contains("/private/") }
+            }
+        }
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/assets/private/index.txt").status)
+        val leaked = client.get("/assets/index.txt?static-content-path-parameter=private")
+        assertNotEquals("private value", leaked.bodyAsText())
+    }
+
+    @Test
+    fun `query parameter does not extend intrinsic parameter`(@TempDir temp: Path) = testApplication {
+        val publicDir = Files.createDirectory(temp.resolve("public"))
+        val privateDir = Files.createDirectory(publicDir.resolve("private"))
+        Files.write(publicDir.resolve("index.txt"), "public value".toByteArray())
+        Files.write(privateDir.resolve("index.txt"), "private value".toByteArray())
+
+        routing {
+            staticFiles("/assets", publicDir.toFile()) {
+                filter { it.request.path().contains("/private/") }
+            }
+        }
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/assets/private/index.txt").status)
+        val leaked = client.get("/assets/private?static-content-path-parameter=index.txt")
+        assertNotEquals("private value", leaked.bodyAsText())
+    }
 }
 
 private fun String.replaceSeparators() = replace("/", File.separator)
@@ -1559,4 +1622,31 @@ private suspend inline fun <reified T> assertFailsWithSuspended(noinline block: 
 
     @Suppress("INVISIBLE_MEMBER")
     asserter.fail("Expected an exception of type $exceptionClass to be thrown, but was completed successfully.")
+}
+
+private val RejectAllPlugin = createRouteScopedPlugin("RejectAllPlugin") {
+    onCall { call -> call.respond(HttpStatusCode.Unauthorized) }
+}
+
+private val staticRouteMounts: Map<String, Route.(remotePath: String, subPath: String) -> Unit> = mapOf(
+    "/files" to { remotePath, subPath -> staticFiles(remotePath, File("jvm/test-resources/public", subPath)) },
+    "/fs" to { remotePath, subPath -> staticFileSystem(remotePath, "jvm/test-resources/public/$subPath") },
+    "/resources" to { remotePath, subPath -> staticResources(remotePath, "public/$subPath".trimEnd('/')) },
+    "/zip" to { remotePath, subPath ->
+        staticZip(remotePath, "public/$subPath".trimEnd('/'), Paths.get("jvm/test-resources/public.zip"))
+    },
+)
+
+/**
+ * Mounts each static handler at its prefix and the same handler for `nested` under a sibling route
+ * that rejects every call, the way a route inside `authenticate {}` does for unauthenticated requests.
+ */
+private fun Route.staticRoutesWithProtectedNested() {
+    for ((prefix, mount) in staticRouteMounts) {
+        route("$prefix/nested") {
+            install(RejectAllPlugin)
+            mount("/", "nested")
+        }
+        mount(prefix, "")
+    }
 }

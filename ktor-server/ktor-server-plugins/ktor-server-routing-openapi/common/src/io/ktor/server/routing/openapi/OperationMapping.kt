@@ -6,6 +6,7 @@ package io.ktor.server.routing.openapi
 
 import io.ktor.http.*
 import io.ktor.openapi.*
+import io.ktor.openapi.ReferenceOr
 
 private val StringReference: ReferenceOr<JsonSchema> = ReferenceOr.Value(JsonSchema(type = JsonType.STRING))
 private const val SchemaComponentPrefix: String = "#/components/schemas/"
@@ -211,15 +212,19 @@ public class CollectSchemaReferences(private val schemaToComponent: (JsonSchema)
                 else -> ap
             },
         )
-        val title = nestedSchema.title
-        val componentName = schemaToComponent(nestedSchema)
-        if (title != null && componentName != null) {
-            titleToComponent[title] = componentName
-            titleToComponent[title.substringAfterLast('.')] = componentName
+        val componentSchema = nestedSchema.nonNullable()
+        val componentName = schemaToComponent(componentSchema) ?: return ReferenceOr.value(nestedSchema)
+        val schemaIsNullable = nestedSchema !== componentSchema
+        nestedSchema.title?.let { componentTitle ->
+            titleToComponent[componentTitle] = componentName
+            titleToComponent[componentTitle.substringAfterLast('.')] = componentName
         }
-        return componentName
-            ?.let(::schemaRef)
-            ?: ReferenceOr.value(nestedSchema)
+
+        return if (schemaIsNullable) {
+            ReferenceOr.schema(componentName).wrapNullable()
+        } else {
+            ReferenceOr.schema(componentName)
+        }
     }
 
     private fun mapSchemaReferences(refRef: ReferenceOr.Reference): ReferenceOr<JsonSchema> {
@@ -249,6 +254,31 @@ public class CollectSchemaReferences(private val schemaToComponent: (JsonSchema)
     private fun schemaRef(title: String): ReferenceOr<JsonSchema> =
         ReferenceOr.schema(title)
 }
+
+private fun JsonSchema.nonNullable(): JsonSchema {
+    val schemaType = type as? JsonSchema.SchemaType.AnyOf ?: return this
+    if (JsonType.NULL !in schemaType.types) return this
+    val nonNullTypes = schemaType.types.filter { it != JsonType.NULL }
+    return when (nonNullTypes.size) {
+        0 -> this
+        1 -> copy(type = nonNullTypes.single())
+        else -> copy(type = JsonSchema.SchemaType.AnyOf(nonNullTypes))
+    }
+}
+
+/**
+ * Wraps a component reference so the use admits `null`, in the same shape as
+ * `ReferenceOr<JsonSchema>.wrapIfNullable`.
+ */
+private fun ReferenceOr<JsonSchema>.wrapNullable(): ReferenceOr<JsonSchema> =
+    ReferenceOr.Value(
+        JsonSchema(
+            oneOf = listOf(
+                this,
+                ReferenceOr.Value(JsonSchema(type = JsonType.NULL))
+            )
+        )
+    )
 
 private fun ReferenceOr<JsonSchema>.mapToSchemaReference(
     mappingFunction: (JsonSchema) -> ReferenceOr<JsonSchema>,

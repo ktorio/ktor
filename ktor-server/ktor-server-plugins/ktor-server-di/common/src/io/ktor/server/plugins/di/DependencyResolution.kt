@@ -5,8 +5,10 @@
 package io.ktor.server.plugins.di
 
 import io.ktor.server.config.*
+import io.ktor.server.plugins.di.SafeResolver.Companion.withCycleDetection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlin.reflect.KProperty
 
 /**
@@ -145,9 +147,10 @@ public interface DependencyResolver : MutableDependencyMap, CoroutineScope {
      * @param key the unique key that identifies the dependency to retrieve
      * @return the instance of the dependency associated with the given key
      * @throws MissingDependencyException if no dependency is associated with the given key
+     * @throws CircularDependencyException if the dependency is requested while it is being initialized
      */
     public suspend fun <T> get(key: DependencyKey): T =
-        getDeferred<T>(key).await()
+        withCycleDetection().getDeferred<T>(key).await()
 }
 
 @Suppress("UNCHECKED_CAST")

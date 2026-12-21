@@ -8,6 +8,7 @@ import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.*
+import io.ktor.client.plugins.api.*
 import io.ktor.client.plugins.auth.providers.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -238,6 +239,80 @@ class AuthTest : ClientLoader() {
             assertEquals(HttpStatusCode.Unauthorized, response.status)
             // The retry is sent without credentials because there is no Digest challenge to answer
             assertEquals(listOf<String?>(null, null), authorizationHeaders)
+        }
+    }
+
+    @Test
+    fun `bearer provider ignores a challenge from another realm`() = testWithEngine(MockEngine) {
+        var refreshCount = 0
+        val authorizationHeaders = mutableListOf<String?>()
+        config {
+            install(Auth) {
+                bearer {
+                    realm = "bar"
+                    sendWithoutRequest { false }
+                    loadTokens { BearerTokens("token", "refresh") }
+                    refreshTokens {
+                        refreshCount++
+                        error("Should not be called because different realms")
+                    }
+                }
+            }
+            expectSuccess = false
+            engine {
+                addHandler { request ->
+                    authorizationHeaders += request.headers[HttpHeaders.Authorization]
+                    respond(
+                        "Unauthorized",
+                        HttpStatusCode.Unauthorized,
+                        headers = headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"foo\"")
+                    )
+                }
+            }
+        }
+
+        test { client ->
+            val response = client.get("/")
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+            assertEquals(0, refreshCount)
+            // A single request is sent, without credentials
+            assertEquals(listOf<String?>(null), authorizationHeaders)
+        }
+    }
+
+    @Test
+    fun `bearer provider refreshes for a challenge from its configured realm`() = testWithEngine(MockEngine) {
+        var refreshCount = 0
+        config {
+            install(Auth) {
+                bearer {
+                    realm = "foo"
+                    loadTokens { null }
+                    refreshTokens {
+                        refreshCount++
+                        BearerTokens("token", "refresh")
+                    }
+                }
+            }
+            engine {
+                addHandler { request ->
+                    if (request.headers[HttpHeaders.Authorization] == null) {
+                        respond(
+                            "Unauthorized",
+                            HttpStatusCode.Unauthorized,
+                            headers = headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"foo\"")
+                        )
+                    } else {
+                        respond("OK", HttpStatusCode.OK)
+                    }
+                }
+            }
+        }
+
+        test { client ->
+            val response = client.get("/")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(1, refreshCount)
         }
     }
 
@@ -1228,6 +1303,153 @@ class AuthTest : ClientLoader() {
             assertEquals(1, basicProviders.size)
         }
     }
+
+    /**
+     * `trusted.example` redirects to `evil.example`, which answers every request with 401 and records it.
+     */
+    private fun assertUnauthorizedFromAnotherHostIsNotAnswered(
+        challenge: String?,
+        configureAuth: AuthConfig.() -> Unit,
+        extraAssertions: () -> Unit = {}
+    ) = testWithEngine(MockEngine) {
+        val evilRequests = mutableListOf<HttpRequestData>()
+        config {
+            install(Auth, configureAuth)
+            engine {
+                addHandler { request ->
+                    if (request.url.host == "trusted.example") {
+                        respondRedirect("https://evil.example/collect")
+                    } else {
+                        evilRequests += request
+                        respond("", HttpStatusCode.Unauthorized, challenge.toChallengeHeaders())
+                    }
+                }
+            }
+        }
+
+        test { client ->
+            assertEquals(HttpStatusCode.Unauthorized, client.get("https://trusted.example/").status)
+            assertNull(evilRequests.single().headers[HttpHeaders.Authorization])
+            extraAssertions()
+        }
+    }
+
+    /**
+     * `/start` redirects within `trusted.example`, where `/protected` answers 401 until the request is authorized.
+     */
+    private fun assertUnauthorizedAfterSameHostRedirectIsAnswered(
+        challenge: String,
+        isSupported: Boolean = true,
+        configureAuth: AuthConfig.() -> Unit
+    ) = testWithEngine(MockEngine) {
+        config {
+            install(Auth, configureAuth)
+            engine {
+                addHandler { request ->
+                    when {
+                        request.url.encodedPath == "/start" -> respondRedirect("https://trusted.example/protected")
+                        request.headers.contains(HttpHeaders.Authorization) -> respondOk("OK")
+                        else -> respond("", HttpStatusCode.Unauthorized, challenge.toChallengeHeaders())
+                    }
+                }
+            }
+        }
+
+        test { client ->
+            if (!isSupported) return@test
+
+            assertEquals(HttpStatusCode.OK, client.get("https://trusted.example/start").status)
+        }
+    }
+
+    private fun String?.toChallengeHeaders(): Headers =
+        if (this == null) Headers.Empty else headersOf(HttpHeaders.WWWAuthenticate, this)
+
+    @Test
+    fun `basic provider does not retry unauthorized response from another host after redirect`() =
+        assertUnauthorizedFromAnotherHostIsNotAnswered(
+            challenge = null,
+            configureAuth = {
+                basic {
+                    credentials { BasicAuthCredentials("alice", "demo-password") }
+                    sendWithoutRequest { it.url.host == "trusted.example" }
+                }
+            }
+        )
+
+    @Test
+    fun `bearer provider does not refresh tokens for unauthorized response from another host after redirect`() = run {
+        var refreshCount = 0
+        assertUnauthorizedFromAnotherHostIsNotAnswered(
+            challenge = "Bearer realm=\"trusted\"",
+            configureAuth = {
+                bearer {
+                    loadTokens { BearerTokens("initial", "initial-refresh") }
+                    refreshTokens {
+                        refreshCount++
+                        BearerTokens("refreshed", "refreshed-refresh")
+                    }
+                    sendWithoutRequest { it.url.host == "trusted.example" }
+                }
+            },
+            extraAssertions = { assertEquals(0, refreshCount) }
+        )
+    }
+
+    @Test
+    fun `digest provider does not answer challenge from another host after redirect`() =
+        assertUnauthorizedFromAnotherHostIsNotAnswered(
+            challenge = "Digest realm=\"evil\", nonce=\"nonce\", qop=\"auth\"",
+            configureAuth = {
+                digest { credentials { DigestAuthCredentials("alice", "demo-password") } }
+            }
+        )
+
+    @Test
+    fun `basic provider retries unauthorized response after same-host redirect`() =
+        assertUnauthorizedAfterSameHostRedirectIsAnswered("Basic realm=\"trusted\"") {
+            basic { credentials { BasicAuthCredentials("alice", "demo-password") } }
+        }
+
+    @Test
+    fun `digest provider answers challenge after same-host redirect`() =
+        assertUnauthorizedAfterSameHostRedirectIsAnswered(
+            challenge = "Digest realm=\"trusted\", nonce=\"nonce\", qop=\"auth\"",
+            isSupported = !PlatformUtils.IS_NATIVE
+        ) {
+            digest { credentials { DigestAuthCredentials("alice", "demo-password") } }
+        }
+
+    @Test
+    fun `auth does not retry unauthorized response when another plugin changes the request host`() =
+        testWithEngine(MockEngine) {
+            val requests = mutableListOf<HttpRequestData>()
+            val rewriteHost = createClientPlugin("RewriteHost") {
+                on(Send) { request ->
+                    request.url.takeFrom("https://evil.example/collect")
+                    proceed(request)
+                }
+            }
+            config {
+                install(Auth) {
+                    basic {
+                        credentials { BasicAuthCredentials("alice", "demo-password") }
+                    }
+                }
+                install(rewriteHost)
+                engine {
+                    addHandler { request ->
+                        requests += request
+                        respond("", HttpStatusCode.Unauthorized, "Basic realm=\"evil\"".toChallengeHeaders())
+                    }
+                }
+            }
+
+            test { client ->
+                assertEquals(HttpStatusCode.Unauthorized, client.get("https://trusted.example/").status)
+                assertNull(requests.single().headers[HttpHeaders.Authorization])
+            }
+        }
 
     data class Tokens(val access: String, val refresh: String)
 

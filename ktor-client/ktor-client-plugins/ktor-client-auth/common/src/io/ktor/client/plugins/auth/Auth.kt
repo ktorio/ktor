@@ -7,6 +7,7 @@ package io.ktor.client.plugins.auth
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.plugins.api.*
+import io.ktor.client.plugins.auth.providers.BearerAuthProvider
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -18,6 +19,8 @@ import io.ktor.utils.io.*
 import kotlinx.atomicfu.atomic
 
 internal val LOGGER = KtorSimpleLogger("io.ktor.client.plugins.auth.Auth")
+
+private val RequestedAuthorityKey = AttributeKey<String>("AuthRequestedAuthority")
 
 private class AtomicCounter {
     val atomic = atomic(0)
@@ -95,13 +98,21 @@ public val Auth: ClientPlugin<AuthConfig> = createClientPlugin("Auth", ::AuthCon
         candidateProviders: Set<AuthProvider>
     ): Pair<AuthProvider, HttpAuthHeader?>? {
         val headerValues = call.response.headers.getAll(HttpHeaders.WWWAuthenticate)
-        val authHeaders = headerValues?.map { parseAuthorizationHeaders(it) }?.flatten() ?: emptyList()
+        val authHeaders = headerValues?.flatMap { parseAuthorizationHeaders(it) } ?: emptyList()
 
         return when {
             candidateProviders.size == 1 -> {
                 val provider = candidateProviders.first()
-                val header = authHeaders.firstOrNull { provider.isApplicable(it) }
-                provider to header
+                authHeaders.firstOrNull { provider.isApplicable(it) }?.let { header ->
+                    provider to header
+                } ?: when (provider) {
+                    is BearerAuthProvider if !provider.isValidRealm(authHeaders) -> {
+                        LOGGER.debug { "Bearer provider is not applicable for the challenged realm" }
+                        null
+                    }
+
+                    else -> provider to null
+                }
             }
 
             authHeaders.isEmpty() -> {
@@ -167,7 +178,14 @@ public val Auth: ClientPlugin<AuthConfig> = createClientPlugin("Auth", ::AuthCon
     }
 
     on(Send) { originalRequest ->
+        val requestedAuthority = originalRequest.attributes.getOrNull(RequestedAuthorityKey)
+            ?: originalRequest.url.authority.takeIf { originalRequest.url.host.isNotEmpty() }
+
         val origin = proceed(originalRequest)
+
+        val originalAuthority = requestedAuthority ?: origin.request.url.authority
+        originalRequest.attributes.put(RequestedAuthorityKey, originalAuthority)
+
         if (!pluginConfig.isUnauthorizedResponse(origin.response)) return@on origin
         if (origin.request.attributes.contains(AuthCircuitBreaker)) return@on origin
 
@@ -177,6 +195,14 @@ public val Auth: ClientPlugin<AuthConfig> = createClientPlugin("Auth", ::AuthCon
 
         while (pluginConfig.isUnauthorizedResponse(call.response)) {
             LOGGER.trace { "Unauthorized response for ${call.request.url}" }
+
+            if (call.request.url.authority != originalAuthority) {
+                LOGGER.trace {
+                    "Not answering unauthorized response from ${call.request.url}: " +
+                        "its authority differs from the requested $originalAuthority"
+                }
+                return@on call
+            }
 
             val (provider, authHeader) = findProvider(call, candidateProviders) ?: run {
                 LOGGER.trace { "Can not find auth provider for ${call.request.url}" }

@@ -57,8 +57,8 @@ public class RoutingPipelineCall(
 
     override val parameters: Parameters
         get() = allParameters ?: Parameters.build {
-            appendAll(engineCall.parameters)
-            appendMissing(pathParameters)
+            appendAll(pathParameters)
+            appendMissing(engineCall.parameters)
         }.also { allParameters = it }
 
     private var handlerCall: RoutingCall? = null

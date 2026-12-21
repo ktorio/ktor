@@ -131,9 +131,19 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
             try {
                 enginePipeline.execute(call)
             } catch (cause: Throwable) {
+                ensureActive()
                 logError(call, cause)
                 response.sendErrorIfNotCommitted(cause.message)
             } finally {
+                try {
+                    withContext(NonCancellable) {
+                        call.response.awaitResponseWriter()
+                    }
+                } catch (cause: Throwable) {
+                    ensureActive()
+                    application.log.error("Failed to await servlet response writer", cause)
+                }
+
                 try {
                     asyncContext.complete()
                 } catch (alreadyCompleted: IllegalStateException) {

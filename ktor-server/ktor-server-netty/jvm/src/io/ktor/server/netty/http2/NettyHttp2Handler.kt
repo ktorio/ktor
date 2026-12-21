@@ -114,11 +114,9 @@ internal class NettyHttp2Handler(
     }
 
     private fun onStreamClose(context: ChannelHandlerContext) {
-        context.applicationCall?.let { call ->
-            context.applicationCall = null
-            @OptIn(InternalAPI::class)
-            call.attributes.getOrNull(HttpRequestCloseHandlerKey)?.invoke()
-        }
+        val call = context.applicationCall ?: return
+        context.applicationCall = null
+        call.onConnectionClosed()
     }
 
     override fun channelReadComplete(context: ChannelHandlerContext) {

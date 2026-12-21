@@ -4,6 +4,7 @@
 
 package io.ktor.server.plugins.di
 
+import io.ktor.server.plugins.di.SafeResolver.Companion.withCycleDetection
 import kotlinx.atomicfu.AtomicRef
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CompletableDeferred
@@ -52,15 +53,11 @@ public sealed interface DependencyInitializer {
 
         private fun DependencyResolver.lazyAsyncInit(): Deferred<Any?> =
             withCycleDetection {
-                async(start = CoroutineStart.LAZY) { init() }
+                async(context = path, start = CoroutineStart.LAZY) { init() }
             }
 
-        private fun <T> DependencyResolver.withCycleDetection(resolve: DependencyResolver.() -> T): T {
-            val safeWrapper = when (this) {
-                is SafeResolver -> this + key
-                else -> SafeResolver(this, setOf(key))
-            }
-            return with(safeWrapper, resolve)
+        private fun <T> DependencyResolver.withCycleDetection(resolve: SafeResolver.() -> T): T {
+            return with(withCycleDetection(key), resolve)
         }
 
         public fun derived(distance: Int): Implicit =
