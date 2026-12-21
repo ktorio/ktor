@@ -5,6 +5,7 @@
 plugins {
     id("ktorbuild.project.library")
     id("test-server")
+    id("ktorbuild.project.flaky-tests")
 }
 
 kotlin {

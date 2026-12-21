@@ -14,6 +14,8 @@ printSyncModeNotice()
 
 wirePackageJsonAggregationTasks()
 
+wireTagAggregationTasks("flaky")
+
 tasks.register("annotateKDocs") {
     group = "documentation"
     description = "Adds feedback links to public API KDocs."

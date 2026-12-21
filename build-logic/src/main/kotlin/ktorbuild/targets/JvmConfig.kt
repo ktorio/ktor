@@ -12,12 +12,16 @@ import ktorbuild.internal.ktorBuild
 import ktorbuild.internal.libs
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.tasks.Jar
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JavaToolchainService
 import org.gradle.kotlin.dsl.*
 import org.jetbrains.kotlin.gradle.targets.jvm.tasks.KotlinJvmTest
+
+/** Test tasks configured with JUnit Platform execution settings (heap, toolchain, ...). */
+private val JVM_TEST_TASKS = setOf("jvmTest", "stressTest")
 
 internal fun Project.configureJvm() {
     addProjectTag(ProjectTag.Jvm)
@@ -41,25 +45,30 @@ internal fun Project.configureJvm() {
 }
 
 private fun Project.configureTests() {
-    val jvmTest = tasks.named<KotlinJvmTest>("jvmTest") {
+    tasks.withType<Test>().matching { it.name in JVM_TEST_TASKS }.configureEach {
         maxHeapSize = "2g"
-        exclude("**/*StressTest*")
         useJUnitPlatform()
         configureJavaToolchain(java.toolchain.languageVersion, ktorBuild.jvmTestToolchain)
     }
 
-    tasks.register<Test>("stressTest") {
-        classpath = files(jvmTest.map { it.classpath })
-        testClassesDirs = files(jvmTest.map { it.testClassesDirs })
+    val jvmTest = tasks.named<KotlinJvmTest>("jvmTest") {
+        exclude("**/*StressTest*")
+    }
 
-        maxHeapSize = "2g"
+    tasks.register<Test>("stressTest") {
+        inheritTestFilesFrom(jvmTest)
         jvmArgs("-XX:+HeapDumpOnOutOfMemoryError")
         setForkEvery(1)
         systemProperty("enable.stress.tests", "true")
         include("**/*StressTest*")
-        useJUnitPlatform()
-        configureJavaToolchain(java.toolchain.languageVersion, ktorBuild.jvmTestToolchain)
     }
+}
+
+/** Copies the test classpath and classes directories of [source] onto this task. */
+private fun Test.inheritTestFilesFrom(source: TaskProvider<KotlinJvmTest>) {
+    val jvmTest = source.get()
+    classpath = jvmTest.classpath
+    testClassesDirs = jvmTest.testClassesDirs
 }
 
 private fun Project.configureJarManifest() {

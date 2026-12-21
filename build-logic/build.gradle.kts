@@ -16,6 +16,7 @@ dependencies {
     implementation(libs.kotlinter)
     implementation(libs.mavenPublishing)
     implementation(libs.android.gradlePlugin)
+    implementation(libs.testmetadata.gradlePlugin)
 
     // A hack to make version catalogs accessible from buildSrc sources
     // https://github.com/gradle/gradle/issues/15383#issuecomment-779893192
