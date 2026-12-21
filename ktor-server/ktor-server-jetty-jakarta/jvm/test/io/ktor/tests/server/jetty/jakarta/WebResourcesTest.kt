@@ -71,36 +71,27 @@ class WebResourcesTest {
     }
 
     @Test
-    fun `default web resources exclusion rejects WEB-INF web xml`() = testApplication {
+    fun `default web resources exclusion rejects WEB-INF and META-INF web xml`() = testApplication {
         application {
             attributes.put(ServletContextAttribute, testContext())
             routing { route("public") { webResources() } }
         }
 
-        val response = client.get("/public/WEB-INF/web.xml")
-        assertFalse(response.status.isSuccess())
-    }
-
-    @Test
-    fun `default web resources exclusion rejects META-INF web xml`() = testApplication {
-        application {
-            attributes.put(ServletContextAttribute, testContext())
-            routing { route("public") { webResources() } }
-        }
-
-        val response = client.get("/public/META-INF/context.xml")
-        assertFalse(response.status.isSuccess())
+        assertFalse(client.get("/public/WEB-INF/web.xml").status.isSuccess())
+        assertFalse(client.get("/public/web-inf/web.xml").status.isSuccess())
+        assertFalse(client.get("/public/META-INF/context.xml").status.isSuccess())
+        assertFalse(client.get("/public/meta-inf/context.xml").status.isSuccess())
     }
 
     private inner class TestContextHandler : ServletContextHandler() {
         inner class TestContext : ServletContextApi() {
             override fun getResource(path: String?): URL? {
-                return when (path) {
+                return when (path?.lowercase()) {
                     "/pages/index.txt" -> textFile
                     "/pages/password.txt" -> textFile
                     "/pages/index.html" -> htmlFile
-                    "/WEB-INF/web.xml" -> textFile
-                    "/META-INF/context.xml" -> textFile
+                    "/web-inf/web.xml" -> textFile
+                    "/meta-inf/context.xml" -> textFile
                     else -> null
                 }?.toUri()?.toURL()
             }
