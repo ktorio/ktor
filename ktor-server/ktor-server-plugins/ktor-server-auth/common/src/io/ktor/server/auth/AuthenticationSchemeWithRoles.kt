@@ -87,12 +87,10 @@ public sealed interface RoleRequirement<R : AuthenticationRole> {
     public fun isSatisfiedBy(resolvedRoles: Set<R>): Boolean
 }
 
-@OptIn(ExperimentalKtorApi::class)
 internal class AllOfRoles<R : AuthenticationRole>(override val roles: Set<R>) : RoleRequirement<R> {
     override fun isSatisfiedBy(resolvedRoles: Set<R>): Boolean = resolvedRoles.containsAll(roles)
 }
 
-@OptIn(ExperimentalKtorApi::class)
 internal class AnyOfRoles<R : AuthenticationRole>(override val roles: Set<R>) : RoleRequirement<R> {
     override fun isSatisfiedBy(resolvedRoles: Set<R>): Boolean = roles.any { it in resolvedRoles }
 }

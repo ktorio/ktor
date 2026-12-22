@@ -343,7 +343,6 @@ class DigestTest {
 
             val challenge = client.get("/").let { response ->
                 assertEquals(HttpStatusCode.Unauthorized, response.status)
-                @OptIn(InternalAPI::class)
                 parseAuthorizationHeaders(response.headers[HttpHeaders.WWWAuthenticate]!!)[0]
             }
 

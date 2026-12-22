@@ -63,7 +63,6 @@ internal class Phase(val steps: List<AuthenticationStep>, val strategy: PhaseStr
  *
  * @property allowsAnonymous whether the call may proceed without a principal when no invalid credentials were sent.
  */
-@OptIn(InternalAPI::class)
 internal class AuthenticationPlan(
     val registrations: List<AuthenticateProvidersRegistration>,
     val phases: List<Phase>,

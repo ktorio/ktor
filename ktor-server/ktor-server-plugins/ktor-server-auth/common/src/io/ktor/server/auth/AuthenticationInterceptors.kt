@@ -53,7 +53,6 @@ public object AuthenticationChecked : Hook<suspend (ApplicationCall) -> Unit> {
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.AuthenticationInterceptors)
  */
-@OptIn(InternalAPI::class)
 public val AuthenticationInterceptors: RouteScopedPlugin<RouteAuthenticationConfig> = createRouteScopedPlugin(
     "AuthenticationInterceptors",
     ::RouteAuthenticationConfig
@@ -84,7 +83,6 @@ private object AuthPluginNameGenerator {
  * and its ancestors' steps, at its own position in the route pipeline, so plugins nested between two blocks
  * (such as `rateLimit`) can already see the outer block's principal.
  */
-@OptIn(InternalAPI::class)
 private fun AuthenticateProvidersRegistration.toPlugin(): RouteScopedPlugin<RouteAuthenticationConfig> =
     createRouteScopedPlugin(
         name = AuthPluginNameGenerator.next(),
@@ -121,7 +119,6 @@ private fun AuthenticateProvidersRegistration.toPlugin(): RouteScopedPlugin<Rout
         }
     }
 
-@OptIn(InternalAPI::class)
 private fun AuthenticationConfig.buildPlan(registrations: List<AuthenticateProvidersRegistration>): AuthenticationPlan {
     fun phaseOf(strategy: PhaseStrategy, filter: (AuthenticationStrategy) -> Boolean): Phase {
         val owners = buildMap {
@@ -146,7 +143,6 @@ private fun AuthenticationConfig.buildPlan(registrations: List<AuthenticateProvi
     return AuthenticationPlan(registrations, phases)
 }
 
-@OptIn(InternalAPI::class)
 private fun RoutingNode.authenticateRegistrations(): List<AuthenticateProvidersRegistration> =
     generateSequence(this) { it.parent }
         .mapNotNull { it.attributes.getOrNull(AuthenticateProvidersKey) }
@@ -317,7 +313,6 @@ public fun Route.authenticate(
  * @throws MissingApplicationPluginException if no [Authentication] plugin installed first.
  * @throws IllegalArgumentException if there are no registered providers referred by [configurations] names.
  */
-@OptIn(InternalAPI::class)
 public fun Route.authenticate(
     vararg configurations: String? = arrayOf(null),
     strategy: AuthenticationStrategy,
@@ -357,7 +352,6 @@ public class RouteAuthenticationConfig {
  *
  * @param names of authentication providers to be applied to this route.
  */
-@OptIn(InternalAPI::class)
 public class AuthenticationRouteSelector(public val names: List<String?>) : TransparentRouteSelector() {
 
     override fun toString(): String = "(authenticate ${names.joinToString { it ?: "\"$DEFAULT_NAME\"" }})"

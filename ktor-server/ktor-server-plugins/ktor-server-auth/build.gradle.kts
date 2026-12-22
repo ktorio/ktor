@@ -13,6 +13,11 @@ kotlin {
     compilerOptions {
         // -Xcontext-parameters requires Kotlin 2.2.0 or newer
         freeCompilerArgs.add("-Xcontext-parameters")
+        optIn.addAll(
+            "io.ktor.utils.io.ExperimentalKtorApi",
+            "io.ktor.utils.io.InternalAPI",
+            "io.ktor.util.annotations.InternalKtorSubclassing",
+        )
     }
     sourceSets {
         commonMain.dependencies {
