@@ -59,11 +59,34 @@ internal class RawWebSocketCommon(
     override val extensions: List<WebSocketExtension<*>> get() = emptyList()
 
     private val writerJob = launch(context = CoroutineName("ws-writer"), start = CoroutineStart.ATOMIC) {
+        var continuedDataFrameType: FrameType? = null
         try {
             mainLoop@ while (true) {
                 when (val message = _outgoing.receive()) {
                     is Frame -> {
-                        output.writeFrame(message, masking)
+                        val opcode = when (continuedDataFrameType) {
+                            null -> {
+                                if (!message.fin && !message.frameType.controlFrame) {
+                                    continuedDataFrameType = message.frameType
+                                }
+                                message.frameType.opcode
+                            }
+
+                            message.frameType -> {
+                                if (message.fin) {
+                                    continuedDataFrameType = null
+                                }
+                                0
+                            }
+
+                            else -> {
+                                require(message.frameType.controlFrame) {
+                                    "Cannot continue $continuedDataFrameType frame with ${message.frameType}"
+                                }
+                                message.frameType.opcode
+                            }
+                        }
+                        output.writeFrame(message, masking, opcode)
                         output.flush()
                         if (message is Frame.Close) break@mainLoop
                     }
@@ -178,13 +201,17 @@ private fun Source.mask(maskKey: Int): Source = withMemory(4) { maskMemory ->
  */
 @InternalAPI // used in tests
 public suspend fun ByteWriteChannel.writeFrame(frame: Frame, masking: Boolean) {
+    writeFrame(frame, masking, frame.frameType.opcode)
+}
+
+private suspend fun ByteWriteChannel.writeFrame(frame: Frame, masking: Boolean, opcode: Int) {
     val length = frame.data.size
 
     val flagsAndOpcode = frame.fin.flagAt(7) or
         frame.rsv1.flagAt(6) or
         frame.rsv2.flagAt(5) or
         frame.rsv3.flagAt(4) or
-        frame.frameType.opcode
+        opcode
 
     writeByte(flagsAndOpcode.toByte())
 
