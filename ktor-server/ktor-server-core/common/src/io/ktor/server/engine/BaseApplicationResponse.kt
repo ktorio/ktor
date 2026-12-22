@@ -59,7 +59,7 @@ public abstract class BaseApplicationResponse(
 
     private var responded = false
 
-    private var callPipeline: ApplicationSendPipeline? = null
+    internal var callPipeline: ApplicationSendPipeline? = null
 
     @Deprecated(
         "A call's own send pipeline will be removed. Intercept the application's or a route's instead, " +
