@@ -107,6 +107,12 @@ class RangesTest {
     }
 
     @Test
+    fun testParseWrongZeroSuffix() {
+        assertNull(parseRangesSpecifier("bytes=-0"))
+        assertNull(parseRangesSpecifier("bytes=0-499,-0"))
+    }
+
+    @Test
     fun testParseWrongNoValues() {
         assertNull(parseRangesSpecifier("bytes=-"))
     }
