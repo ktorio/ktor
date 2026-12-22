@@ -6,13 +6,14 @@ package io.ktor.websocket
 
 import io.ktor.utils.io.*
 import kotlinx.atomicfu.atomic
+import kotlin.coroutines.CoroutineContext
 
 /**
- * A byte budget shared by several WebSocket sessions for buffering partially received fragmented messages.
+ * A byte budget shared by several WebSocket sessions for buffering partially received frames and fragmented messages.
  *
- * A per-session [WebSocketSession.maxFrameSize] does not bound memory when many sessions reassemble messages at the
- * same time; this budget caps the total. A session that cannot reserve bytes for the next fragment is closed with
- * [CloseReason.Codes.TRY_AGAIN_LATER]. The budget is thread-safe.
+ * A per-session [WebSocketSession.maxFrameSize] does not bound memory when many sessions receive large messages at
+ * the same time; this budget caps the total. A session that cannot reserve bytes for the next payload bytes is
+ * closed with [CloseReason.Codes.TRY_AGAIN_LATER]. The budget is thread-safe.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketFragmentBudget)
  *
@@ -56,4 +57,19 @@ public class WebSocketFragmentBudget(public val limitBytes: Long) {
     public fun release(bytes: Long) {
         reserved.addAndGet(-bytes)
     }
+
+    /**
+     * Returns a coroutine context element that makes WebSocket frame readers started in that context reserve the
+     * payload of frames they are still receiving from this budget.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketFragmentBudget.asCoroutineContext)
+     */
+    public fun asCoroutineContext(): CoroutineContext = FragmentBudgetElement(this)
+}
+
+@OptIn(InternalAPI::class)
+internal class FragmentBudgetElement(val budget: WebSocketFragmentBudget) : CoroutineContext.Element {
+    override val key: CoroutineContext.Key<*> get() = Key
+
+    companion object Key : CoroutineContext.Key<FragmentBudgetElement>
 }

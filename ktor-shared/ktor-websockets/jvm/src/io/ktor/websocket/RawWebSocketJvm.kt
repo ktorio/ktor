@@ -71,7 +71,7 @@ internal class RawWebSocketJvm(
     coroutineContext: CoroutineContext,
     channelsConfig: WebSocketChannelsConfig,
     pool: ObjectPool<ByteBuffer> = KtorDefaultPool,
-) : WebSocketSession {
+) : WebSocketSession, ReservedBitsRestriction {
     private val socketJob: CompletableJob = Job(coroutineContext[Job])
     override val coroutineContext: CoroutineContext = coroutineContext + socketJob + CoroutineName("raw-ws")
 
@@ -101,6 +101,10 @@ internal class RawWebSocketJvm(
 
     internal val reader: WebSocketReader =
         WebSocketReader(input, this.coroutineContext, maxFrameSize, pool, queueConfig = channelsConfig.incoming)
+
+    override fun restrictReservedBits(isRsv1Allowed: Boolean, isRsv2Allowed: Boolean, isRsv3Allowed: Boolean) {
+        reader.restrictReservedBits(isRsv1Allowed, isRsv2Allowed, isRsv3Allowed)
+    }
 
     init {
         launch {

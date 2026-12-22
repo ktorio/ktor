@@ -124,8 +124,8 @@ public class WebSockets private constructor(
             }
 
         /**
-         * Maximum number of bytes that all sessions together may buffer for fragmented messages that haven't been
-         * fully received yet. [maxFrameSize] limits a single message, but not how many sessions reassemble one at the
+         * Maximum number of bytes that all sessions together may buffer for frames and fragmented messages that haven't
+         * been fully received yet. [maxFrameSize] limits a single message, but not how many sessions receive one at the
          * same time.
          *
          * A session that would exceed the limit is closed with [CloseReason.Codes.TRY_AGAIN_LATER]. On the JVM the

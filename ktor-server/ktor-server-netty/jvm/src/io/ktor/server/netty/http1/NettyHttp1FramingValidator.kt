@@ -11,6 +11,7 @@ import io.netty.buffer.ByteBuf
 import io.netty.channel.ChannelDuplexHandler
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.socket.SocketChannel
+import io.netty.util.ByteProcessor
 import io.netty.util.ReferenceCountUtil
 import java.util.concurrent.TimeUnit
 
@@ -32,7 +33,7 @@ import java.util.concurrent.TimeUnit
 internal class NettyHttp1FramingValidator(
     private val isHttp2PrefaceAllowed: Boolean = false
 ) : ChannelDuplexHandler() {
-    private enum class State {
+    private enum class State(val isChunkLine: Boolean = false) {
         HEAD_START,
         REQUEST_METHOD,
         REQUEST_REST,
@@ -41,15 +42,15 @@ internal class NettyHttp1FramingValidator(
         HEADER_VALUE_START,
         HEADER_VALUE,
         CONTENT_LENGTH_BODY,
-        CHUNK_SIZE,
+        CHUNK_SIZE(isChunkLine = true),
         CHUNK_SIZE_LF,
-        EXT_NAME_START,
-        EXT_NAME,
-        EXT_VALUE_START,
-        EXT_VALUE_TOKEN,
-        EXT_QUOTED,
-        EXT_QUOTED_ESCAPE,
-        EXT_AFTER_QUOTED,
+        EXT_NAME_START(isChunkLine = true),
+        EXT_NAME(isChunkLine = true),
+        EXT_VALUE_START(isChunkLine = true),
+        EXT_VALUE_TOKEN(isChunkLine = true),
+        EXT_QUOTED(isChunkLine = true),
+        EXT_QUOTED_ESCAPE(isChunkLine = true),
+        EXT_AFTER_QUOTED(isChunkLine = true),
         CHUNK_DATA,
         CHUNK_DATA_CR,
         CHUNK_DATA_LF,
@@ -93,6 +94,7 @@ internal class NettyHttp1FramingValidator(
     private var chunkOverheadBytes = 0L
     private var isChunkFloodDetected = false
     private var isReadSuspended = false
+    private var rejectedBytes = 0L
     private var prefaceIndex = if (isHttp2PrefaceAllowed) 0 else PREFACE_MISMATCH
 
     // trailer parsing
@@ -105,8 +107,12 @@ internal class NettyHttp1FramingValidator(
 
             state == State.REJECTED -> {
                 // keep draining so that closing the socket does not reset the connection and lose the 400
+                rejectedBytes += msg.readableBytes()
                 ReferenceCountUtil.release(msg)
-                if (!isReadSuspended) ctx.read()
+                when {
+                    rejectedBytes > MAX_REJECTED_DRAIN_BYTES -> ctx.close()
+                    !isReadSuspended -> ctx.read()
+                }
             }
 
             validate(msg) -> ctx.fireChannelRead(msg)
@@ -152,15 +158,38 @@ internal class NettyHttp1FramingValidator(
                 }
                 continue
             }
+            val skipProcessor = headSkipProcessor()
+            if (skipProcessor != null) {
+                val stopIndex = buf.forEachByte(index, end - index, skipProcessor)
+                val skipEnd = if (stopIndex < 0) end else stopIndex
+                lineLength += skipEnd - index
+                if (lineLength > MAX_HEAD_LINE_LENGTH) return false
+                index = skipEnd
+                if (index == end) break
+            }
             val b = buf.getByte(index++).toInt() and 0xFF
             if (prefaceIndex != PREFACE_MISMATCH && matchesPreface(b)) {
                 state = State.PASS_THROUGH
                 return true
             }
-            if (state in CHUNK_LINE_STATES) chunkLineLength++
+            if (state.isChunkLine) chunkLineLength++
             if (!consume(b)) return false
         }
         return true
+    }
+
+    /**
+     * Returns a processor that skips head bytes whose content does not matter for framing, or `null` if every byte
+     * of the current state has to be inspected.
+     */
+    private fun headSkipProcessor(): ByteProcessor? {
+        if (pendingCr || prefaceIndex != PREFACE_MISMATCH) return null
+        return when (state) {
+            State.REQUEST_REST -> ByteProcessor.FIND_CRLF
+            State.HEADER_VALUE -> if (valueHeader == 0) ByteProcessor.FIND_CRLF else null
+            State.HEADER_NAME -> if (nameCandidates == 0) FIND_COLON_OR_CRLF else null
+            else -> null
+        }
     }
 
     private fun matchesPreface(b: Int): Boolean {
@@ -542,6 +571,7 @@ internal class NettyHttp1FramingValidator(
         const val MAX_HEAD_LINE_LENGTH = 64 * 1024
         const val MAX_CHUNK_SIZE_DIGITS = 15
         const val REJECT_CLOSE_DELAY_SECONDS = 1L
+        const val MAX_REJECTED_DRAIN_BYTES = 64 * 1024L
         const val TINY_CHUNK_ALLOWANCE = 1024
         const val MIN_AVERAGE_CHUNK_BYTES = 16L
         const val CRLF_LENGTH = 2
@@ -549,16 +579,7 @@ internal class NettyHttp1FramingValidator(
         const val MAX_CHUNK_OVERHEAD_BYTES = 16 * 1024L
         const val PREFACE_MISMATCH = -1
         val HTTP2_PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toByteArray(Charsets.US_ASCII)
-        val CHUNK_LINE_STATES: Set<State> = setOf(
-            State.CHUNK_SIZE,
-            State.EXT_NAME_START,
-            State.EXT_NAME,
-            State.EXT_VALUE_START,
-            State.EXT_VALUE_TOKEN,
-            State.EXT_QUOTED,
-            State.EXT_QUOTED_ESCAPE,
-            State.EXT_AFTER_QUOTED
-        )
+        val FIND_COLON_OR_CRLF = ByteProcessor { it != COLON_BYTE && it != CR_BYTE && it != LF_BYTE }
         val BAD_REQUEST_RESPONSE =
             "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII)
         const val CONTENT_LENGTH = "content-length"
@@ -577,6 +598,9 @@ internal class NettyHttp1FramingValidator(
         const val UPPER_F = 'F'.code
         const val UPPER_Z = 'Z'.code
         const val COLON = ':'.code
+        const val COLON_BYTE = ':'.code.toByte()
+        const val CR_BYTE = '\r'.code.toByte()
+        const val LF_BYTE = '\n'.code.toByte()
         const val CR = '\r'.code
         const val LF = '\n'.code
         const val SPACE = ' '.code

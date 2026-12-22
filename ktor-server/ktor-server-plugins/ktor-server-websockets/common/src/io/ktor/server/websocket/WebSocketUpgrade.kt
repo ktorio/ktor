@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * An [OutgoingContent] response object that could be used to `respond()`: it will cause application engine to
@@ -88,18 +89,21 @@ public class WebSocketUpgrade(
         }
     }
 
+    @OptIn(InternalAPI::class)
     override suspend fun upgrade(
         input: ByteReadChannel,
         output: ByteWriteChannel,
         engineContext: CoroutineContext,
         userContext: CoroutineContext
     ): Job {
+        val fragmentBudget = call.application.attributes.getOrNull(FragmentBudgetKey)?.asCoroutineContext()
+            ?: EmptyCoroutineContext
         val webSocket = RawWebSocket(
             input,
             output,
             plugin.maxFrameSize,
             plugin.masking,
-            coroutineContext = call.coroutineContext + engineContext,
+            coroutineContext = call.coroutineContext + engineContext + fragmentBudget,
             channelsConfig = plugin.channelsConfig
         )
 

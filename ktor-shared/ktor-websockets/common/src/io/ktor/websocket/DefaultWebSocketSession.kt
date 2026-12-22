@@ -247,6 +247,7 @@ internal class DefaultWebSocketSessionImpl(
         rsv1Allowed = negotiatedExtensions.any { it.factory.rsv1 }
         rsv2Allowed = negotiatedExtensions.any { it.factory.rsv2 }
         rsv3Allowed = negotiatedExtensions.any { it.factory.rsv3 }
+        (raw as? ReservedBitsRestriction)?.restrictReservedBits(rsv1Allowed, rsv2Allowed, rsv3Allowed)
         runOrCancelPinger()
 
         val incomingJob = runIncomingProcessor(ponger(outgoing))

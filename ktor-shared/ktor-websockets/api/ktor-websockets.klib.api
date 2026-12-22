@@ -239,6 +239,7 @@ final class io.ktor.websocket/WebSocketFragmentBudget { // io.ktor.websocket/Web
     final val reservedBytes // io.ktor.websocket/WebSocketFragmentBudget.reservedBytes|{}reservedBytes[0]
         final fun <get-reservedBytes>(): kotlin/Long // io.ktor.websocket/WebSocketFragmentBudget.reservedBytes.<get-reservedBytes>|<get-reservedBytes>(){}[0]
 
+    final fun asCoroutineContext(): kotlin.coroutines/CoroutineContext // io.ktor.websocket/WebSocketFragmentBudget.asCoroutineContext|asCoroutineContext(){}[0]
     final fun release(kotlin/Long) // io.ktor.websocket/WebSocketFragmentBudget.release|release(kotlin.Long){}[0]
     final fun tryReserve(kotlin/Long): kotlin/Boolean // io.ktor.websocket/WebSocketFragmentBudget.tryReserve|tryReserve(kotlin.Long){}[0]
 }

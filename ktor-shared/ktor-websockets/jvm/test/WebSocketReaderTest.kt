@@ -63,6 +63,46 @@ class WebSocketReaderTest {
     }
 
     @Test
+    fun `frame with a disallowed reserved bit is rejected before its body arrives`() = runBlockingWithTimeout {
+        val channel = ByteChannel(true)
+        val reader = WebSocketReader(channel, coroutineContext, Long.MAX_VALUE)
+        reader.restrictReservedBits(isRsv1Allowed = false, isRsv2Allowed = false, isRsv3Allowed = false)
+        val finRsv1Binary = 0xC2.toByte()
+        val header = ByteBuffer.allocate(10).put(finRsv1Binary).put(0x7F).putLong(1024 * 1024L)
+        channel.writeFully(header.array())
+        channel.flush()
+
+        assertFailsWith<ProtocolViolationException> { reader.incoming.receive() }
+    }
+
+    @OptIn(InternalAPI::class)
+    @Test
+    fun `frame larger than the shared budget is rejected and its reservation released`() = runBlockingWithTimeout {
+        val budget = WebSocketFragmentBudget(limitBytes = 1024)
+        val channel = ByteChannel(true)
+        val reader = WebSocketReader(channel, coroutineContext + budget.asCoroutineContext(), Long.MAX_VALUE)
+        launch { writeFrame(channel, Frame.Binary(true, ByteArray(4096))) }
+
+        assertFailsWith<FrameTooBigException> { reader.incoming.receive() }
+        channel.close()
+        assertEquals(0, budget.reservedBytes)
+    }
+
+    @OptIn(InternalAPI::class)
+    @Test
+    fun `frame within the shared budget is delivered and its reservation released`() = runBlockingWithTimeout {
+        val budget = WebSocketFragmentBudget(limitBytes = 1024)
+        val channel = ByteChannel(true)
+        val reader = WebSocketReader(channel, coroutineContext + budget.asCoroutineContext(), Long.MAX_VALUE)
+        writeFrame(channel, Frame.Binary(true, ByteArray(1000)))
+        channel.flush()
+
+        assertEquals(1000, assertIs<Frame.Binary>(reader.incoming.receive()).data.size)
+        assertEquals(0, budget.reservedBytes)
+        channel.close()
+    }
+
+    @Test
     fun `large frame received over several reads is reassembled`() = runBlockingWithTimeout {
         val payload = Random(42).nextBytes(1024 * 1024 + 17)
         val channel = ByteChannel(true)

@@ -45,6 +45,18 @@ public class WebSocketReader(
     private val collector = SimpleFrameCollector()
 
     private val queue = Channel.from<Frame>(queueConfig)
+    private val budget = coroutineContext[FragmentBudgetElement]?.budget
+    private var reservedFrameBytes = 0L
+    private var unreservedFrameBytes = 0L
+
+    @Volatile
+    private var isRsv1Allowed = true
+
+    @Volatile
+    private var isRsv2Allowed = true
+
+    @Volatile
+    private var isRsv3Allowed = true
 
     init {
         launch(CoroutineName("ws-reader"), start = CoroutineStart.ATOMIC) {
@@ -69,6 +81,7 @@ public class WebSocketReader(
                 throw cause
             } finally {
                 pool.recycle(buffer)
+                releaseFrameBytes()
                 queue.close()
             }
         }
@@ -80,6 +93,12 @@ public class WebSocketReader(
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketReader.incoming)
      */
     public val incoming: ReceiveChannel<Frame> get() = queue
+
+    internal fun restrictReservedBits(isRsv1Allowed: Boolean, isRsv2Allowed: Boolean, isRsv3Allowed: Boolean) {
+        this.isRsv1Allowed = isRsv1Allowed
+        this.isRsv2Allowed = isRsv2Allowed
+        this.isRsv3Allowed = isRsv3Allowed
+    }
 
     private suspend fun readLoop(buffer: ByteBuffer) {
         buffer.clear()
@@ -104,10 +123,13 @@ public class WebSocketReader(
 
                     if (frameParser.bodyReady) {
                         state = State.BODY
+                        checkReservedBits()
                         if (frameParser.length > Int.MAX_VALUE || frameParser.length > maxFrameSize) {
                             throw FrameTooBigException(frameParser.length)
                         }
 
+                        unreservedFrameBytes = frameParser.length
+                        reserveFrameBytes(buffer)
                         collector.start(frameParser.length.toInt(), buffer)
                         handleFrameIfProduced()
                     } else {
@@ -116,6 +138,7 @@ public class WebSocketReader(
                 }
 
                 State.BODY -> {
+                    reserveFrameBytes(buffer)
                     collector.handle(buffer)
 
                     handleFrameIfProduced()
@@ -134,9 +157,34 @@ public class WebSocketReader(
                 Frame.byType(fin, frameType, collector.take(maskKey).moveToByteArray(), rsv1, rsv2, rsv3)
             }
 
+            releaseFrameBytes()
             queue.send(frame)
             frameParser.bodyComplete()
         }
+    }
+
+    private fun checkReservedBits() {
+        val hasUnexpectedRsv1 = frameParser.rsv1 && !isRsv1Allowed
+        val hasUnexpectedRsv2 = frameParser.rsv2 && !isRsv2Allowed
+        val hasUnexpectedRsv3 = frameParser.rsv3 && !isRsv3Allowed
+        if (hasUnexpectedRsv1 || hasUnexpectedRsv2 || hasUnexpectedRsv3) {
+            throw ProtocolViolationException("A frame has an RSV bit that no negotiated extension uses")
+        }
+    }
+
+    private fun reserveFrameBytes(buffer: ByteBuffer) {
+        val budget = budget ?: return
+        val bytes = minOf(buffer.remaining().toLong(), unreservedFrameBytes)
+        if (bytes == 0L) return
+        if (!budget.tryReserve(bytes)) throw FrameTooBigException(frameParser.length)
+        reservedFrameBytes += bytes
+        unreservedFrameBytes -= bytes
+    }
+
+    private fun releaseFrameBytes() {
+        budget?.release(reservedFrameBytes)
+        reservedFrameBytes = 0
+        unreservedFrameBytes = 0
     }
 
     private enum class State {

@@ -344,6 +344,7 @@ public final class io/ktor/websocket/WebSocketExtensionsConfig {
 
 public final class io/ktor/websocket/WebSocketFragmentBudget {
 	public fun <init> (J)V
+	public final fun asCoroutineContext ()Lkotlin/coroutines/CoroutineContext;
 	public final fun getLimitBytes ()J
 	public final fun getReservedBytes ()J
 	public final fun release (J)V
