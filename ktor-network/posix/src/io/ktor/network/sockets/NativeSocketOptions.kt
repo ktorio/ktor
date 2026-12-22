@@ -9,6 +9,7 @@ import kotlinx.cinterop.*
 import platform.posix.*
 
 internal fun assignOptions(descriptor: Int, options: SocketOptions) {
+    noSigpipeOption?.let { setSocketFlag(descriptor, it, true) }
     setSocketFlag(descriptor, SO_REUSEADDR, options.reuseAddress)
     reusePortFlag?.let { setSocketFlag(descriptor, it, options.reusePort) }
     if (options is SocketOptions.UDPSocketOptions) {
