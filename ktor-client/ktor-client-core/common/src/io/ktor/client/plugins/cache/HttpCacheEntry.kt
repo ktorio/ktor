@@ -77,10 +77,13 @@ internal fun HttpResponse.varyKeys(): Map<String, String> {
     return result
 }
 
-// The widest timestamp range ECMAScript's Date (and thus GMTDate on JS/wasmJs) can represent,
-// in milliseconds from the epoch. An outlandish Age/max-age value must be clamped to this range
-// before constructing a GMTDate, or the JS/wasmJs factories throw InvalidTimestampException.
-private const val MAX_SAFE_TIMESTAMP_MILLIS = 8_640_000_000_000_000L
+// GMTDate on native/mingw targets is backed by gmtime_r()/_mkgmtime(), which on Windows only
+// supports dates from the Unix epoch through year 3000; outside that range they produce garbage
+// (e.g. an out-of-bounds month), rather than failing predictably like JS/wasmJs's Date does. An
+// outlandish Age/max-age value must be clamped into this range - comfortably within what every
+// target's date construction supports - before constructing a GMTDate.
+private const val CACHE_EXPIRES_FLOOR_MILLIS = 0L // epoch: already far in the past, so always stale.
+private const val CACHE_EXPIRES_CEIL_MILLIS = 32_503_680_000_000L // 3000-01-01T00:00:00Z
 
 internal fun HttpResponse.cacheExpires(isShared: Boolean, fallback: () -> GMTDate = { GMTDate() }): GMTDate {
     val cacheControl = headers.cacheControlDirectives()
@@ -94,9 +97,11 @@ internal fun HttpResponse.cacheExpires(isShared: Boolean, fallback: () -> GMTDat
     if (maxAge != null) {
         // RFC 9111 §4.2.3: corrected_initial_age = max(apparent_age, corrected_age_value)
         val ageSeconds = headers[HttpHeaders.Age]?.trim()?.toLongOrNull()?.takeIf { it >= 0L } ?: 0L
-        // Clamp before multiplying by 1000 so a huge Age value can't overflow or, on platforms
-        // like JS/wasmJs, push the eventual GMTDate outside the range they can represent.
-        val ageValueMillis = ageSeconds.coerceAtMost(MAX_SAFE_TIMESTAMP_MILLIS / 1000) * 1000L
+        // Clamp before multiplying by 1000 so a huge header value can't overflow the Long
+        // arithmetic below, or push the eventual GMTDate outside the range every target's date
+        // construction can represent.
+        val maxAgeSeconds = maxAge.coerceIn(-CACHE_EXPIRES_CEIL_MILLIS / 1000, CACHE_EXPIRES_CEIL_MILLIS / 1000)
+        val ageValueMillis = ageSeconds.coerceAtMost(CACHE_EXPIRES_CEIL_MILLIS / 1000) * 1000L
         val responseDelayMillis = responseTime.timestamp - requestTime.timestamp
         val correctedAgeValue = ageValueMillis + responseDelayMillis
 
@@ -106,8 +111,8 @@ internal fun HttpResponse.cacheExpires(isShared: Boolean, fallback: () -> GMTDat
         val apparentAge = (responseTime.timestamp - dateValueMillis).coerceAtLeast(0L)
 
         val correctedInitialAge = maxOf(apparentAge, correctedAgeValue)
-        val expiresMillis = (responseTime.timestamp + (maxAge * 1000L) - correctedInitialAge)
-            .coerceIn(-MAX_SAFE_TIMESTAMP_MILLIS, MAX_SAFE_TIMESTAMP_MILLIS)
+        val expiresMillis = (responseTime.timestamp + (maxAgeSeconds * 1000L) - correctedInitialAge)
+            .coerceIn(CACHE_EXPIRES_FLOOR_MILLIS, CACHE_EXPIRES_CEIL_MILLIS)
         return GMTDate(expiresMillis)
     }
 

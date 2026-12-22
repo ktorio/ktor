@@ -194,12 +194,13 @@ class CacheExpiresTest {
     }
 
     // Regression test: an outlandish Age value must not push the computed expiry outside the
-    // range some platforms (JS/wasmJs) can represent as a date. Before clamping, this made
-    // GMTDate construction throw on those platforms, failing the whole request instead of just
-    // treating the response as already (very) stale.
+    // range every target's date construction can represent (e.g. gmtime_r()/_mkgmtime() on
+    // native/mingw only reliably support 1970-3000, and ECMAScript's Date has its own limit).
+    // Before clamping, this produced garbage (an out-of-bounds month on mingw) or threw
+    // (JS/wasmJs), failing the whole request instead of just treating the response as stale.
     @Test
-    fun testMaxAgeWithHugeAgeHeaderDoesNotOverflow() {
-        val now = GMTDate(0)
+    fun testMaxAgeWithHugeAgeHeaderIsClampedToEpoch() {
+        val now = GMTDate(1_700_000_000_000)
         val response = response(now) {
             append(HttpHeaders.CacheControl, "max-age=60")
             append(HttpHeaders.Age, "10000000000000") // 10^13 seconds
@@ -207,8 +208,24 @@ class CacheExpiresTest {
 
         val result = response.cacheExpires(false)
 
-        val maxSafeTimestampMillis = 8_640_000_000_000_000L
-        assertEquals(GMTDate(now.timestamp + 60 * 1000 - maxSafeTimestampMillis), result)
+        // The huge Age dwarfs max-age by many orders of magnitude, so the response is treated
+        // as already stale - clamped at the epoch rather than some deep-past, unrepresentable
+        // date.
+        assertEquals(GMTDate.START, result)
+    }
+
+    // Same class of bug, but from an outlandish max-age (with no Age/Date correction) pushing
+    // the expiry far into the future instead of far into the past.
+    @Test
+    fun testHugeMaxAgeIsClampedToYear3000() {
+        val now = GMTDate(1_700_000_000_000)
+        val response = response(now) {
+            append(HttpHeaders.CacheControl, "max-age=999999999999999999")
+        }
+
+        val result = response.cacheExpires(false)
+
+        assertEquals(GMTDate(32_503_680_000_000), result) // 3000-01-01T00:00:00Z
     }
 
     private fun response(
