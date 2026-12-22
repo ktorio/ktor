@@ -24,7 +24,7 @@ private val PingerCoroutineName = CoroutineName("ws-pinger")
 internal fun CoroutineScope.ponger(
     outgoing: SendChannel<Frame.Pong>
 ): SendChannel<Frame.Ping> {
-    val channel = Channel<Frame.Ping>(5)
+    val channel = Channel<Frame.Ping>(MAX_UNANSWERED_PINGS)
 
     launch(PongerCoroutineName) {
         try {
@@ -118,3 +118,5 @@ internal fun createPongChannel(): Channel<Frame.Pong> =
     Channel(capacity = PONG_CHANNEL_CAPACITY, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
 private const val PONG_CHANNEL_CAPACITY = 8
+
+internal const val MAX_UNANSWERED_PINGS = 32

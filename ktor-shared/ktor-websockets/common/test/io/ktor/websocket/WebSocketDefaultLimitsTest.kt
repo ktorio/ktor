@@ -6,20 +6,17 @@ package io.ktor.websocket
 
 import io.ktor.utils.io.InternalAPI
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(InternalAPI::class)
 class WebSocketDefaultLimitsTest {
     @Test
-    fun `incoming and outgoing frame channels are bounded and suspend`() {
+    fun `shared frame channel defaults stay unbounded for client engines`() {
         val channelsConfig = WebSocketChannelsConfig()
 
-        assertEquals(64, channelsConfig.incoming.capacity)
-        assertEquals(ChannelOverflow.SUSPEND, channelsConfig.incoming.onOverflow)
-        assertEquals(64, channelsConfig.outgoing.capacity)
-        assertEquals(ChannelOverflow.SUSPEND, channelsConfig.outgoing.onOverflow)
+        assertFalse(channelsConfig.incoming.canSuspend)
+        assertFalse(channelsConfig.outgoing.canSuspend)
     }
 
     @Test

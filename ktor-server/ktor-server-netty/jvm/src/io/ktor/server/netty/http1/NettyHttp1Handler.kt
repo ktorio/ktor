@@ -45,10 +45,6 @@ internal class NettyHttp1Handler(
     private val maxHeaderCount: Int = 128
 ) : ChannelInboundHandlerAdapter() {
     private var skipEmpty = false
-    private var isChunkedRequestBody = false
-    private var requestBodyChunkCount = 0
-    private var requestBodyChunkBytes = 0L
-    private var isDiscardingInput = false
 
     private lateinit var responseWriter: NettyHttpResponsePipeline
 
@@ -112,18 +108,9 @@ internal class NettyHttp1Handler(
     }
 
     override fun channelRead(context: ChannelHandlerContext, message: Any) {
-        if (isDiscardingInput) {
-            ReferenceCountUtil.release(message)
-            return
-        }
         // Malformed chunk framing leaves the connection in an unknown framing state (request smuggling risk),
         // so it is answered with 400 and closed instead of being passed on as a (truncated) body.
         if (message is HttpContent && message !is HttpRequest && message.decoderResult().isFailure) {
-            rejectRequestBody(context, message)
-            return
-        }
-        if (message is HttpContent && message !is HttpRequest && isTinyChunkFlood(message)) {
-            isDiscardingInput = true
             rejectRequestBody(context, message)
             return
         }
@@ -151,9 +138,6 @@ internal class NettyHttp1Handler(
             state.isCurrentRequestFullyRead.compareAndSet(expect = false, update = true)
         }
         if (message is HttpRequest) {
-            isChunkedRequestBody = HttpUtil.isTransferEncodingChunked(message)
-            requestBodyChunkCount = 0
-            requestBodyChunkBytes = 0
             if (message !is LastHttpContent) {
                 state.isCurrentRequestFullyRead.compareAndSet(expect = true, update = false)
             }
@@ -169,14 +153,6 @@ internal class NettyHttp1Handler(
             return
         }
         dispatchOrDefer(context, message)
-    }
-
-    private fun isTinyChunkFlood(content: HttpContent): Boolean {
-        if (!isChunkedRequestBody) return false
-        requestBodyChunkCount++
-        requestBodyChunkBytes += content.content().readableBytes()
-        val minimumBytes = requestBodyChunkCount.toLong() * MIN_AVERAGE_REQUEST_CHUNK_BYTES
-        return requestBodyChunkCount > TINY_REQUEST_CHUNK_ALLOWANCE && requestBodyChunkBytes < minimumBytes
     }
 
     private fun rejectRequestBody(context: ChannelHandlerContext, content: HttpContent) {
@@ -557,8 +533,6 @@ internal class NettyHttp1Handler(
 
     private companion object {
         private const val MAX_PENDING_MESSAGES = 128
-        private const val TINY_REQUEST_CHUNK_ALLOWANCE = 4096
-        private const val MIN_AVERAGE_REQUEST_CHUNK_BYTES = 16L
         private val REQUEST_DECODER_FAILURE = CancellationException("Request decoder failed")
         private val REQUEST_HEADER_LIMIT_REACHED = CancellationException("Request header limit exceeded")
         private val SERVICE_UNAVAILABLE_RESPONSE = DefaultFullHttpResponse(

@@ -103,11 +103,13 @@ public final class io/ktor/server/websocket/WebSockets$WebSocketOptions {
 	public final fun getContentConverter ()Lio/ktor/serialization/WebsocketContentConverter;
 	public final fun getMasking ()Z
 	public final fun getMaxFrameSize ()J
+	public final fun getMaxTotalFragmentedMessageBytes ()J
 	public final fun getPingPeriodMillis ()J
 	public final fun getTimeoutMillis ()J
 	public final fun setContentConverter (Lio/ktor/serialization/WebsocketContentConverter;)V
 	public final fun setMasking (Z)V
 	public final fun setMaxFrameSize (J)V
+	public final fun setMaxTotalFragmentedMessageBytes (J)V
 	public final fun setPingPeriodMillis (J)V
 	public final fun setTimeoutMillis (J)V
 }

@@ -231,6 +231,18 @@ final class io.ktor.websocket/WebSocketExtensionsConfig { // io.ktor.websocket/W
     final fun build(): kotlin.collections/List<io.ktor.websocket/WebSocketExtension<*>> // io.ktor.websocket/WebSocketExtensionsConfig.build|build(){}[0]
 }
 
+final class io.ktor.websocket/WebSocketFragmentBudget { // io.ktor.websocket/WebSocketFragmentBudget|null[0]
+    constructor <init>(kotlin/Long) // io.ktor.websocket/WebSocketFragmentBudget.<init>|<init>(kotlin.Long){}[0]
+
+    final val limitBytes // io.ktor.websocket/WebSocketFragmentBudget.limitBytes|{}limitBytes[0]
+        final fun <get-limitBytes>(): kotlin/Long // io.ktor.websocket/WebSocketFragmentBudget.limitBytes.<get-limitBytes>|<get-limitBytes>(){}[0]
+    final val reservedBytes // io.ktor.websocket/WebSocketFragmentBudget.reservedBytes|{}reservedBytes[0]
+        final fun <get-reservedBytes>(): kotlin/Long // io.ktor.websocket/WebSocketFragmentBudget.reservedBytes.<get-reservedBytes>|<get-reservedBytes>(){}[0]
+
+    final fun release(kotlin/Long) // io.ktor.websocket/WebSocketFragmentBudget.release|release(kotlin.Long){}[0]
+    final fun tryReserve(kotlin/Long): kotlin/Boolean // io.ktor.websocket/WebSocketFragmentBudget.tryReserve|tryReserve(kotlin.Long){}[0]
+}
+
 sealed class io.ktor.websocket/Frame { // io.ktor.websocket/Frame|null[0]
     final val data // io.ktor.websocket/Frame.data|{}data[0]
         final fun <get-data>(): kotlin/ByteArray // io.ktor.websocket/Frame.data.<get-data>|<get-data>(){}[0]
@@ -303,6 +315,7 @@ final fun <#A: io.ktor.websocket/WebSocketExtension<*>> (io.ktor.websocket/WebSo
 final fun <#A: kotlin/Any?> (kotlinx.coroutines.channels/Channel.Factory).io.ktor.websocket/from(io.ktor.websocket/ChannelConfig): kotlinx.coroutines.channels/Channel<#A> // io.ktor.websocket/from|from@kotlinx.coroutines.channels.Channel.Factory(io.ktor.websocket.ChannelConfig){0§<kotlin.Any?>}[0]
 final fun io.ktor.websocket/DefaultWebSocketSession(io.ktor.websocket/WebSocketSession, kotlin/Long = ..., kotlin/Long = ...): io.ktor.websocket/DefaultWebSocketSession // io.ktor.websocket/DefaultWebSocketSession|DefaultWebSocketSession(io.ktor.websocket.WebSocketSession;kotlin.Long;kotlin.Long){}[0]
 final fun io.ktor.websocket/DefaultWebSocketSession(io.ktor.websocket/WebSocketSession, kotlin/Long = ..., kotlin/Long = ..., io.ktor.websocket/WebSocketChannelsConfig = ...): io.ktor.websocket/DefaultWebSocketSession // io.ktor.websocket/DefaultWebSocketSession|DefaultWebSocketSession(io.ktor.websocket.WebSocketSession;kotlin.Long;kotlin.Long;io.ktor.websocket.WebSocketChannelsConfig){}[0]
+final fun io.ktor.websocket/DefaultWebSocketSession(io.ktor.websocket/WebSocketSession, kotlin/Long, kotlin/Long, io.ktor.websocket/WebSocketChannelsConfig, io.ktor.websocket/WebSocketFragmentBudget): io.ktor.websocket/DefaultWebSocketSession // io.ktor.websocket/DefaultWebSocketSession|DefaultWebSocketSession(io.ktor.websocket.WebSocketSession;kotlin.Long;kotlin.Long;io.ktor.websocket.WebSocketChannelsConfig;io.ktor.websocket.WebSocketFragmentBudget){}[0]
 final fun io.ktor.websocket/RawWebSocket(io.ktor.utils.io/ByteReadChannel, io.ktor.utils.io/ByteWriteChannel, kotlin/Long = ..., kotlin/Boolean = ..., kotlin.coroutines/CoroutineContext, io.ktor.websocket/WebSocketChannelsConfig = ...): io.ktor.websocket/WebSocketSession // io.ktor.websocket/RawWebSocket|RawWebSocket(io.ktor.utils.io.ByteReadChannel;io.ktor.utils.io.ByteWriteChannel;kotlin.Long;kotlin.Boolean;kotlin.coroutines.CoroutineContext;io.ktor.websocket.WebSocketChannelsConfig){}[0]
 final fun io.ktor.websocket/parseWebSocketExtensions(kotlin/String): kotlin.collections/List<io.ktor.websocket/WebSocketExtensionHeader> // io.ktor.websocket/parseWebSocketExtensions|parseWebSocketExtensions(kotlin.String){}[0]
 final suspend fun (io.ktor.utils.io/ByteReadChannel).io.ktor.websocket/readFrame(kotlin/Long, kotlin/Int): io.ktor.websocket/Frame // io.ktor.websocket/readFrame|readFrame@io.ktor.utils.io.ByteReadChannel(kotlin.Long;kotlin.Int){}[0]

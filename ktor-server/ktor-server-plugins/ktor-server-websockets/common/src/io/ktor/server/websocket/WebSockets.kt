@@ -18,6 +18,13 @@ import kotlin.coroutines.CoroutineContext
 
 internal val LOGGER = KtorSimpleLogger("io.ktor.server.websocket.WebSockets")
 
+internal expect fun defaultMaxTotalFragmentedMessageBytes(): Long
+
+private const val DEFAULT_FRAME_CHANNEL_CAPACITY = 64
+
+@OptIn(InternalAPI::class)
+internal val FragmentBudgetKey: AttributeKey<WebSocketFragmentBudget> = AttributeKey("WebSocketFragmentBudget")
+
 /**
  * WebSockets support plugin. It is required to be installed first before binding any websocket endpoints
  *
@@ -82,7 +89,10 @@ public class WebSockets private constructor(
         internal val extensionsConfig = WebSocketExtensionsConfig()
 
         @OptIn(InternalAPI::class)
-        internal val channelsConfig = WebSocketChannelsConfig()
+        internal val channelsConfig = WebSocketChannelsConfig().apply {
+            incoming = bounded(DEFAULT_FRAME_CHANNEL_CAPACITY)
+            outgoing = bounded(DEFAULT_FRAME_CHANNEL_CAPACITY)
+        }
 
         /**
          * Duration between pings or [PINGER_DISABLED] to disable pings
@@ -110,6 +120,25 @@ public class WebSockets private constructor(
         public var maxFrameSize: Long = 16 * 1024 * 1024L
             set(value) {
                 require(value > 0)
+                field = value
+            }
+
+        /**
+         * Maximum number of bytes that all sessions together may buffer for fragmented messages that haven't been
+         * fully received yet. [maxFrameSize] limits a single message, but not how many sessions reassemble one at the
+         * same time.
+         *
+         * A session that would exceed the limit is closed with [CloseReason.Codes.TRY_AGAIN_LATER]. On the JVM the
+         * default is a quarter of the maximum heap size; on other platforms it is 256 MiB. Set to [Long.MAX_VALUE]
+         * to disable the limit.
+         *
+         * @throws IllegalArgumentException if set to zero or a negative number.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.WebSockets.WebSocketOptions.maxTotalFragmentedMessageBytes)
+         */
+        public var maxTotalFragmentedMessageBytes: Long = defaultMaxTotalFragmentedMessageBytes()
+            set(value) {
+                require(value > 0) { "maxTotalFragmentedMessageBytes must be positive, but was $value" }
                 field = value
             }
 
@@ -177,6 +206,7 @@ public class WebSockets private constructor(
         public val EXTENSIONS_KEY: AttributeKey<List<WebSocketExtension<*>>> =
             AttributeKey("WebSocket extensions")
 
+        @OptIn(InternalAPI::class)
         override fun install(pipeline: Application, configure: WebSocketOptions.() -> Unit): WebSockets {
             val config = WebSocketOptions().also(configure)
             with(config) {
@@ -189,6 +219,7 @@ public class WebSockets private constructor(
                     contentConverter,
                     channelsConfig
                 )
+                pipeline.attributes.put(FragmentBudgetKey, WebSocketFragmentBudget(maxTotalFragmentedMessageBytes))
 
                 pipeline.monitor.subscribe(ApplicationStopPreparing) {
                     LOGGER.trace("Shutdown WebSockets due to application stop")

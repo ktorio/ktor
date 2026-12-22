@@ -31,11 +31,14 @@ import kotlin.test.assertTrue
 class NettyBodyFloodTest : EngineTestBase<NettyApplicationEngine, NettyApplicationEngine.Configuration>(Netty) {
     private val staticFile: File = File.createTempFile("netty-file-region", ".bin")
     private val staticBytes = Random(42).nextBytes(512 * 1024)
-    private lateinit var nettyServer: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>
+    private var nettyServer: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
     @BeforeTest
-    fun startNettyServer() {
+    fun writeStaticFile() {
         staticFile.writeBytes(staticBytes)
+    }
+
+    private fun startNettyServer(isH2cEnabled: Boolean = false) {
         nettyServer = embeddedServer(
             Netty,
             module = {
@@ -46,6 +49,7 @@ class NettyBodyFloodTest : EngineTestBase<NettyApplicationEngine, NettyApplicati
                 }
             },
             configure = {
+                enableH2c = isH2cEnabled
                 connector {
                     port = this@NettyBodyFloodTest.port
                     host = HOST
@@ -56,29 +60,44 @@ class NettyBodyFloodTest : EngineTestBase<NettyApplicationEngine, NettyApplicati
 
     @AfterTest
     fun stopNettyServer() {
-        nettyServer.stop()
+        nettyServer?.stop()
         staticFile.delete()
     }
 
     @Test
     fun `flood of one byte chunks is rejected and the connection is closed`() {
+        startNettyServer()
+        assertRejectedAndClosed(chunkedRequest(chunkCount = 20_000, chunkSize = 1))
+    }
+
+    @Test
+    fun `flood of one byte chunks is rejected when h2c is enabled`() {
+        startNettyServer(isH2cEnabled = true)
+        assertRejectedAndClosed(chunkedRequest(chunkCount = 20_000, chunkSize = 1))
+    }
+
+    @Test
+    fun `chunk lines padded with extensions are rejected`() {
+        startNettyServer(isH2cEnabled = true)
+        assertRejectedAndClosed(chunkedRequest(chunkCount = 1_000, chunkSize = 1, extension = ";x=${"y".repeat(200)}"))
+    }
+
+    @Test
+    fun `h2c prior knowledge connections still reach the HTTP 2 codec`() {
+        startNettyServer(isH2cEnabled = true)
         openSocket().use { socket ->
-            socket.getOutputStream().write(chunkedRequest(chunkCount = 20_000, chunkSize = 1))
-            val input = BufferedInputStream(socket.getInputStream())
-            val status = try {
-                input.readResponse().status
-            } catch (_: IOException) {
-                null
-            } catch (_: IllegalStateException) {
-                null
-            }
-            assertTrue(status == null || status == 400, "Expected 400 or a closed connection, got $status")
-            assertTrue(input.isClosedByPeer(), "Expected the server to close the connection")
+            val emptySettingsFrame = byteArrayOf(0, 0, 0, SETTINGS_FRAME_TYPE, 0, 0, 0, 0, 0)
+            socket.getOutputStream().write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toByteArray(Charsets.US_ASCII))
+            socket.getOutputStream().write(emptySettingsFrame)
+
+            val frameHeader = ByteArray(9).also { DataInputStream(socket.getInputStream()).readFully(it) }
+            assertEquals(SETTINGS_FRAME_TYPE, frameHeader[3])
         }
     }
 
     @Test
     fun `chunked body with small chunks is accepted`() {
+        startNettyServer()
         openSocket().use { socket ->
             socket.getOutputStream().write(chunkedRequest(chunkCount = 20_000, chunkSize = 32))
             val response = BufferedInputStream(socket.getInputStream()).readResponse()
@@ -89,16 +108,18 @@ class NettyBodyFloodTest : EngineTestBase<NettyApplicationEngine, NettyApplicati
 
     @Test
     fun `chunked body with a few one byte chunks is accepted`() {
+        startNettyServer(isH2cEnabled = true)
         openSocket().use { socket ->
-            socket.getOutputStream().write(chunkedRequest(chunkCount = 4_000, chunkSize = 1))
+            socket.getOutputStream().write(chunkedRequest(chunkCount = 1_000, chunkSize = 1))
             val response = BufferedInputStream(socket.getInputStream()).readResponse()
             assertEquals(200, response.status)
-            assertEquals("4000", response.body.decodeToString())
+            assertEquals("1000", response.body.decodeToString())
         }
     }
 
     @Test
     fun `file responses keep the connection usable for pipelined requests`() {
+        startNettyServer()
         openSocket().use { socket ->
             val requests = "GET /file HTTP/1.1\r\nHost: $HOST\r\n\r\n".repeat(2) +
                 "GET / HTTP/1.1\r\nHost: $HOST\r\n\r\n"
@@ -112,6 +133,26 @@ class NettyBodyFloodTest : EngineTestBase<NettyApplicationEngine, NettyApplicati
             val textResponse = input.readResponse()
             assertEquals(200, textResponse.status)
             assertEquals("ok", textResponse.body.decodeToString())
+        }
+    }
+
+    private fun assertRejectedAndClosed(request: ByteArray) {
+        openSocket().use { socket ->
+            try {
+                socket.getOutputStream().write(request)
+            } catch (_: IOException) {
+                // the server may stop reading and close before the whole request is written
+            }
+            val input = BufferedInputStream(socket.getInputStream())
+            val status = try {
+                input.readResponse().status
+            } catch (_: IOException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            }
+            assertTrue(status == null || status == 400, "Expected 400 or a closed connection, got $status")
+            assertTrue(input.isClosedByPeer(), "Expected the server to close the connection")
         }
     }
 
@@ -130,11 +171,12 @@ class NettyBodyFloodTest : EngineTestBase<NettyApplicationEngine, NettyApplicati
         return socket
     }
 
-    private fun chunkedRequest(chunkCount: Int, chunkSize: Int): ByteArray {
+    private fun chunkedRequest(chunkCount: Int, chunkSize: Int, extension: String = ""): ByteArray {
         val output = ByteArrayOutputStream()
         val head = "POST /echo HTTP/1.1\r\nHost: $HOST\r\nTransfer-Encoding: chunked\r\n\r\n"
         output.write(head.toByteArray(Charsets.US_ASCII))
-        val chunk = "${chunkSize.toString(16)}\r\n${"A".repeat(chunkSize)}\r\n".toByteArray(Charsets.US_ASCII)
+        val chunkLine = "${chunkSize.toString(16)}$extension"
+        val chunk = "$chunkLine\r\n${"A".repeat(chunkSize)}\r\n".toByteArray(Charsets.US_ASCII)
         repeat(chunkCount) { output.write(chunk) }
         output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
         return output.toByteArray()
@@ -165,5 +207,6 @@ class NettyBodyFloodTest : EngineTestBase<NettyApplicationEngine, NettyApplicati
 
     private companion object {
         private const val HOST = "127.0.0.1"
+        private const val SETTINGS_FRAME_TYPE: Byte = 4
     }
 }

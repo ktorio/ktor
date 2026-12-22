@@ -82,6 +82,7 @@ public interface DefaultWebSocketSession : WebSocketSession {
  * @param pingIntervalMillis interval between pings or [PINGER_DISABLED] to disable.
  * @param timeoutMillis timeout for pings.
  */
+@OptIn(InternalAPI::class)
 public fun DefaultWebSocketSession(
     session: WebSocketSession,
     pingIntervalMillis: Long = PINGER_DISABLED,
@@ -107,6 +108,7 @@ public fun DefaultWebSocketSession(
  * @param timeoutMillis timeout for pings.
  * @param channelsConfig configuration for the I/O frame channels.
  */
+@OptIn(InternalAPI::class)
 public fun DefaultWebSocketSession(
     session: WebSocketSession,
     pingIntervalMillis: Long = PINGER_DISABLED,
@@ -120,6 +122,36 @@ public fun DefaultWebSocketSession(
         timeoutMillis,
         incomingFramesConfig = channelsConfig.incoming,
         outgoingFramesConfig = channelsConfig.outgoing,
+    )
+}
+
+/**
+ * Creates [DefaultWebSocketSession] from a session whose fragmented message reassembly draws on [fragmentBudget].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession)
+ *
+ * @param session raw [WebSocketSession] to wrap.
+ * @param pingIntervalMillis interval between pings or [PINGER_DISABLED] to disable.
+ * @param timeoutMillis timeout for pings.
+ * @param channelsConfig configuration for the I/O frame channels.
+ * @param fragmentBudget budget shared with other sessions for buffering partially received fragmented messages.
+ */
+@InternalAPI
+public fun DefaultWebSocketSession(
+    session: WebSocketSession,
+    pingIntervalMillis: Long,
+    timeoutMillis: Long,
+    channelsConfig: WebSocketChannelsConfig,
+    fragmentBudget: WebSocketFragmentBudget,
+): DefaultWebSocketSession {
+    require(session !is DefaultWebSocketSession) { "Cannot wrap other DefaultWebSocketSession" }
+    return DefaultWebSocketSessionImpl(
+        session,
+        pingIntervalMillis,
+        timeoutMillis,
+        incomingFramesConfig = channelsConfig.incoming,
+        outgoingFramesConfig = channelsConfig.outgoing,
+        fragmentBudget,
     )
 }
 
@@ -143,6 +175,7 @@ internal class DefaultWebSocketSessionImpl(
     timeoutMillis: Long,
     incomingFramesConfig: ChannelConfig,
     outgoingFramesConfig: ChannelConfig,
+    private val fragmentBudget: WebSocketFragmentBudget? = null,
 ) : DefaultWebSocketSession, WebSocketSession {
     private val pinger = atomic<SendChannel<Frame.Pong>?>(null)
     private val closeReasonRef = CompletableDeferred<CloseReason>()
@@ -254,6 +287,7 @@ internal class DefaultWebSocketSessionImpl(
     ) {
         var firstFrame: Frame? = null
         var frameBody: Sink? = null
+        var reservedFragmentBytes = 0L
         var closeFramePresented = false
         try {
             @OptIn(DelicateCoroutinesApi::class)
@@ -270,42 +304,52 @@ internal class DefaultWebSocketSessionImpl(
 
                     is Frame.Pong -> pinger.value?.send(frame)
 
-                    is Frame.Ping -> ponger.send(frame)
+                    is Frame.Ping -> {
+                        val result = ponger.trySend(frame)
+                        if (result.isFailure && !result.isClosed) {
+                            throw ProtocolViolationException("too many unanswered pings")
+                        }
+                    }
 
                     else -> {
                         checkReservedBits(frame)
                         // check max message size only if the raw session is not checking it
                         if (!raw.checksMaxMessageSize()) checkMaxFrameSize(frameBody, frame)
 
-                        if (!frame.fin) {
-                            if (firstFrame == null) {
-                                firstFrame = frame
-                            }
-                            if (frameBody == null) {
-                                frameBody = BytePacketBuilder()
-                            }
-
-                            frameBody.writeFully(frame.data)
-                            return@consumeEach
-                        }
-
-                        if (firstFrame == null) {
+                        if (firstFrame == null && frame.fin) {
                             filtered.send(processIncomingExtensions(frame))
                             return@consumeEach
                         }
 
-                        frameBody!!.writeFully(frame.data)
+                        val body = frameBody ?: BytePacketBuilder().also { frameBody = it }
+                        reserveFragmentBytes(body, frame.data.size)
+                        reservedFragmentBytes += frame.data.size
+                        body.writeFully(frame.data)
+
+                        if (!frame.fin) {
+                            if (firstFrame == null) {
+                                firstFrame = frame
+                            }
+                            return@consumeEach
+                        }
+
+                        val messageStart = checkNotNull(firstFrame) { "A fragmented message has no first frame" }
                         val defragmented = Frame.byType(
                             fin = true,
-                            firstFrame.frameType,
-                            frameBody.build().readByteArray(),
-                            firstFrame.rsv1,
-                            firstFrame.rsv2,
-                            firstFrame.rsv3
+                            messageStart.frameType,
+                            body.build().readByteArray(),
+                            messageStart.rsv1,
+                            messageStart.rsv2,
+                            messageStart.rsv3
                         )
 
                         firstFrame = null
-                        filtered.send(processIncomingExtensions(defragmented))
+                        try {
+                            filtered.send(processIncomingExtensions(defragmented))
+                        } finally {
+                            fragmentBudget?.release(reservedFragmentBytes)
+                            reservedFragmentBytes = 0
+                        }
                     }
                 }
             }
@@ -316,6 +360,7 @@ internal class DefaultWebSocketSessionImpl(
         } finally {
             ponger.close()
             frameBody?.close()
+            fragmentBudget?.release(reservedFragmentBytes)
             filtered.close()
 
             if (!closeFramePresented) {
@@ -425,6 +470,17 @@ internal class DefaultWebSocketSessionImpl(
             close(CloseReason(CloseReason.Codes.TOO_BIG, "Frame is too big: $size. Max size is $maxFrameSize"))
             throw FrameTooBigException(size.toLong())
         }
+    }
+
+    private suspend fun reserveFragmentBytes(packet: Sink, size: Int) {
+        val budget = fragmentBudget ?: return
+        if (budget.tryReserve(size.toLong())) return
+
+        val messageSize = packet.size + size
+        packet.close()
+        val message = "Not enough memory to buffer a fragmented message of $messageSize bytes, try again later"
+        close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, message))
+        throw FrameTooBigException(messageSize.toLong())
     }
 
     /**

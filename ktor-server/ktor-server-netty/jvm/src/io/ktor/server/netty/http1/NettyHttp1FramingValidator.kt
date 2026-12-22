@@ -8,8 +8,8 @@ import io.ktor.http.*
 import io.ktor.server.netty.*
 import io.ktor.utils.io.*
 import io.netty.buffer.ByteBuf
+import io.netty.channel.ChannelDuplexHandler
 import io.netty.channel.ChannelHandlerContext
-import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.channel.socket.SocketChannel
 import io.netty.util.ReferenceCountUtil
 import java.util.concurrent.TimeUnit
@@ -22,10 +22,16 @@ import java.util.concurrent.TimeUnit
  * obsolete line folding (§5.1), unsupported `Transfer-Encoding` values (§6.1), and malformed chunk sizes,
  * chunk extensions and chunk terminators (§7.1, §7.1.1).
  *
+ * It also rejects chunked bodies whose framing costs far more to decode than the data they carry: many tiny chunks,
+ * or chunk lines padded with extensions. Such a connection stops being read, so the flood is never decoded.
+ *
  * The handler passes bytes through untouched. On a violation it drops the offending data, answers `400` and
- * closes the connection. Validation stops after a request that switches protocols (`Upgrade`, `CONNECT`).
+ * closes the connection. Validation stops after a request that switches protocols (`Upgrade`, `CONNECT`), and,
+ * when [isHttp2PrefaceAllowed] is set, after the HTTP/2 connection preface (RFC 9113 §3.4).
  */
-internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
+internal class NettyHttp1FramingValidator(
+    private val isHttp2PrefaceAllowed: Boolean = false
+) : ChannelDuplexHandler() {
     private enum class State {
         HEAD_START,
         REQUEST_METHOD,
@@ -81,6 +87,13 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
     private var remaining = 0L
     private var chunkSize = 0L
     private var chunkSizeDigits = 0
+    private var chunkLineLength = 0
+    private var requestChunkCount = 0
+    private var requestChunkBytes = 0L
+    private var chunkOverheadBytes = 0L
+    private var isChunkFloodDetected = false
+    private var isReadSuspended = false
+    private var prefaceIndex = if (isHttp2PrefaceAllowed) 0 else PREFACE_MISMATCH
 
     // trailer parsing
     private var trailerLineLength = 0
@@ -93,7 +106,7 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
             state == State.REJECTED -> {
                 // keep draining so that closing the socket does not reset the connection and lose the 400
                 ReferenceCountUtil.release(msg)
-                ctx.read()
+                if (!isReadSuspended) ctx.read()
             }
 
             validate(msg) -> ctx.fireChannelRead(msg)
@@ -101,6 +114,10 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
             else -> {
                 state = State.REJECTED
                 ReferenceCountUtil.release(msg)
+                if (isChunkFloodDetected) {
+                    isReadSuspended = true
+                    ctx.channel().config().isAutoRead = false
+                }
                 // This handler sits before the HTTP codec, so the response has to be written as raw bytes.
                 val response = ctx.alloc().buffer(BAD_REQUEST_RESPONSE.size).writeBytes(BAD_REQUEST_RESPONSE)
                 // Half-close and let the client read the response before the connection is closed. Closing right away
@@ -110,9 +127,14 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
                     (channel as? SocketChannel)?.shutdownOutput()
                 }
                 ctx.executor().schedule({ ctx.close() }, REJECT_CLOSE_DELAY_SECONDS, TimeUnit.SECONDS)
-                ctx.read()
+                if (!isReadSuspended) ctx.read()
             }
         }
+    }
+
+    override fun read(ctx: ChannelHandlerContext) {
+        if (isReadSuspended) return
+        ctx.read()
     }
 
     /** Returns `false` if the bytes in [buf] violate the framing rules. Does not change the reader index. */
@@ -130,9 +152,37 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
                 }
                 continue
             }
-            if (!consume(buf.getByte(index++).toInt() and 0xFF)) return false
+            val b = buf.getByte(index++).toInt() and 0xFF
+            if (prefaceIndex != PREFACE_MISMATCH && matchesPreface(b)) {
+                state = State.PASS_THROUGH
+                return true
+            }
+            if (state in CHUNK_LINE_STATES) chunkLineLength++
+            if (!consume(b)) return false
         }
         return true
+    }
+
+    private fun matchesPreface(b: Int): Boolean {
+        if (HTTP2_PREFACE[prefaceIndex].toInt() != b) {
+            prefaceIndex = PREFACE_MISMATCH
+            return false
+        }
+        prefaceIndex++
+        return prefaceIndex == HTTP2_PREFACE.size
+    }
+
+    private fun isChunkFlood(): Boolean {
+        requestChunkCount++
+        requestChunkBytes += chunkSize
+        val overhead = chunkOverheadBytes + chunkLineLength + CRLF_LENGTH - CHUNK_OVERHEAD_ALLOWANCE - 2 * chunkSize
+        chunkOverheadBytes = maxOf(0L, overhead)
+        chunkLineLength = 0
+
+        val minimumBytes = requestChunkCount.toLong() * MIN_AVERAGE_CHUNK_BYTES
+        val isTinyChunkFlood = requestChunkCount > TINY_CHUNK_ALLOWANCE && requestChunkBytes < minimumBytes
+        isChunkFloodDetected = isTinyChunkFlood || chunkOverheadBytes > MAX_CHUNK_OVERHEAD_BYTES
+        return isChunkFloodDetected
     }
 
     private fun consume(b: Int): Boolean = when (state) {
@@ -154,6 +204,7 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
                 trailerAfterCr = false
                 state = State.TRAILERS
             } else {
+                if (isChunkFlood()) return false
                 remaining = chunkSize
                 state = State.CHUNK_DATA
             }
@@ -200,6 +251,7 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
         State.CHUNK_DATA_LF -> b == LF && run {
             chunkSize = 0
             chunkSizeDigits = 0
+            chunkLineLength = 0
             state = State.CHUNK_SIZE
             true
         }
@@ -438,6 +490,10 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
             chunked -> {
                 chunkSize = 0
                 chunkSizeDigits = 0
+                chunkLineLength = 0
+                requestChunkCount = 0
+                requestChunkBytes = 0
+                chunkOverheadBytes = 0
                 state = State.CHUNK_SIZE
             }
 
@@ -486,6 +542,23 @@ internal class NettyHttp1FramingValidator : ChannelInboundHandlerAdapter() {
         const val MAX_HEAD_LINE_LENGTH = 64 * 1024
         const val MAX_CHUNK_SIZE_DIGITS = 15
         const val REJECT_CLOSE_DELAY_SECONDS = 1L
+        const val TINY_CHUNK_ALLOWANCE = 1024
+        const val MIN_AVERAGE_CHUNK_BYTES = 16L
+        const val CRLF_LENGTH = 2
+        const val CHUNK_OVERHEAD_ALLOWANCE = 16
+        const val MAX_CHUNK_OVERHEAD_BYTES = 16 * 1024L
+        const val PREFACE_MISMATCH = -1
+        val HTTP2_PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toByteArray(Charsets.US_ASCII)
+        val CHUNK_LINE_STATES: Set<State> = setOf(
+            State.CHUNK_SIZE,
+            State.EXT_NAME_START,
+            State.EXT_NAME,
+            State.EXT_VALUE_START,
+            State.EXT_VALUE_TOKEN,
+            State.EXT_QUOTED,
+            State.EXT_QUOTED_ESCAPE,
+            State.EXT_AFTER_QUOTED
+        )
         val BAD_REQUEST_RESPONSE =
             "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII)
         const val CONTENT_LENGTH = "content-length"

@@ -198,12 +198,14 @@ private fun Route.webSocketProtocol(protocol: String?, block: Route.() -> Unit) 
 @OptIn(InternalAPI::class)
 private suspend fun WebSocketServerSession.proceedWebSocket(handler: suspend DefaultWebSocketServerSession.() -> Unit) {
     val webSockets = application.plugin(WebSockets)
+    val fragmentBudget = application.attributes[FragmentBudgetKey]
 
     val session = DefaultWebSocketSession(
         this,
         webSockets.pingIntervalMillis,
         webSockets.timeoutMillis,
         webSockets.channelsConfig,
+        fragmentBudget,
     ).apply {
         val extensions = call.attributes[WebSockets.EXTENSIONS_KEY]
         start(extensions)
@@ -236,6 +238,12 @@ private suspend fun DefaultWebSocketSession.handleServerSession(
     } catch (io: ChannelIOException) {
         // don't log I/O exceptions
         throw io
+    } catch (cause: FrameTooBigException) {
+        LOGGER.debug("WebSocket session for ${call.request.path()} received a frame over the size limit", cause)
+        throw cause
+    } catch (cause: ProtocolViolationException) {
+        LOGGER.debug("WebSocket session for ${call.request.path()} received an illegal frame", cause)
+        throw cause
     } catch (cause: Throwable) {
         call.application.log.error("Websocket handler failed", cause)
         throw cause

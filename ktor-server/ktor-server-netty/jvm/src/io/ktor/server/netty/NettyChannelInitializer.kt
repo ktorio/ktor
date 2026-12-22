@@ -444,6 +444,7 @@ public class NettyChannelInitializer internal constructor(
                 )
 
                 addHttp2TimeoutHandlers(pipeline, handler)
+                pipeline.addLast("framingValidator", NettyHttp1FramingValidator(isHttp2PrefaceAllowed = true))
                 pipeline.addLast("cleartextUpgradeHandler", cleartextHttp2ServerUpgradeHandler)
                 // Swallow connection-level Http2Frame messages (e.g. SETTINGS, PING, GOAWAY) once the
                 // connection has been upgraded to HTTP/2 and the multiplex codec is forwarding them down

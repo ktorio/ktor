@@ -86,6 +86,7 @@ public final class io/ktor/websocket/DefaultWebSocketSessionKt {
 	public static final field PINGER_DISABLED J
 	public static final fun DefaultWebSocketSession (Lio/ktor/websocket/WebSocketSession;JJ)Lio/ktor/websocket/DefaultWebSocketSession;
 	public static final fun DefaultWebSocketSession (Lio/ktor/websocket/WebSocketSession;JJLio/ktor/websocket/WebSocketChannelsConfig;)Lio/ktor/websocket/DefaultWebSocketSession;
+	public static final fun DefaultWebSocketSession (Lio/ktor/websocket/WebSocketSession;JJLio/ktor/websocket/WebSocketChannelsConfig;Lio/ktor/websocket/WebSocketFragmentBudget;)Lio/ktor/websocket/DefaultWebSocketSession;
 	public static synthetic fun DefaultWebSocketSession$default (Lio/ktor/websocket/WebSocketSession;JJILjava/lang/Object;)Lio/ktor/websocket/DefaultWebSocketSession;
 	public static synthetic fun DefaultWebSocketSession$default (Lio/ktor/websocket/WebSocketSession;JJLio/ktor/websocket/WebSocketChannelsConfig;ILjava/lang/Object;)Lio/ktor/websocket/DefaultWebSocketSession;
 	public static final fun getPingInterval (Lio/ktor/websocket/DefaultWebSocketSession;)Lkotlin/time/Duration;
@@ -339,6 +340,14 @@ public final class io/ktor/websocket/WebSocketExtensionsConfig {
 	public final fun build ()Ljava/util/List;
 	public final fun install (Lio/ktor/websocket/WebSocketExtensionFactory;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun install$default (Lio/ktor/websocket/WebSocketExtensionsConfig;Lio/ktor/websocket/WebSocketExtensionFactory;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+}
+
+public final class io/ktor/websocket/WebSocketFragmentBudget {
+	public fun <init> (J)V
+	public final fun getLimitBytes ()J
+	public final fun getReservedBytes ()J
+	public final fun release (J)V
+	public final fun tryReserve (J)Z
 }
 
 public final class io/ktor/websocket/WebSocketReader : kotlinx/coroutines/CoroutineScope {

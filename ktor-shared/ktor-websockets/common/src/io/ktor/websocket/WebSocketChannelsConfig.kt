@@ -126,8 +126,8 @@ public fun <T> Channel.Factory.from(config: ChannelConfig): Channel<T> = with(co
  * Configuration for incoming and outgoing WebSocket frame channels.
  *
  * Use this to control backpressure behavior by limiting channel capacities
- * and specifying overflow strategies. Both channels default to 64 frames with `SUSPEND`; use [UNLIMITED]
- * to restore unbounded queues.
+ * and specifying overflow strategies. Both channels are unbounded unless configured; the server `WebSockets`
+ * plugin bounds them to 64 frames with `SUSPEND` by default.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketChannelsConfig)
  */
@@ -137,20 +137,14 @@ public class WebSocketChannelsConfig @InternalAPI public constructor() {
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketChannelsConfig.incoming)
      */
-    public var incoming: ChannelConfig = ChannelConfig(
-        capacity = DEFAULT_FRAME_CHANNEL_CAPACITY,
-        onOverflow = ChannelOverflow.SUSPEND
-    )
+    public var incoming: ChannelConfig = ChannelConfig.UNLIMITED
 
     /**
      * Configuration for the outgoing channel.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.WebSocketChannelsConfig.outgoing)
      */
-    public var outgoing: ChannelConfig = ChannelConfig(
-        capacity = DEFAULT_FRAME_CHANNEL_CAPACITY,
-        onOverflow = ChannelOverflow.SUSPEND
-    )
+    public var outgoing: ChannelConfig = ChannelConfig.UNLIMITED
 
     /**
      * A configuration with unlimited buffer.
@@ -168,8 +162,6 @@ public class WebSocketChannelsConfig @InternalAPI public constructor() {
         ChannelConfig(capacity, onOverflow)
 
     public companion object {
-        private const val DEFAULT_FRAME_CHANNEL_CAPACITY = 64
-
         @OptIn(InternalAPI::class)
         internal val DEFAULT: WebSocketChannelsConfig = WebSocketChannelsConfig()
 
