@@ -53,6 +53,18 @@ class ParserTest {
     }
 
     @Test
+    fun `unsigned frame length high bit is rejected before body parsing`() {
+        val buffer = bufferOf("0x82 0x7f 0x80 0x00 0x00 0x00 0x00 0x00 0x00 0x00")
+
+        val exception = assertFailsWith<FrameTooBigException> {
+            FrameParser().frame(buffer)
+        }
+
+        assertEquals(Long.MAX_VALUE, exception.frameSize)
+        assertFalse(buffer.hasRemaining())
+    }
+
+    @Test
     fun testParserMasking() {
         val buffer = bufferOf("0x81 0x85 0x37 0xfa 0x21 0x3d 0x7f 0x9f 0x4d 0x51 0x58")
         val parser = FrameParser()

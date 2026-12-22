@@ -109,11 +109,11 @@ class NettyReadRequestTimeoutTest :
                 "Expected 408 response, but got:\n$response"
             )
             assertTrue(
-                response.contains("Content-Length: 0"),
+                response.contains("Content-Length: 0", ignoreCase = true),
                 "Expected zero-length response, but got:\n$response"
             )
             assertTrue(
-                response.contains("Connection: close"),
+                response.contains("Connection: close", ignoreCase = true),
                 "Expected connection close header, but got:\n$response"
             )
             assertTrue(reader.isClosedForRead)

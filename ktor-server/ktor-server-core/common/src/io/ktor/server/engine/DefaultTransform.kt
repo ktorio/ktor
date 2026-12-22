@@ -40,6 +40,7 @@ public fun ApplicationSendPipeline.installDefaultTransformations() {
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.installDefaultTransformations)
  */
+@OptIn(ExperimentalKtorApi::class)
 public fun ApplicationReceivePipeline.installDefaultTransformations() {
     intercept(ApplicationReceivePipeline.Transform) { body ->
         val channel = body as? ByteReadChannel ?: return@intercept
@@ -47,7 +48,7 @@ public fun ApplicationReceivePipeline.installDefaultTransformations() {
         val transformed: Any? = when (call.receiveType.type) {
             ByteReadChannel::class -> null
 
-            ByteArray::class -> channel.toByteArray()
+            ByteArray::class -> readBufferedBody(channel).readByteArray()
 
             MultiPartData::class -> multiPartData(channel)
 
@@ -55,13 +56,18 @@ public fun ApplicationReceivePipeline.installDefaultTransformations() {
                 val contentType = withContentType(call) { call.request.contentType() }
                 when {
                     contentType.match(ContentType.Application.FormUrlEncoded) -> {
-                        val string = channel.readText(charset = call.request.contentCharset() ?: Charsets.UTF_8)
+                        val string = readBufferedBody(channel).readText(
+                            charset = call.request.contentCharset() ?: Charsets.UTF_8
+                        )
                         parseQueryString(string)
                     }
 
                     contentType.match(ContentType.MultiPart.FormData) -> {
                         Parameters.build {
-                            multiPartData(channel).forEachPart { part ->
+                            multiPartData(
+                                channel,
+                                maxBufferedRequestBodySize = call.maxBufferedRequestBodySize
+                            ).forEachPart { part ->
                                 if (part is PartData.FormItem) {
                                     part.name?.let { partName ->
                                         append(partName, part.value)
@@ -95,7 +101,7 @@ public fun ApplicationReceivePipeline.installDefaultTransformations() {
         val channel = body as? ByteReadChannel ?: return@intercept
         if (call.receiveType.type != String::class) return@intercept
         val charset = withContentType(call) { call.request.contentCharset() } ?: Charsets.UTF_8
-        val text = channel.readText(charset)
+        val text = readBufferedBody(channel).readText(charset)
         proceedWith(text)
     }
 }
@@ -104,8 +110,11 @@ internal expect suspend fun PipelineContext<Any, PipelineCall>.defaultPlatformTr
     query: Any
 ): Any?
 
-@OptIn(InternalAPI::class)
-internal fun PipelineContext<*, PipelineCall>.multiPartData(rc: ByteReadChannel): MultiPartData {
+@OptIn(InternalAPI::class, ExperimentalKtorApi::class)
+internal fun PipelineContext<*, PipelineCall>.multiPartData(
+    rc: ByteReadChannel,
+    maxBufferedRequestBodySize: Long = Long.MAX_VALUE
+): MultiPartData {
     val contentType = call.request.header(HttpHeaders.ContentType)
         ?: throw UnsupportedMediaTypeException(null)
 
@@ -117,12 +126,30 @@ internal fun PipelineContext<*, PipelineCall>.multiPartData(rc: ByteReadChannel)
             rc,
             contentType,
             contentLength,
-            formFieldLimit = call.formFieldLimit
+            formFieldLimit = call.formFieldLimit,
+            maxPartCount = call.maxPartCount,
+            maxTotalSize = maxBufferedRequestBodySize
         )
     } catch (_: UnsupportedMediaTypeExceptionCIO) {
         throw UnsupportedMediaTypeException(ContentType.parse(contentType))
     }
 }
+
+@OptIn(ExperimentalKtorApi::class)
+private suspend fun PipelineContext<*, PipelineCall>.readBufferedBody(channel: ByteReadChannel): kotlinx.io.Buffer {
+    val sizeLimit = call.maxBufferedRequestBodySize
+    if (!isEnabledBufferedBodyLimit(sizeLimit)) return channel.readBuffer()
+
+    val buffer = channel.readBuffer(sizeLimit + 1)
+    if (buffer.size > sizeLimit) {
+        buffer.clear()
+        throw PayloadTooLargeException(sizeLimit)
+    }
+    return buffer
+}
+
+private fun isEnabledBufferedBodyLimit(sizeLimit: Long): Boolean =
+    sizeLimit > 0 && sizeLimit != Int.MAX_VALUE.toLong() && sizeLimit < Long.MAX_VALUE
 
 internal inline fun <R> withContentType(call: PipelineCall, block: () -> R): R = try {
     block()

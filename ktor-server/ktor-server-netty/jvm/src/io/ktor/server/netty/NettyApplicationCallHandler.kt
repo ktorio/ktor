@@ -7,10 +7,10 @@ package io.ktor.server.netty
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.netty.http1.*
-import io.ktor.utils.io.*
 import io.netty.channel.ChannelFutureListener
 import io.netty.channel.ChannelHandlerContext
 import io.netty.handler.codec.http.DefaultFullHttpResponse
+import io.netty.handler.codec.http.HttpHeaderNames
 import io.netty.handler.codec.http.HttpResponseStatus
 import io.netty.handler.codec.http.HttpVersion
 import kotlinx.coroutines.CoroutineName
@@ -35,38 +35,30 @@ internal fun NettyHttp1ApplicationRequest.isValid(): Boolean {
 
 internal fun ChannelHandlerContext.respond400BadRequestHttp1(activeCalls: Collection<NettyHttp1ApplicationCall>) {
     activeCalls.forEach { it.response.markAsSent() }
-    val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.BAD_REQUEST)
-    response.headers().add(HttpHeaders.ContentLength, "0")
-    response.headers().add(HttpHeaders.Connection, "close")
-    writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
+    writeAndFlush(BAD_REQUEST_RESPONSE.copy()).addListener(ChannelFutureListener.CLOSE)
+}
+
+internal fun ChannelHandlerContext.respond400BadRequestHttp1() {
+    writeAndFlush(BAD_REQUEST_RESPONSE.copy()).addListener(ChannelFutureListener.CLOSE)
 }
 
 internal fun ChannelHandlerContext.respond408RequestTimeoutHttp1(activeCalls: Collection<NettyHttp1ApplicationCall>) {
     // markAsSent() is required here: the call's engine pipeline may still be running and can reach
     // NettyApplicationCall.finish() -> ensureResponseSent() after this raw 408 is written
     activeCalls.forEach { it.response.markAsSent() }
-    val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.REQUEST_TIMEOUT)
-    response.headers().add(HttpHeaders.ContentLength, "0")
-    response.headers().add(HttpHeaders.Connection, "close")
-    writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
+    writeAndFlush(REQUEST_TIMEOUT_RESPONSE.copy()).addListener(ChannelFutureListener.CLOSE)
+}
+
+internal fun ChannelHandlerContext.respond431RequestHeaderFieldsTooLargeHttp1(
+    activeCalls: Collection<NettyHttp1ApplicationCall>
+) {
+    activeCalls.forEach { it.response.markAsSent() }
+    writeAndFlush(REQUEST_HEADER_FIELDS_TOO_LARGE_RESPONSE.copy()).addListener(ChannelFutureListener.CLOSE)
 }
 
 internal fun NettyHttp1ApplicationCall.respondError400BadRequest() {
     logCause()
-
-    val causeMessage = failureCause?.message?.toByteArray(charset = Charsets.UTF_8)
-    val content = if (causeMessage != null) ByteReadChannel(causeMessage) else ByteReadChannel.Empty
-    val contentLength = causeMessage?.size ?: 0
-
-    response.status(HttpStatusCode.BadRequest)
-    response.headers.append(HttpHeaders.ContentLength, contentLength.toString(), safeOnly = false)
-    if (contentLength > 0) {
-        response.headers.append(HttpHeaders.ContentType, "text/plain; charset=utf-8", safeOnly = false)
-    }
-    response.headers.append(HttpHeaders.Connection, "close", safeOnly = false)
-    response.sendResponse(chunked = false, content)
-    response.markAsSent()
-    finish()
+    context.respond400BadRequestHttp1(listOf(this))
 }
 
 private fun NettyHttp1ApplicationCall.logCause() {
@@ -78,3 +70,15 @@ private fun NettyHttp1ApplicationCall.logCause() {
 
 private val NettyHttp1ApplicationCall.failureCause: Throwable?
     get() = httpRequest.decoderResult()?.cause()
+
+private val BAD_REQUEST_RESPONSE = createErrorResponse(HttpResponseStatus.BAD_REQUEST)
+private val REQUEST_TIMEOUT_RESPONSE = createErrorResponse(HttpResponseStatus.REQUEST_TIMEOUT)
+private val REQUEST_HEADER_FIELDS_TOO_LARGE_RESPONSE =
+    createErrorResponse(HttpResponseStatus.REQUEST_HEADER_FIELDS_TOO_LARGE)
+
+private fun createErrorResponse(status: HttpResponseStatus): DefaultFullHttpResponse {
+    val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status)
+    response.headers().set(HttpHeaderNames.CONTENT_LENGTH, 0)
+    response.headers().set(HttpHeaderNames.CONNECTION, "close")
+    return response
+}

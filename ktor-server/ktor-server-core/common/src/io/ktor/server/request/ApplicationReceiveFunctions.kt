@@ -18,9 +18,15 @@ import io.ktor.utils.io.core.*
 import kotlin.reflect.KClass
 
 private val FORM_FIELD_LIMIT = AttributeKey<Long>("FormFieldLimit")
+private val MAX_BUFFERED_REQUEST_BODY_SIZE = AttributeKey<Long>(
+    "ktor.server.request.maxBufferedRequestBodySize",
+    typeInfo<Long>()
+)
 
 @PublishedApi
 internal expect val DEFAULT_FORM_FIELD_LIMIT: Long
+
+internal expect val DEFAULT_MAX_BUFFERED_REQUEST_BODY_SIZE: Long
 
 /**
  * A pipeline for processing incoming content.
@@ -249,6 +255,36 @@ public var ApplicationCall.formFieldLimit: Long
     set(value) {
         attributes.put(FORM_FIELD_LIMIT, value)
     }
+
+/**
+ * Maximum number of request body bytes buffered by in-memory receive transformations.
+ * The default is 50 MiB and can be overridden with the `io.ktor.server.request.maxBufferedRequestBodySize`
+ * system property or `ktor.deployment.maxBufferedRequestBodySize`. Set to `0` or [Int.MAX_VALUE] to disable it.
+ * Streaming through [ApplicationCall.receiveChannel] is not limited by this property.
+ * In-memory receive operations throw [PayloadTooLargeException] when the limit is exceeded.
+ *
+ * @throws IllegalArgumentException if set to a negative number.
+ */
+@ExperimentalKtorApi
+public var ApplicationCall.maxBufferedRequestBodySize: Long
+    get() = attributes.getOrNull(MAX_BUFFERED_REQUEST_BODY_SIZE)
+        ?: application.environment.config.propertyOrNull("ktor.deployment.maxBufferedRequestBodySize")
+            ?.getString()?.toLong()?.also { require(it >= 0) }
+        ?: DEFAULT_MAX_BUFFERED_REQUEST_BODY_SIZE
+    set(value) {
+        require(value >= 0)
+        attributes.put(MAX_BUFFERED_REQUEST_BODY_SIZE, value)
+    }
+
+internal val ApplicationCall.maxPartCount: Int
+    get() {
+        val configuredMaxPartCount = application.environment.config
+            .propertyOrNull("ktor.deployment.maxPartCount")?.getString()?.takeIf { it.isNotBlank() }?.toInt()
+        require(configuredMaxPartCount == null || configuredMaxPartCount >= 0)
+        return configuredMaxPartCount ?: DEFAULT_MAX_PART_COUNT
+    }
+
+private const val DEFAULT_MAX_PART_COUNT = 1_000
 
 /**
  * Receives multipart data for this call.

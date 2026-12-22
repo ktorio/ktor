@@ -52,7 +52,7 @@ internal fun CoroutineScope.pinger(
 ): SendChannel<Frame.Pong> {
     val actorJob = Job()
 
-    val channel = Channel<Frame.Pong>(Channel.UNLIMITED)
+    val channel = createPongChannel()
 
     launch(actorJob + PingerCoroutineName) {
         LOGGER.trace {
@@ -113,3 +113,8 @@ internal fun CoroutineScope.pinger(
 
     return channel
 }
+
+internal fun createPongChannel(): Channel<Frame.Pong> =
+    Channel(capacity = PONG_CHANNEL_CAPACITY, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+private const val PONG_CHANNEL_CAPACITY = 8

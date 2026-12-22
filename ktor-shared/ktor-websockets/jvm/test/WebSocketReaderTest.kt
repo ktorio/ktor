@@ -74,6 +74,28 @@ class WebSocketReaderTest {
     }
 
     @Test
+    fun `declared frame size is rejected before the body is available`() = runBlockingWithTimeout {
+        val maxFrameSize = 16 * 1024 * 1024L
+        val declaredFrameSize = maxFrameSize + 1
+        val header = ByteBuffer.allocate(10)
+            .put(0x82.toByte())
+            .put(0x7f.toByte())
+            .putLong(declaredFrameSize)
+            .array()
+        val channel = ByteChannel(true)
+        val reader = WebSocketReader(channel, coroutineContext, maxFrameSize)
+        channel.writeFully(header)
+        channel.flush()
+
+        val exception = assertFailsWith<FrameTooBigException> {
+            reader.incoming.receive()
+        }
+
+        assertEquals(declaredFrameSize, exception.frameSize)
+        channel.close()
+    }
+
+    @Test
     fun `empty frame followed by another frame is received`() = runBlockingWithTimeout {
         val channel = ByteChannel(true)
         val reader = WebSocketReader(channel, coroutineContext, Long.MAX_VALUE)

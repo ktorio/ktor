@@ -8,9 +8,15 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.http1.*
 import io.ktor.server.netty.http2.*
+import io.netty.buffer.ByteBuf
+import io.netty.buffer.ByteBufHolder
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInitializer
 import io.netty.channel.ChannelPipeline
+import io.netty.channel.ChannelProgressiveFuture
+import io.netty.channel.ChannelProgressiveFutureListener
+import io.netty.channel.ChannelPromise
+import io.netty.channel.FileRegion
 import io.netty.channel.SimpleChannelInboundHandler
 import io.netty.channel.socket.SocketChannel
 import io.netty.handler.codec.http.HttpMessage
@@ -19,9 +25,11 @@ import io.netty.handler.codec.http.HttpServerExpectContinueHandler
 import io.netty.handler.codec.http.HttpServerUpgradeHandler
 import io.netty.handler.codec.http2.CleartextHttp2ServerUpgradeHandler
 import io.netty.handler.codec.http2.Http2CodecUtil
+import io.netty.handler.codec.http2.Http2MultiplexCodec
 import io.netty.handler.codec.http2.Http2MultiplexCodecBuilder
 import io.netty.handler.codec.http2.Http2SecurityUtil
 import io.netty.handler.codec.http2.Http2ServerUpgradeCodec
+import io.netty.handler.codec.http2.Http2Settings
 import io.netty.handler.flush.FlushConsolidationHandler
 import io.netty.handler.ssl.ApplicationProtocolConfig
 import io.netty.handler.ssl.ApplicationProtocolNames
@@ -45,16 +53,30 @@ import java.nio.channels.ClosedChannelException
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.TrustManagerFactory
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
+
+private const val HTTP2_READ_TIMEOUT_HANDLER_NAME = "http2ReadTimeout"
+private const val HTTP2_WRITE_TIMEOUT_HANDLER_NAME = "http2WriteTimeout"
+private const val HTTP2_IDLE_HANDLER_NAME = "http2Idle"
+private const val MAX_HTTP2_RST_FRAMES_PER_WINDOW = 2_000
+private const val HTTP2_RST_WINDOW_SECONDS = 10
+private const val MAX_HTTP2_QUEUED_CONTROL_FRAMES = 1_000
+private const val MAX_HTTP2_EMPTY_DATA_FRAMES = 2
+private const val DEFAULT_MAX_PENDING_HTTP2_STREAMS = 100
+
+private fun isEnabledLimit(limit: Int): Boolean = limit > 0 && limit < Int.MAX_VALUE
 
 /**
  * A [ChannelInitializer] implementation that sets up the default ktor channel pipeline
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyChannelInitializer)
  */
-public class NettyChannelInitializer(
+public class NettyChannelInitializer internal constructor(
     private val applicationProvider: () -> Application,
     private val enginePipeline: EnginePipeline,
     private val environment: ApplicationEnvironment,
@@ -73,8 +95,60 @@ public class NettyChannelInitializer(
     private val readerIdleTimeout: Int,
     private val writerIdleTimeout: Int,
     private val allIdleTimeout: Int,
+    private val loadLimiter: NettyLoadLimiter,
+    private val overloadQueueTimeout: Duration,
+    private val maxHeaderCount: Int = 128,
+    private val minResponseWriteBytesPerSecond: Int = 1024,
+    private val http2MaxConcurrentStreams: Int = 100,
+    private val http2MaxHeaderListSize: Int = 16 * 1024,
+    private val maxPendingHttp2Streams: Int = DEFAULT_MAX_PENDING_HTTP2_STREAMS,
+    private val maxConcurrentTlsHandshakes: Int = 0,
+    private val tlsHandshakeTimeout: Duration = Duration.ZERO,
 ) : ChannelInitializer<SocketChannel>() {
     private var sslContext: SslContext? = null
+
+    @Deprecated(message = "Use the main constructor", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        applicationProvider: () -> Application,
+        enginePipeline: EnginePipeline,
+        environment: ApplicationEnvironment,
+        resolveCallExecutor: (ChannelHandlerContext) -> EventExecutor,
+        engineContext: CoroutineContext,
+        userContext: CoroutineContext,
+        connector: EngineConnectorConfig,
+        runningLimit: Int,
+        responseWriteTimeout: Int,
+        requestReadTimeout: Int,
+        httpServerCodec: () -> HttpServerCodec,
+        channelPipelineConfig: ChannelPipeline.() -> Unit,
+        enableHttp2: Boolean,
+        enableH2c: Boolean,
+        enableFlushConsolidation: Boolean,
+        readerIdleTimeout: Int,
+        writerIdleTimeout: Int,
+        allIdleTimeout: Int,
+    ) : this(
+        applicationProvider = applicationProvider,
+        enginePipeline = enginePipeline,
+        environment = environment,
+        resolveCallExecutor = resolveCallExecutor,
+        engineContext = engineContext,
+        userContext = userContext,
+        connector = connector,
+        runningLimit = runningLimit,
+        responseWriteTimeout = responseWriteTimeout,
+        requestReadTimeout = requestReadTimeout,
+        httpServerCodec = httpServerCodec,
+        channelPipelineConfig = channelPipelineConfig,
+        enableHttp2 = enableHttp2,
+        enableH2c = enableH2c,
+        enableFlushConsolidation = enableFlushConsolidation,
+        readerIdleTimeout = readerIdleTimeout,
+        writerIdleTimeout = writerIdleTimeout,
+        allIdleTimeout = allIdleTimeout,
+        loadLimiter = NettyLoadLimiter(0, 0, 0),
+        overloadQueueTimeout = Duration.ZERO,
+    )
 
     @Deprecated(
         message = "Use main constructor",
@@ -160,6 +234,8 @@ public class NettyChannelInitializer(
         readerIdleTimeout = 0,
         writerIdleTimeout = 0,
         allIdleTimeout = 0,
+        loadLimiter = NettyLoadLimiter(0, 0, 0),
+        overloadQueueTimeout = Duration.ZERO,
     )
 
     @Deprecated(
@@ -206,6 +282,8 @@ public class NettyChannelInitializer(
         readerIdleTimeout = 0,
         writerIdleTimeout = 0,
         allIdleTimeout = 0,
+        loadLimiter = NettyLoadLimiter(0, 0, 0),
+        overloadQueueTimeout = Duration.ZERO,
     )
 
     init {
@@ -245,6 +323,12 @@ public class NettyChannelInitializer(
     }
 
     override fun initChannel(ch: SocketChannel) {
+        if (!loadLimiter.tryAcquireConnection()) {
+            ch.close()
+            return
+        }
+        ch.closeFuture().addListener { loadLimiter.releaseConnection() }
+
         with(ch.pipeline()) {
             if (enableFlushConsolidation) {
                 addLast(
@@ -258,16 +342,29 @@ public class NettyChannelInitializer(
 
             when {
                 connector is EngineSSLConnectorConfig -> {
-                    val sslEngine = sslContext!!.newEngine(ch.alloc()).apply {
-                        if (connector.hasTrustStore()) {
-                            useClientMode = false
-                            needClientAuth = true
-                        }
-                        connector.enabledProtocols?.let {
-                            enabledProtocols = it.toTypedArray()
-                        }
+                    if (!loadLimiter.tryAcquireHandshake()) {
+                        ch.close()
+                        return
                     }
-                    addLast("ssl", SslHandler(sslEngine))
+                    val sslHandler = try {
+                        val sslEngine = sslContext!!.newEngine(ch.alloc()).apply {
+                            if (connector.hasTrustStore()) {
+                                useClientMode = false
+                                needClientAuth = true
+                            }
+                            connector.enabledProtocols?.let {
+                                enabledProtocols = it.toTypedArray()
+                            }
+                        }
+                        SslHandler(sslEngine).apply {
+                            setHandshakeTimeout(tlsHandshakeTimeout.inWholeNanoseconds, TimeUnit.NANOSECONDS)
+                        }
+                    } catch (cause: Throwable) {
+                        loadLimiter.releaseHandshake()
+                        throw cause
+                    }
+                    sslHandler.handshakeFuture().addListener { loadLimiter.releaseHandshake() }
+                    addLast("ssl", sslHandler)
 
                     if (enableHttp2 && alpnProvider != null) {
                         addLast(NegotiatedPipelineInitializer())
@@ -296,7 +393,10 @@ public class NettyChannelInitializer(
                     application,
                     resolveCallExecutor,
                     application.coroutineContext + userContext,
-                    runningLimit
+                    runningLimit,
+                    loadLimiter,
+                    overloadQueueTimeout,
+                    maxPendingHttp2Streams,
                 )
 
                 pipeline.get(SslHandler::class.java)?.let { sslHandler ->
@@ -304,7 +404,8 @@ public class NettyChannelInitializer(
                     sslHandler.setWrapDataSize(0)
                     pipeline.addLast(Http2WriteCoalescingHandler())
                 }
-                pipeline.addLast(Http2MultiplexCodecBuilder.forServer(handler).build())
+                addHttp2TimeoutHandlers(pipeline, handler)
+                pipeline.addLast(createHttp2MultiplexCodec(handler))
                 // Swallow connection-level Http2Frame messages (e.g. SETTINGS, PING, GOAWAY) that the
                 // Http2MultiplexCodec forwards down the parent pipeline. Without this, those frames
                 // would reach Netty's tail handler and trigger "Discarded inbound message" warnings.
@@ -322,10 +423,13 @@ public class NettyChannelInitializer(
                     application,
                     resolveCallExecutor,
                     application.coroutineContext + userContext,
-                    runningLimit
+                    runningLimit,
+                    loadLimiter,
+                    overloadQueueTimeout,
+                    maxPendingHttp2Streams,
                 )
 
-                val multiplexHandler = Http2MultiplexCodecBuilder.forServer(handler).build()
+                val multiplexHandler = createHttp2MultiplexCodec(handler)
 
                 val codec = httpServerCodec()
 
@@ -339,6 +443,7 @@ public class NettyChannelInitializer(
                     multiplexHandler
                 )
 
+                addHttp2TimeoutHandlers(pipeline, handler)
                 pipeline.addLast("cleartextUpgradeHandler", cleartextHttp2ServerUpgradeHandler)
                 // Swallow connection-level Http2Frame messages (e.g. SETTINGS, PING, GOAWAY) once the
                 // connection has been upgraded to HTTP/2 and the multiplex codec is forwarding them down
@@ -353,6 +458,7 @@ public class NettyChannelInitializer(
                     @Throws(Exception::class)
                     override fun channelRead0(ctx: ChannelHandlerContext, msg: HttpMessage) {
                         val pipe = ctx.pipeline()
+                        removeHttp2TimeoutHandlers(pipe)
 
                         val http1handler = NettyHttp1Handler(
                             applicationProvider,
@@ -361,7 +467,10 @@ public class NettyChannelInitializer(
                             resolveCallExecutor,
                             engineContext,
                             userContext,
-                            runningLimit
+                            runningLimit,
+                            loadLimiter,
+                            overloadQueueTimeout,
+                            maxHeaderCount
                         )
 
                         if (requestReadTimeout > 0) {
@@ -371,7 +480,7 @@ public class NettyChannelInitializer(
                             pipe.addAfter(ctx.name(), "continue", HttpServerExpectContinueHandler())
                         }
                         pipe.addAfter("continue", "timeout", WriteTimeoutHandler(responseWriteTimeout))
-                        val idleHandler = idleStateHandler(http1handler)
+                        val idleHandler = idleStateHandler(http1handler::hasActiveCalls)
                         if (idleHandler != null) {
                             pipe.addAfter("timeout", "idle", idleHandler)
                             pipe.addAfter("idle", "http1", http1handler)
@@ -400,7 +509,10 @@ public class NettyChannelInitializer(
                     resolveCallExecutor,
                     engineContext,
                     userContext,
-                    runningLimit
+                    runningLimit,
+                    loadLimiter,
+                    overloadQueueTimeout,
+                    maxHeaderCount
                 )
 
                 with(pipeline) {
@@ -412,7 +524,7 @@ public class NettyChannelInitializer(
                     addLast("codec", httpServerCodec())
                     addLast("continue", HttpServerExpectContinueHandler())
                     addLast("timeout", WriteTimeoutHandler(responseWriteTimeout))
-                    idleStateHandler(handler)?.let { addLast("idle", it) }
+                    idleStateHandler(handler::hasActiveCalls)?.let { addLast("idle", it) }
                     addLast("http1", handler)
                     channelPipelineConfig()
                 }
@@ -455,14 +567,58 @@ public class NettyChannelInitializer(
         }
     }
 
-    private fun idleStateHandler(http1Handler: NettyHttp1Handler): NettyIdleStateHandler? {
-        if (readerIdleTimeout <= 0 && writerIdleTimeout <= 0 && allIdleTimeout <= 0) return null
+    private fun idleStateHandler(hasActiveCalls: () -> Boolean): NettyIdleStateHandler? {
+        if (
+            readerIdleTimeout <= 0 && writerIdleTimeout <= 0 && allIdleTimeout <= 0 &&
+            !isEnabledWriteRateLimit(minResponseWriteBytesPerSecond)
+        ) {
+            return null
+        }
         return NettyIdleStateHandler(
             readerIdleTimeout,
             writerIdleTimeout,
             allIdleTimeout,
-            http1Handler::hasActiveCalls
+            minResponseWriteBytesPerSecond,
+            hasActiveCalls = hasActiveCalls
         )
+    }
+
+    private fun addHttp2TimeoutHandlers(pipeline: ChannelPipeline, handler: NettyHttp2Handler) {
+        if (requestReadTimeout > 0) {
+            pipeline.addLast(HTTP2_READ_TIMEOUT_HANDLER_NAME, KtorReadTimeoutHandler(requestReadTimeout))
+        }
+        pipeline.addLast(HTTP2_WRITE_TIMEOUT_HANDLER_NAME, WriteTimeoutHandler(responseWriteTimeout))
+        idleStateHandler(handler::hasActiveCalls)?.let { pipeline.addLast(HTTP2_IDLE_HANDLER_NAME, it) }
+    }
+
+    private fun removeHttp2TimeoutHandlers(pipeline: ChannelPipeline) {
+        pipeline.context(HTTP2_READ_TIMEOUT_HANDLER_NAME)?.let { pipeline.remove(it.handler()) }
+        pipeline.context(HTTP2_WRITE_TIMEOUT_HANDLER_NAME)?.let { pipeline.remove(it.handler()) }
+        pipeline.context(HTTP2_IDLE_HANDLER_NAME)?.let { pipeline.remove(it.handler()) }
+    }
+
+    private fun createHttp2MultiplexCodec(handler: NettyHttp2Handler): Http2MultiplexCodec {
+        val settings = Http2Settings()
+        val maxConcurrentStreams = if (isEnabledLimit(http2MaxConcurrentStreams)) {
+            http2MaxConcurrentStreams.toLong()
+        } else {
+            Int.MAX_VALUE.toLong()
+        }
+        val maxHeaderListSize = if (isEnabledLimit(http2MaxHeaderListSize)) {
+            http2MaxHeaderListSize.toLong()
+        } else {
+            Int.MAX_VALUE.toLong()
+        }
+        settings.maxConcurrentStreams(maxConcurrentStreams)
+        settings.maxHeaderListSize(maxHeaderListSize)
+
+        return Http2MultiplexCodecBuilder.forServer(handler)
+            .initialSettings(settings)
+            .decoderEnforceMaxRstFramesPerWindow(MAX_HTTP2_RST_FRAMES_PER_WINDOW, HTTP2_RST_WINDOW_SECONDS)
+            .encoderEnforceMaxRstFramesPerWindow(MAX_HTTP2_RST_FRAMES_PER_WINDOW, HTTP2_RST_WINDOW_SECONDS)
+            .encoderEnforceMaxQueuedControlFrames(MAX_HTTP2_QUEUED_CONTROL_FRAMES)
+            .decoderEnforceMaxConsecutiveEmptyDataFrames(MAX_HTTP2_EMPTY_DATA_FRAMES)
+            .build()
     }
 
     public companion object {
@@ -499,25 +655,12 @@ internal class KtorReadTimeoutHandler(requestReadTimeout: Int) : ReadTimeoutHand
     }
 }
 
-/**
- * Closes HTTP/1.1 connections that stay idle, using [IdleStateHandler] with `observeOutput = true`
- * so that a write still moving bytes counts as activity. A non-positive timeout disables that check.
- *
- * - Writer idle: fails the channel with [WriteTimeoutException] when response data is pending but no bytes
- *   have been written for [writerIdleTimeoutSeconds]. A slow client that keeps reading is never disconnected.
- * - Reader idle: closes the connection when nothing has been received for [readerIdleTimeoutSeconds],
- *   no call is in progress and no response data is pending, so a long response to a client that sends nothing
- *   is not cut off.
- * - All idle: closes the connection when nothing has been read or written for [allIdleTimeoutSeconds]
- *   and no response data is pending.
- *
- * The first idle event is ignored for writer idle: [IdleStateHandler] raises it without checking output progress,
- * so it would fail a large write that is still moving bytes. Idle events are not passed further down the pipeline.
- */
 internal class NettyIdleStateHandler(
     readerIdleTimeoutSeconds: Int,
     writerIdleTimeoutSeconds: Int,
     allIdleTimeoutSeconds: Int,
+    private val minWriteBytesPerSecond: Int = 0,
+    private val writeRateWindowSeconds: Long = DEFAULT_WRITE_RATE_WINDOW_SECONDS,
     private val hasActiveCalls: () -> Boolean,
 ) : IdleStateHandler(
     true,
@@ -526,6 +669,57 @@ internal class NettyIdleStateHandler(
     allIdleTimeoutSeconds.toLong(),
     TimeUnit.SECONDS
 ) {
+    private val completedWriteBytes = AtomicLong()
+    private val pendingResponseBytes = AtomicLong()
+    private var writeRateTask: ScheduledFuture<*>? = null
+    private var writeRateWindowStartedBytes = 0L
+
+    init {
+        require(writeRateWindowSeconds > 0)
+    }
+
+    override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
+        val messageSize = messageSize(msg)
+        if (!isEnabledWriteRateLimit(minWriteBytesPerSecond) || messageSize == 0L || promise.isVoid) {
+            ctx.write(msg, promise)
+            return
+        }
+
+        if (pendingResponseBytes.getAndAdd(messageSize) == 0L) {
+            writeRateWindowStartedBytes = completedWriteBytes.get()
+            scheduleWriteRateCheck(ctx)
+        }
+
+        val progressivePromise = ctx.newProgressivePromise()
+        val lastReportedProgress = AtomicLong()
+        progressivePromise.addListener(object : ChannelProgressiveFutureListener {
+            override fun operationProgressed(future: ChannelProgressiveFuture, progress: Long, total: Long) {
+                val previousProgress = lastReportedProgress.getAndSet(progress)
+                if (progress > previousProgress) {
+                    completedWriteBytes.addAndGet(progress - previousProgress)
+                }
+            }
+
+            override fun operationComplete(future: ChannelProgressiveFuture) {
+                if (pendingResponseBytes.addAndGet(-messageSize) == 0L) {
+                    writeRateTask?.cancel(false)
+                    writeRateTask = null
+                }
+                if (future.isSuccess) {
+                    promise.trySuccess()
+                } else {
+                    promise.tryFailure(future.cause())
+                }
+            }
+        })
+        ctx.write(msg, progressivePromise)
+    }
+
+    override fun handlerRemoved(ctx: ChannelHandlerContext) {
+        writeRateTask?.cancel(false)
+        writeRateTask = null
+        super.handlerRemoved(ctx)
+    }
 
     override fun channelIdle(ctx: ChannelHandlerContext, evt: IdleStateEvent) {
         val pendingBytes = ctx.channel().unsafe().outboundBuffer()?.totalPendingWriteBytes() ?: 0
@@ -542,4 +736,44 @@ internal class NettyIdleStateHandler(
             null -> {}
         }
     }
+
+    private fun scheduleWriteRateCheck(ctx: ChannelHandlerContext) {
+        if (!isEnabledWriteRateLimit(minWriteBytesPerSecond) || writeRateTask != null) return
+        val windowNanos = TimeUnit.SECONDS.toNanos(writeRateWindowSeconds)
+        writeRateTask = ctx.executor().schedule({
+            writeRateTask = null
+            checkWriteRate(ctx, windowNanos)
+        }, windowNanos, TimeUnit.NANOSECONDS)
+    }
+
+    private fun checkWriteRate(ctx: ChannelHandlerContext, windowNanos: Long) {
+        if (!ctx.channel().isActive) return
+        if (pendingResponseBytes.get() == 0L) {
+            writeRateTask = null
+            return
+        }
+
+        val transferredBytes = completedWriteBytes.get() - writeRateWindowStartedBytes
+        val minimumBytes = minWriteBytesPerSecond.toLong() * windowNanos / TimeUnit.SECONDS.toNanos(1)
+        if (transferredBytes < minimumBytes) {
+            ctx.fireExceptionCaught(WriteTimeoutException.INSTANCE)
+            return
+        }
+
+        writeRateWindowStartedBytes = completedWriteBytes.get()
+        scheduleWriteRateCheck(ctx)
+    }
+
+    private fun messageSize(message: Any): Long = when (message) {
+        is ByteBuf -> message.readableBytes().toLong()
+        is ByteBufHolder -> message.content().readableBytes().toLong()
+        is FileRegion -> message.count()
+        else -> 0
+    }
+
+    private companion object {
+        private const val DEFAULT_WRITE_RATE_WINDOW_SECONDS = 10L
+    }
 }
+
+private fun isEnabledWriteRateLimit(bytesPerSecond: Int): Boolean = bytesPerSecond > 0 && bytesPerSecond < Int.MAX_VALUE

@@ -230,7 +230,9 @@ class WebSocketTest {
 
     @Test
     fun testBigFrame() = testApplication {
-        install(WebSockets)
+        install(WebSockets) {
+            maxFrameSize = 25 * 1024 * 1024L
+        }
 
         routing {
             webSocket("/echo") {

@@ -92,16 +92,25 @@ public final class io/ktor/server/netty/NettyApplicationEngine$Configuration : i
 	public final fun getEnableFlushConsolidation ()Z
 	public final fun getEnableH2c ()Z
 	public final fun getEnableHttp2 ()Z
+	public final fun getHttp2MaxConcurrentStreams ()I
+	public final fun getHttp2MaxHeaderListSize ()I
 	public final fun getHttpServerCodec ()Lkotlin/jvm/functions/Function0;
 	public final fun getMaxChunkSize ()I
+	public final fun getMaxConcurrentCalls ()I
+	public final fun getMaxConcurrentTlsHandshakes ()I
+	public final fun getMaxConnections ()I
+	public final fun getMaxHeaderCount ()I
 	public final fun getMaxHeaderSize ()I
 	public final fun getMaxInitialLineLength ()I
+	public final fun getMinResponseWriteBytesPerSecond ()I
+	public final fun getOverloadQueueTimeout-UwyO8pc ()J
 	public final fun getReaderIdleTimeoutSeconds ()I
 	public final fun getRequestReadTimeoutSeconds ()I
 	public final fun getResponseWriteTimeoutSeconds ()I
 	public final fun getRunningLimit ()I
 	public final fun getShareWorkGroup ()Z
 	public final fun getTcpKeepAlive ()Z
+	public final fun getTlsHandshakeTimeout-UwyO8pc ()J
 	public final fun getWriterIdleTimeoutSeconds ()I
 	public final fun setAllIdleTimeoutSeconds (I)V
 	public final fun setChannelPipelineConfig (Lkotlin/jvm/functions/Function1;)V
@@ -109,16 +118,25 @@ public final class io/ktor/server/netty/NettyApplicationEngine$Configuration : i
 	public final fun setEnableFlushConsolidation (Z)V
 	public final fun setEnableH2c (Z)V
 	public final fun setEnableHttp2 (Z)V
+	public final fun setHttp2MaxConcurrentStreams (I)V
+	public final fun setHttp2MaxHeaderListSize (I)V
 	public final fun setHttpServerCodec (Lkotlin/jvm/functions/Function0;)V
 	public final fun setMaxChunkSize (I)V
+	public final fun setMaxConcurrentCalls (I)V
+	public final fun setMaxConcurrentTlsHandshakes (I)V
+	public final fun setMaxConnections (I)V
+	public final fun setMaxHeaderCount (I)V
 	public final fun setMaxHeaderSize (I)V
 	public final fun setMaxInitialLineLength (I)V
+	public final fun setMinResponseWriteBytesPerSecond (I)V
+	public final fun setOverloadQueueTimeout-LRDsOJo (J)V
 	public final fun setReaderIdleTimeoutSeconds (I)V
 	public final fun setRequestReadTimeoutSeconds (I)V
 	public final fun setResponseWriteTimeoutSeconds (I)V
 	public final fun setRunningLimit (I)V
 	public final fun setShareWorkGroup (Z)V
 	public final fun setTcpKeepAlive (Z)V
+	public final fun setTlsHandshakeTimeout-LRDsOJo (J)V
 	public final fun setWriterIdleTimeoutSeconds (I)V
 }
 
@@ -176,7 +194,8 @@ public final class io/ktor/server/netty/NettyChannelInitializer : io/netty/chann
 	public fun <init> (Lkotlin/jvm/functions/Function0;Lio/ktor/server/engine/EnginePipeline;Lio/ktor/server/application/ApplicationEnvironment;Lio/netty/util/concurrent/EventExecutorGroup;Lkotlin/coroutines/CoroutineContext;Lkotlin/coroutines/CoroutineContext;Lio/ktor/server/engine/EngineConnectorConfig;IIILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Z)V
 	public fun <init> (Lkotlin/jvm/functions/Function0;Lio/ktor/server/engine/EnginePipeline;Lio/ktor/server/application/ApplicationEnvironment;Lio/netty/util/concurrent/EventExecutorGroup;Lkotlin/coroutines/CoroutineContext;Lkotlin/coroutines/CoroutineContext;Lio/ktor/server/engine/EngineConnectorConfig;IIILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ZZ)V
 	public fun <init> (Lkotlin/jvm/functions/Function0;Lio/ktor/server/engine/EnginePipeline;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/CoroutineContext;Lkotlin/coroutines/CoroutineContext;Lio/ktor/server/engine/EngineConnectorConfig;IIILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ZZZ)V
-	public fun <init> (Lkotlin/jvm/functions/Function0;Lio/ktor/server/engine/EnginePipeline;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/CoroutineContext;Lkotlin/coroutines/CoroutineContext;Lio/ktor/server/engine/EngineConnectorConfig;IIILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ZZZIII)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;Lio/ktor/server/engine/EnginePipeline;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/CoroutineContext;Lkotlin/coroutines/CoroutineContext;Lio/ktor/server/engine/EngineConnectorConfig;IIILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ZZZIII)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;Lio/ktor/server/engine/EnginePipeline;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/CoroutineContext;Lkotlin/coroutines/CoroutineContext;Lio/ktor/server/engine/EngineConnectorConfig;IIILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ZZZIIILio/ktor/server/netty/NettyLoadLimiter;JIIIIIIJILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun initChannel (Lio/netty/channel/Channel;)V
 }
 

@@ -6,6 +6,8 @@ package io.ktor.server.netty
 
 import io.ktor.server.config.*
 import io.ktor.server.engine.*
+import io.ktor.utils.io.ExperimentalKtorApi
+import kotlin.time.Duration
 
 /**
  * Netty engine
@@ -43,11 +45,39 @@ public object EngineMain {
         }
     }
 
+    @OptIn(ExperimentalKtorApi::class)
     internal fun NettyApplicationEngine.Configuration.loadConfiguration(config: ApplicationConfig) {
         val deploymentConfig = config.config("ktor.deployment")
         loadCommonConfiguration(deploymentConfig)
         deploymentConfig.propertyOrNull("runningLimit")?.getString()?.toInt()?.let {
             runningLimit = it
+        }
+        deploymentConfig.propertyOrNull("maxConnections")?.getString()?.toInt()?.let {
+            maxConnections = it
+        }
+        deploymentConfig.propertyOrNull("maxConcurrentCalls")?.getString()?.toInt()?.let {
+            maxConcurrentCalls = it
+        }
+        deploymentConfig.propertyOrNull("overloadQueueTimeout")?.getString()?.let {
+            overloadQueueTimeout = Duration.parse(it)
+        }
+        deploymentConfig.propertyOrNull("maxHeaderCount")?.getString()?.toInt()?.let {
+            maxHeaderCount = it
+        }
+        deploymentConfig.propertyOrNull("minResponseWriteBytesPerSecond")?.getString()?.toInt()?.let {
+            minResponseWriteBytesPerSecond = it
+        }
+        deploymentConfig.propertyOrNull("http2MaxConcurrentStreams")?.getString()?.toInt()?.let {
+            http2MaxConcurrentStreams = it
+        }
+        deploymentConfig.propertyOrNull("http2MaxHeaderListSize")?.getString()?.toInt()?.let {
+            http2MaxHeaderListSize = it
+        }
+        deploymentConfig.propertyOrNull("maxConcurrentTlsHandshakes")?.getString()?.toInt()?.let {
+            maxConcurrentTlsHandshakes = it
+        }
+        deploymentConfig.propertyOrNull("tlsHandshakeTimeout")?.getString()?.let {
+            tlsHandshakeTimeout = Duration.parse(it)
         }
         deploymentConfig.propertyOrNull("shareWorkGroup")?.getString()?.toBoolean()?.let {
             shareWorkGroup = it

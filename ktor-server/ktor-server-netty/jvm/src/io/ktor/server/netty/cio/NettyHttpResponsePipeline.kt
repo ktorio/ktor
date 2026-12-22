@@ -138,7 +138,7 @@ internal class NettyHttpResponsePipeline(
             else -> actualException
         }
 
-        httpHandlerState.activeRequests.decrementAndGet()
+        call.releaseActiveRequestSlot(httpHandlerState, context)
 
         flushIfNeeded()
         onFailure?.invoke()
@@ -181,7 +181,7 @@ internal class NettyHttpResponsePipeline(
 
         val lastResponseWrite = lastMessageFuture ?: lastFuture
         call.lastResponseWrite = lastResponseWrite
-        httpHandlerState.onLastResponseMessage(context)
+        call.releaseActiveRequestSlot(httpHandlerState, context)
         call.finishedEvent.setSuccess()
 
         if (prepareForClose) {

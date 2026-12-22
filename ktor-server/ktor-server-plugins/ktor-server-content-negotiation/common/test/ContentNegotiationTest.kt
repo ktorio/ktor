@@ -55,7 +55,48 @@ class ContentNegotiationTest {
         assertContentEquals("test".toByteArray(), response)
     }
 
+    @OptIn(ExperimentalKtorApi::class)
+    @Test
+    fun `content negotiation request body is limited before converter deserialization`() = testApplication {
+        application {
+            routing {
+                install(ContentNegotiation) {
+                    register(
+                        ContentType.Application.Json,
+                        object : ContentConverter {
+                            override suspend fun serialize(
+                                contentType: ContentType,
+                                charset: Charset,
+                                typeInfo: TypeInfo,
+                                value: Any?
+                            ): OutgoingContent? = null
+
+                            override suspend fun deserialize(
+                                charset: Charset,
+                                typeInfo: TypeInfo,
+                                content: ByteReadChannel
+                            ): Any = BufferedContent(content.readBuffer().readText())
+                        }
+                    )
+                }
+                post("/") {
+                    call.maxBufferedRequestBodySize = 4
+                    call.respondText(call.receive<BufferedContent>().value)
+                }
+            }
+        }
+
+        val response = client.post("/") {
+            contentType(ContentType.Application.Json)
+            setBody("12345")
+        }
+
+        assertEquals(HttpStatusCode.PayloadTooLarge, response.status)
+    }
+
     object OK
+
+    private class BufferedContent(val value: String)
 
     @Test
     fun testMultipleConverters() = testApplication {

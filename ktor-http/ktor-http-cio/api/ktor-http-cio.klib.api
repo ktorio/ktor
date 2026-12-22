@@ -46,6 +46,7 @@ final class io.ktor.http.cio/CIOHeaders : io.ktor.http/Headers { // io.ktor.http
 
 final class io.ktor.http.cio/CIOMultipartDataBase : io.ktor.http.content/MultiPartData, kotlinx.coroutines/CoroutineScope { // io.ktor.http.cio/CIOMultipartDataBase|null[0]
     constructor <init>(kotlin.coroutines/CoroutineContext, io.ktor.utils.io/ByteReadChannel, kotlin/CharSequence, kotlin/Long?, kotlin/Long = ...) // io.ktor.http.cio/CIOMultipartDataBase.<init>|<init>(kotlin.coroutines.CoroutineContext;io.ktor.utils.io.ByteReadChannel;kotlin.CharSequence;kotlin.Long?;kotlin.Long){}[0]
+    constructor <init>(kotlin.coroutines/CoroutineContext, io.ktor.utils.io/ByteReadChannel, kotlin/CharSequence, kotlin/Long?, kotlin/Long, kotlin/Int, kotlin/Long) // io.ktor.http.cio/CIOMultipartDataBase.<init>|<init>(kotlin.coroutines.CoroutineContext;io.ktor.utils.io.ByteReadChannel;kotlin.CharSequence;kotlin.Long?;kotlin.Long;kotlin.Int;kotlin.Long){}[0]
 
     final val coroutineContext // io.ktor.http.cio/CIOMultipartDataBase.coroutineContext|{}coroutineContext[0]
         final fun <get-coroutineContext>(): kotlin.coroutines/CoroutineContext // io.ktor.http.cio/CIOMultipartDataBase.coroutineContext.<get-coroutineContext>|<get-coroutineContext>(){}[0]
@@ -98,6 +99,20 @@ final class io.ktor.http.cio/HttpHeadersMap { // io.ktor.http.cio/HttpHeadersMap
     final fun toString(): kotlin/String // io.ktor.http.cio/HttpHeadersMap.toString|toString(){}[0]
     final fun valueAt(kotlin/Int): kotlin/CharSequence // io.ktor.http.cio/HttpHeadersMap.valueAt|valueAt(kotlin.Int){}[0]
     final fun valueAtOffset(kotlin/Int): kotlin/CharSequence // io.ktor.http.cio/HttpHeadersMap.valueAtOffset|valueAtOffset(kotlin.Int){}[0]
+}
+
+final class io.ktor.http.cio/MultipartBodySizeLimitException : kotlinx.io/IOException { // io.ktor.http.cio/MultipartBodySizeLimitException|null[0]
+    constructor <init>(kotlin/Long) // io.ktor.http.cio/MultipartBodySizeLimitException.<init>|<init>(kotlin.Long){}[0]
+
+    final val maxTotalSize // io.ktor.http.cio/MultipartBodySizeLimitException.maxTotalSize|{}maxTotalSize[0]
+        final fun <get-maxTotalSize>(): kotlin/Long // io.ktor.http.cio/MultipartBodySizeLimitException.maxTotalSize.<get-maxTotalSize>|<get-maxTotalSize>(){}[0]
+}
+
+final class io.ktor.http.cio/MultipartPartCountLimitException : kotlinx.io/IOException { // io.ktor.http.cio/MultipartPartCountLimitException|null[0]
+    constructor <init>(kotlin/Int) // io.ktor.http.cio/MultipartPartCountLimitException.<init>|<init>(kotlin.Int){}[0]
+
+    final val maxPartCount // io.ktor.http.cio/MultipartPartCountLimitException.maxPartCount|{}maxPartCount[0]
+        final fun <get-maxPartCount>(): kotlin/Int // io.ktor.http.cio/MultipartPartCountLimitException.maxPartCount.<get-maxPartCount>|<get-maxPartCount>(){}[0]
 }
 
 final class io.ktor.http.cio/ParserException : kotlin/IllegalStateException { // io.ktor.http.cio/ParserException|null[0]

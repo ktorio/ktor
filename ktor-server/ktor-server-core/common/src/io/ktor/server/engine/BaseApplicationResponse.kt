@@ -15,9 +15,12 @@ import io.ktor.util.cio.*
 import io.ktor.util.internal.*
 import io.ktor.util.logging.Logger
 import io.ktor.utils.io.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CopyableThrowable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private val ERROR_CONTENT = object : OutgoingContent.NoContent() {
@@ -413,6 +416,8 @@ public abstract class BaseApplicationResponse(
                 try {
                     proceed()
                 } catch (cause: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    if (cause is CancellationException) throw cause
                     if (call.isHandled) return@intercept
 
                     logger.error("Unhandled server error: \"${cause.message}\"", cause)

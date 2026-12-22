@@ -99,13 +99,19 @@ public class WebSockets private constructor(
         public var timeoutMillis: Long = 15_000L
 
         /**
-         * Maximum frame that could be received.
+         * Maximum frame that could be received. The default is 16 MiB; set to [Long.MAX_VALUE] to disable the limit.
          *
          * The limit applies to the incoming data before any possible decompression.
          *
+         * @throws IllegalArgumentException if set to zero or a negative number.
+         *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.WebSockets.WebSocketOptions.maxFrameSize)
          */
-        public var maxFrameSize: Long = Long.MAX_VALUE
+        public var maxFrameSize: Long = 16 * 1024 * 1024L
+            set(value) {
+                require(value > 0)
+                field = value
+            }
 
         /**
          * Whether outgoing frames are masked.
@@ -125,9 +131,9 @@ public class WebSockets private constructor(
         public var contentConverter: WebsocketContentConverter? = null
 
         /**
-         * Configuration for the incoming and outgoing [Frame] queues.
-         * Both queues are unlimited by default, which may lead to OutOfMemoryError under high backpressure.
-         * Some engines don't support suspending limited-size incoming channels — check compatibility before using them.
+         * Configuration for the incoming and outgoing [Frame] queues. Both queues hold 64 frames by default and
+         * suspend producers when full. Some engines don't support suspending limited-size incoming channels — check
+         * compatibility before using them.
          *
          * Caution: A bounded incoming channel with [ChannelOverflow.CLOSE] will close on overflow,
          * possibly causing exceptions for any frames received afterward.

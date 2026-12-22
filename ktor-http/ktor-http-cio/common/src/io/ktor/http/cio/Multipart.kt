@@ -209,6 +209,25 @@ public fun CoroutineScope.parseMultipart(
     contentLength: Long?,
     maxPartSize: Long = Long.MAX_VALUE,
 ): ReceiveChannel<MultipartEvent> {
+    return parseMultipartWithLimits(
+        input,
+        contentType,
+        contentLength,
+        maxPartSize,
+        maxPartCount = Int.MAX_VALUE,
+        maxTotalSize = Long.MAX_VALUE
+    )
+}
+
+@OptIn(InternalAPI::class)
+internal fun CoroutineScope.parseMultipartWithLimits(
+    input: ByteReadChannel,
+    contentType: CharSequence,
+    contentLength: Long?,
+    maxPartSize: Long,
+    maxPartCount: Int,
+    maxTotalSize: Long
+): ReceiveChannel<MultipartEvent> {
     if (contentType !in ContentType.MultiPart) {
         throw UnsupportedMediaTypeExceptionCIO(
             "Failed to parse multipart: Content-Type should be multipart/* but it is $contentType"
@@ -217,81 +236,142 @@ public fun CoroutineScope.parseMultipart(
     val boundaryByteBuffer = parseBoundaryInternal(contentType)
     val boundaryBytes = ByteString(boundaryByteBuffer)
 
-    // TODO fail if contentLength = 0 and content subtype is wrong
-    return parseMultipart(boundaryBytes, input, contentLength, maxPartSize)
+    return parseMultipart(
+        boundaryBytes,
+        input,
+        contentLength,
+        maxPartSize,
+        maxPartCount,
+        maxTotalSize
+    )
 }
 
 private val CrLf = ByteString("\r\n".toByteArray())
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, InternalAPI::class)
 private fun CoroutineScope.parseMultipart(
     boundaryPrefixed: ByteString,
     input: ByteReadChannel,
     totalLength: Long?,
-    maxPartSize: Long
+    maxPartSize: Long,
+    maxPartCount: Int,
+    maxTotalSize: Long
 ): ReceiveChannel<MultipartEvent> = produce {
-    val countedInput = input.counted()
-    val readBeforeParse = countedInput.totalBytesRead
-    val firstBoundary = boundaryPrefixed.substring(PrefixString.size)
+    try {
+        val countedInput = input.counted()
+        val readBeforeParse = countedInput.totalBytesRead
+        if (isEnabledMultipartBodyLimit(maxTotalSize) && totalLength != null && totalLength > maxTotalSize) {
+            throw MultipartBodySizeLimitException(maxTotalSize)
+        }
+        val firstBoundary = boundaryPrefixed.substring(PrefixString.size)
 
-    val preambleData = writer {
-        parsePreambleImpl(firstBoundary, countedInput, channel, 8193)
-        channel.flushAndClose()
-    }.channel.readBuffer()
+        val preambleData = writer {
+            parsePreambleImpl(firstBoundary, countedInput, channel, 8193)
+            channel.flushAndClose()
+        }.channel.readBuffer()
 
-    if (preambleData.remaining > 0L) {
-        send(MultipartEvent.Preamble(preambleData))
-    }
+        if (preambleData.remaining > 0L) {
+            send(MultipartEvent.Preamble(preambleData))
+        }
+        ensureMultipartBodySize(countedInput.totalBytesRead - readBeforeParse, maxTotalSize)
 
-    while (!countedInput.isClosedForRead && !countedInput.skipIfFound(PrefixString)) {
+        var partCount = 0
+        while (!countedInput.isClosedForRead && !countedInput.skipIfFound(PrefixString)) {
+            countedInput.skipIfFound(CrLf)
+
+            // empty contents, no headers
+            if (countedInput.skipIfFound(firstBoundary)) {
+                continue
+            }
+            if (isEnabledPartCountLimit(maxPartCount) && partCount >= maxPartCount) {
+                throw MultipartPartCountLimitException(maxPartCount)
+            }
+            partCount++
+
+            val body = ByteChannel()
+            val headers = CompletableDeferred<HttpHeadersMap>()
+            val part = MultipartEvent.MultipartPart(headers, body)
+            send(part)
+
+            var headersMap: HttpHeadersMap? = null
+            try {
+                headersMap = parsePartHeadersImpl(countedInput)
+                if (!headers.complete(headersMap)) {
+                    headersMap.release()
+                    throw CancellationException(
+                        "Multipart processing has been cancelled"
+                    )
+                }
+                val consumedBodyBytes = countedInput.totalBytesRead - readBeforeParse
+                val remainingBodySize = remainingMultipartBodySize(consumedBodyBytes, maxTotalSize)
+                val partSizeLimit = minOf(maxPartSize, remainingBodySize)
+                try {
+                    parsePartBodyImpl(boundaryPrefixed, countedInput, body, headersMap, partSizeLimit)
+                } catch (cause: FormFieldLimitExceededException) {
+                    if (remainingBodySize < maxPartSize) throw MultipartBodySizeLimitException(maxTotalSize)
+                    throw cause
+                }
+                ensureMultipartBodySize(countedInput.totalBytesRead - readBeforeParse, maxTotalSize)
+                body.close()
+            } catch (cause: Throwable) {
+                if (headers.completeExceptionally(cause)) {
+                    headersMap?.release()
+                }
+                body.close(cause)
+                throw cause
+            }
+        }
+
+        // Can be followed by two carriage returns
+        countedInput.skipIfFound(CrLf)
         countedInput.skipIfFound(CrLf)
 
-        // empty contents, no headers
-        if (countedInput.skipIfFound(firstBoundary)) {
-            continue
-        }
-
-        val body = ByteChannel()
-        val headers = CompletableDeferred<HttpHeadersMap>()
-        val part = MultipartEvent.MultipartPart(headers, body)
-        send(part)
-
-        var headersMap: HttpHeadersMap? = null
-        try {
-            headersMap = parsePartHeadersImpl(countedInput)
-            if (!headers.complete(headersMap)) {
-                headersMap.release()
-                throw CancellationException(
-                    "Multipart processing has been cancelled"
-                )
+        if (totalLength != null) {
+            val consumedExceptEpilogue = countedInput.totalBytesRead - readBeforeParse
+            val size = totalLength - consumedExceptEpilogue
+            if (size > Int.MAX_VALUE) throw IOException("Failed to parse multipart: prologue is too long")
+            if (size > 0) {
+                send(MultipartEvent.Epilogue(countedInput.readPacket(size.toInt())))
             }
-            parsePartBodyImpl(boundaryPrefixed, countedInput, body, headersMap, maxPartSize)
-            body.close()
-        } catch (cause: Throwable) {
-            if (headers.completeExceptionally(cause)) {
-                headersMap?.release()
+        } else {
+            val epilogueContent = if (isEnabledMultipartBodyLimit(maxTotalSize)) {
+                val consumedBytes = countedInput.totalBytesRead - readBeforeParse
+                ensureMultipartBodySize(consumedBytes, maxTotalSize)
+                val remainingBytes = maxTotalSize - consumedBytes
+                val buffer = countedInput.readBuffer(remainingBytes + 1)
+                if (buffer.size > remainingBytes) throw MultipartBodySizeLimitException(maxTotalSize)
+                buffer
+            } else {
+                countedInput.readBuffer()
             }
-            body.close(cause)
-            throw cause
+            if (!epilogueContent.exhausted()) {
+                send(MultipartEvent.Epilogue(epilogueContent))
+            }
         }
+    } catch (cause: MultipartPartCountLimitException) {
+        channel.close(cause)
+    } catch (cause: MultipartBodySizeLimitException) {
+        channel.close(cause)
     }
+}
 
-    // Can be followed by two carriage returns
-    countedInput.skipIfFound(CrLf)
-    countedInput.skipIfFound(CrLf)
+private fun isEnabledPartCountLimit(maxPartCount: Int): Boolean = maxPartCount > 0 && maxPartCount < Int.MAX_VALUE
 
-    if (totalLength != null) {
-        val consumedExceptEpilogue = countedInput.totalBytesRead - readBeforeParse
-        val size = totalLength - consumedExceptEpilogue
-        if (size > Int.MAX_VALUE) throw IOException("Failed to parse multipart: prologue is too long")
-        if (size > 0) {
-            send(MultipartEvent.Epilogue(countedInput.readPacket(size.toInt())))
-        }
-    } else {
-        val epilogueContent = countedInput.readBuffer()
-        if (!epilogueContent.exhausted()) {
-            send(MultipartEvent.Epilogue(epilogueContent))
-        }
+private fun isEnabledMultipartBodyLimit(maxTotalSize: Long): Boolean =
+    maxTotalSize > 0 && maxTotalSize != Int.MAX_VALUE.toLong() && maxTotalSize < Long.MAX_VALUE
+
+@OptIn(InternalAPI::class)
+private fun remainingMultipartBodySize(consumedBytes: Long, maxTotalSize: Long): Long {
+    if (!isEnabledMultipartBodyLimit(maxTotalSize)) return Long.MAX_VALUE
+    val remainingBytes = maxTotalSize - consumedBytes
+    if (remainingBytes <= 0) throw MultipartBodySizeLimitException(maxTotalSize)
+    return remainingBytes
+}
+
+@OptIn(InternalAPI::class)
+private fun ensureMultipartBodySize(consumedBytes: Long, maxTotalSize: Long) {
+    if (isEnabledMultipartBodyLimit(maxTotalSize) && consumedBytes > maxTotalSize) {
+        throw MultipartBodySizeLimitException(maxTotalSize)
     }
 }
 

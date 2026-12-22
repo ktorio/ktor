@@ -92,8 +92,8 @@ public fun DefaultWebSocketSession(
         raw = session,
         pingIntervalMillis,
         timeoutMillis,
-        incomingFramesConfig = ChannelConfig.UNLIMITED,
-        outgoingFramesConfig = OUTGOING_CHANNEL_CONFIG ?: ChannelConfig.UNLIMITED,
+        incomingFramesConfig = WebSocketChannelsConfig.DEFAULT.incoming,
+        outgoingFramesConfig = OUTGOING_CHANNEL_CONFIG ?: WebSocketChannelsConfig.DEFAULT.outgoing,
     )
 }
 
@@ -111,7 +111,7 @@ public fun DefaultWebSocketSession(
     session: WebSocketSession,
     pingIntervalMillis: Long = PINGER_DISABLED,
     timeoutMillis: Long = 15_000L,
-    channelsConfig: WebSocketChannelsConfig = WebSocketChannelsConfig.UNLIMITED,
+    channelsConfig: WebSocketChannelsConfig = WebSocketChannelsConfig.DEFAULT,
 ): DefaultWebSocketSession {
     require(session !is DefaultWebSocketSession) { "Cannot wrap other DefaultWebSocketSession" }
     return DefaultWebSocketSessionImpl(

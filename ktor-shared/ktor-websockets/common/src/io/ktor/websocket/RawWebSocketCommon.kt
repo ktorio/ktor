@@ -35,7 +35,7 @@ public expect fun RawWebSocket(
     maxFrameSize: Long = Int.MAX_VALUE.toLong(),
     masking: Boolean = false,
     coroutineContext: CoroutineContext,
-    channelsConfig: WebSocketChannelsConfig = WebSocketChannelsConfig.UNLIMITED,
+    channelsConfig: WebSocketChannelsConfig = WebSocketChannelsConfig.DEFAULT,
 ): WebSocketSession
 
 @OptIn(InternalAPI::class)
@@ -261,8 +261,8 @@ public suspend fun ByteReadChannel.readFrame(maxFrameSize: Long, lastOpcode: Int
         false -> -1
     }
 
-    if (length > Int.MAX_VALUE || length > maxFrameSize) {
-        throw FrameTooBigException(length)
+    if (length < 0L || length > Int.MAX_VALUE || length > maxFrameSize) {
+        throw FrameTooBigException(if (length < 0L) Long.MAX_VALUE else length)
     }
 
     val data = readPacket(length.toInt())

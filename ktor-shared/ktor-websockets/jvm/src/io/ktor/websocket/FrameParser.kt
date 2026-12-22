@@ -133,11 +133,13 @@ public class FrameParser {
             return false
         }
 
-        length = when (lengthLength) {
+        val parsedLength = when (lengthLength) {
             2 -> bb.getShort().toLong() and 0xffff
             8 -> bb.getLong()
             else -> throw IllegalStateException()
         }
+        if (parsedLength < 0L) throw FrameTooBigException(Long.MAX_VALUE)
+        length = parsedLength
 
         val mask = if (mask) State.MASK_KEY else State.BODY
         state.value = mask

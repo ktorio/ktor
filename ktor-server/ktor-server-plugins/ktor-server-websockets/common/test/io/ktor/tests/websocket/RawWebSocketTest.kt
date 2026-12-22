@@ -63,8 +63,18 @@ class RawWebSocketTest {
         client2server = ByteChannel()
         server2client = ByteChannel()
 
-        server = RawWebSocket(client2server, server2client, coroutineContext = parent + exceptionHandler)
-        client = RawWebSocket(server2client, client2server, coroutineContext = parent + exceptionHandler)
+        server = RawWebSocket(
+            client2server,
+            server2client,
+            coroutineContext = parent + exceptionHandler,
+            channelsConfig = WebSocketChannelsConfig.UNLIMITED
+        )
+        client = RawWebSocket(
+            server2client,
+            client2server,
+            coroutineContext = parent + exceptionHandler,
+            channelsConfig = WebSocketChannelsConfig.UNLIMITED
+        )
     }
 
     @AfterTest

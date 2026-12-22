@@ -13,10 +13,13 @@ import io.netty.util.*
 import kotlinx.atomicfu.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import java.io.IOException
 import kotlin.coroutines.*
+import kotlin.time.Duration.Companion.milliseconds
 
 internal class RequestBodyHandler(
-    val context: ChannelHandlerContext
+    val context: ChannelHandlerContext,
+    private val hasActiveCalls: () -> Boolean
 ) : ChannelInboundHandlerAdapter(), CoroutineScope {
     private val handlerJob = CompletableDeferred<Nothing>()
     private val buffersInProcessingCount = atomic(0)
@@ -25,17 +28,28 @@ internal class RequestBodyHandler(
 
     private object Upgrade
 
+    private class RequestBodyChannel(
+        val writeChannel: ByteChannel,
+        val readChannel: CountedByteReadChannel
+    ) {
+        var writtenBytes: Long = 0
+        var drainedAfterCallCompletionBytes: Long = 0
+
+        val unreadBytes: Long
+            get() = writtenBytes - readChannel.totalBytesRead
+    }
+
     override val coroutineContext: CoroutineContext get() = handlerJob
 
     private val job = launch(context.executor().asCoroutineDispatcher(), start = CoroutineStart.LAZY) {
-        var current: ByteWriteChannel? = null
+        var current: RequestBodyChannel? = null
         var upgraded = false
 
         try {
             while (true) {
                 var event = queue.tryReceive().getOrNull()
                 if (event == null) {
-                    current?.flush()
+                    current?.writeChannel?.flush()
                     event = queue.receiveCatching().getOrNull()
                 }
 
@@ -44,10 +58,14 @@ internal class RequestBodyHandler(
                 when (event) {
                     is ByteBufHolder -> {
                         val channel = current ?: error("No current channel but received a byte buf")
-                        processContent(channel, event)
+                        processContent(
+                            channel,
+                            event,
+                            shouldEnforceUnreadLimit = !upgraded
+                        )
 
                         if (!upgraded && event is LastHttpContent) {
-                            current.flushAndClose()
+                            current.writeChannel.flushAndClose()
                             current = null
                         }
                         requestMoreEvents()
@@ -55,12 +73,16 @@ internal class RequestBodyHandler(
 
                     is ByteBuf -> {
                         val channel = current ?: error("No current channel but received a byte buf")
-                        processContent(channel, event)
+                        processContent(
+                            channel,
+                            event,
+                            shouldEnforceUnreadLimit = !upgraded
+                        )
                         requestMoreEvents()
                     }
 
-                    is ByteWriteChannel -> {
-                        current?.flushAndClose()
+                    is RequestBodyChannel -> {
+                        current?.writeChannel?.flushAndClose()
                         current = event
                     }
 
@@ -71,9 +93,9 @@ internal class RequestBodyHandler(
             }
         } catch (t: Throwable) {
             queue.close(t)
-            current?.close(t)
+            current?.writeChannel?.close(t)
         } finally {
-            current?.flushAndClose()
+            current?.writeChannel?.flushAndClose()
             queue.close()
             consumeAndReleaseQueue()
         }
@@ -95,9 +117,12 @@ internal class RequestBodyHandler(
     }
 
     fun newChannel(): ByteReadChannel {
-        val result = ByteChannel()
-        tryOfferChannelOrToken(result)
-        return result
+        val writeChannel = ByteChannel()
+        val source: ByteReadChannel = writeChannel
+        val readChannel = source.counted()
+        val requestBodyChannel = RequestBodyChannel(writeChannel, readChannel)
+        tryOfferChannelOrToken(requestBodyChannel)
+        return readChannel
     }
 
     @OptIn(DelicateCoroutinesApi::class)
@@ -128,18 +153,26 @@ internal class RequestBodyHandler(
         }
     }
 
-    private suspend fun processContent(current: ByteWriteChannel, event: ByteBufHolder) {
+    private suspend fun processContent(
+        current: RequestBodyChannel,
+        event: ByteBufHolder,
+        shouldEnforceUnreadLimit: Boolean
+    ) {
         try {
             val buf = event.content()
-            copy(buf, current)
+            copy(buf, current, shouldEnforceUnreadLimit)
         } finally {
             event.release()
         }
     }
 
-    private suspend fun processContent(current: ByteWriteChannel, buf: ByteBuf) {
+    private suspend fun processContent(
+        current: RequestBodyChannel,
+        buf: ByteBuf,
+        shouldEnforceUnreadLimit: Boolean
+    ) {
         try {
-            copy(buf, current)
+            copy(buf, current, shouldEnforceUnreadLimit)
         } finally {
             buf.release()
         }
@@ -161,7 +194,7 @@ internal class RequestBodyHandler(
             } ?: break
 
             when (e) {
-                is ByteChannel -> e.close()
+                is RequestBodyChannel -> e.writeChannel.close()
 
                 is ReferenceCounted -> e.release()
 
@@ -171,12 +204,38 @@ internal class RequestBodyHandler(
         }
     }
 
-    private suspend fun copy(buf: ByteBuf, dst: ByteWriteChannel) {
+    private suspend fun copy(
+        buf: ByteBuf,
+        dst: RequestBodyChannel,
+        shouldEnforceUnreadLimit: Boolean
+    ) {
         val length = buf.readableBytes()
-        if (length > 0) {
-            val buffer = buf.internalNioBuffer(buf.readerIndex(), length)
-            dst.writeFully(buffer)
+        if (length == 0) return
+
+        val isCallActive = hasActiveCalls()
+        val totalBufferedBytes = dst.unreadBytes + length
+        if (shouldEnforceUnreadLimit && !isCallActive) {
+            dst.drainedAfterCallCompletionBytes += length
+            if (dst.drainedAfterCallCompletionBytes > MAX_UNREAD_REQUEST_BODY_SIZE) closeUnreadRequest()
+            if (totalBufferedBytes > MAX_UNREAD_REQUEST_BODY_SIZE) closeUnreadRequest()
         }
+        val buffer = buf.internalNioBuffer(buf.readerIndex(), length)
+        dst.writtenBytes += length
+        dst.writeChannel.writeFully(buffer)
+        if (dst.unreadBytes > MAX_UPGRADED_REQUEST_BUFFER_SIZE) {
+            dst.writeChannel.flush()
+            while (dst.unreadBytes > MAX_UPGRADED_REQUEST_BUFFER_SIZE) {
+                if (shouldEnforceUnreadLimit && !hasActiveCalls()) {
+                    closeUnreadRequest()
+                }
+                delay(1.milliseconds)
+            }
+        }
+    }
+
+    private fun closeUnreadRequest(): Nothing {
+        context.close()
+        throw IOException("Unread request body exceeded the buffer limit")
     }
 
     private fun handleBytesRead(content: ReferenceCounted) {
@@ -210,5 +269,10 @@ internal class RequestBodyHandler(
 
     override fun handlerAdded(ctx: ChannelHandlerContext?) {
         job.start()
+    }
+
+    private companion object {
+        private const val MAX_UNREAD_REQUEST_BODY_SIZE = 64 * 1024L
+        private const val MAX_UPGRADED_REQUEST_BUFFER_SIZE = 64 * 1024L
     }
 }

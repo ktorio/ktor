@@ -21,3 +21,8 @@ public suspend inline fun ApplicationCall.receiveStream(): InputStream = receive
 @PublishedApi
 internal actual val DEFAULT_FORM_FIELD_LIMIT: Long
     get() = System.getProperty("io.ktor.server.request.formFieldLimit")?.toLongOrNull() ?: (50 * 1024 * 1024L)
+
+internal actual val DEFAULT_MAX_BUFFERED_REQUEST_BODY_SIZE: Long
+    get() = System.getProperty("io.ktor.server.request.maxBufferedRequestBodySize")
+        ?.toLongOrNull()?.takeIf { it >= 0 }
+        ?: 50 * 1024 * 1024L

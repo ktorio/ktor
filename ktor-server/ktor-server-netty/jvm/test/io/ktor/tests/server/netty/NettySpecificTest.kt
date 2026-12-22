@@ -365,7 +365,9 @@ class NettySpecificTest {
             resolveCallExecutor = callExecutorResolver(callEventGroup, shareWorkGroup = false),
             engineContext = EmptyCoroutineContext,
             userContext = EmptyCoroutineContext,
-            runningLimit = 32
+            runningLimit = 32,
+            loadLimiter = NettyLoadLimiter(0, 0, 0),
+            overloadQueueTimeout = kotlin.time.Duration.ZERO
         )
 
         // EmbeddedChannel without firing the full pipeline lifecycle: we only

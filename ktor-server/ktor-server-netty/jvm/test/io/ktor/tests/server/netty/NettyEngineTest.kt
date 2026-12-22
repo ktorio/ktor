@@ -41,6 +41,7 @@ import io.netty.handler.codec.quic.QuicChannel
 import io.netty.handler.codec.quic.QuicSslContextBuilder
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.net.InetSocketAddress
@@ -209,8 +210,11 @@ class NettyH2cServerJvmTest :
     }
 }
 
+@OptIn(ExperimentalKtorApi::class)
 class NettyH2cEnabledTest :
     EngineTestBase<NettyApplicationEngine, NettyApplicationEngine.Configuration>(Netty) {
+    private var configuredReaderIdleTimeoutSeconds = 45
+    private var additionalConfiguration: NettyApplicationEngine.Configuration.() -> Unit = {}
 
     init {
         enableSsl = false
@@ -219,6 +223,8 @@ class NettyH2cEnabledTest :
 
     override fun configure(configuration: NettyApplicationEngine.Configuration) {
         configuration.enableH2c = true
+        configuration.readerIdleTimeoutSeconds = configuredReaderIdleTimeoutSeconds
+        additionalConfiguration(configuration)
     }
 
     class Http2Frame(
@@ -233,6 +239,8 @@ class NettyH2cEnabledTest :
         private const val PATH = "/"
         private const val BODY = "Hello world"
         private const val STREAM_ID = 3
+        private const val SETTINGS_MAX_CONCURRENT_STREAMS = 3
+        private const val SETTINGS_MAX_HEADER_LIST_SIZE = 6
     }
 
     @Test
@@ -268,6 +276,9 @@ class NettyH2cEnabledTest :
             // read server settings
             val http2ServerSettingsFrame = reader.readHttp2Frame()
             assertEquals(Http2FrameTypes.SETTINGS, http2ServerSettingsFrame.frameType)
+            val settings = http2ServerSettingsFrame.settings()
+            assertEquals(100L, settings[SETTINGS_MAX_CONCURRENT_STREAMS])
+            assertEquals(16_384L, settings[SETTINGS_MAX_HEADER_LIST_SIZE])
 
             // read server ack
             val http2ServerAckFrame = reader.readHttp2Frame()
@@ -288,8 +299,131 @@ class NettyH2cEnabledTest :
         }
     }
 
+    @Test
+    fun `rst stream cancels the running call`() = h2cTest(
+        module = {
+            get(PATH) {
+                callStarted.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    callCancelled.complete(Unit)
+                }
+            }
+        }
+    ) { writer, reader ->
+        writer.startHttp2(reader)
+        writer.writeFully(http2HeadersFrame())
+        writer.flush()
+        withTimeout(5.seconds) { callStarted.await() }
+
+        writer.writeFully(http2ResetFrame(STREAM_ID, errorCode = 8))
+        writer.flush()
+        withTimeout(5.seconds) { callCancelled.await() }
+    }
+
+    @Test
+    fun `rapid reset streams release their call permits`() = runTest {
+        val activeCalls = java.util.concurrent.atomic.AtomicInteger()
+        val startedCalls = Channel<Unit>(capacity = 1_000)
+        val cancelledCalls = Channel<Unit>(capacity = 1_000)
+        h2cTest(
+            module = {
+                get(PATH) {
+                    activeCalls.incrementAndGet()
+                    startedCalls.send(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        activeCalls.decrementAndGet()
+                        cancelledCalls.send(Unit)
+                    }
+                }
+            },
+            configure = { maxConcurrentCalls = 1 }
+        ) { writer, reader ->
+            writer.startHttp2(reader)
+            repeat(1_000) { index ->
+                val streamId = STREAM_ID + index * 2
+                writer.writeFully(http2HeadersFrame(streamId = streamId))
+                writer.flush()
+                withTimeout(5.seconds) { startedCalls.receive() }
+                writer.writeFully(http2ResetFrame(streamId, errorCode = 8))
+                writer.flush()
+                withTimeout(5.seconds) { cancelledCalls.receive() }
+                assertEquals(0, activeCalls.get())
+            }
+        }
+    }
+
+    @Test
+    fun `idle h2c connection closes at reader idle timeout`() = runTest {
+        configuredReaderIdleTimeoutSeconds = 1
+        h2cTest { writer, reader ->
+            writer.startHttp2(reader)
+
+            withTimeout(3.seconds) {
+                while (!reader.isClosedForRead) {
+                    reader.awaitContent()
+                }
+            }
+
+            assertTrue(reader.isClosedForRead)
+        }
+    }
+
+    @Test
+    fun `header list over configured limit is rejected`() = h2cTest(
+        configure = { http2MaxHeaderListSize = 4_096 }
+    ) { writer, reader ->
+        writer.startHttp2(reader)
+        val random = kotlin.random.Random(1)
+        val headerValue = buildString {
+            repeat(5_000) {
+                append(('a'.code + random.nextInt(26)).toChar())
+            }
+        }
+        val headers = DefaultHttp2Headers()
+            .method("GET")
+            .path(PATH)
+            .scheme("http")
+            .set("x-oversized", headerValue)
+        writer.writeFully(http2HeadersFrame(headers))
+        writer.flush()
+
+        val responseFrame = withTimeout(5.seconds) { reader.readHttp2Frame() }
+        if (responseFrame.frameType == Http2FrameTypes.HEADERS) {
+            val responseHeaders = DefaultHttp2HeadersDecoder(true).decodeHeaders(
+                responseFrame.streamId,
+                Unpooled.wrappedBuffer(responseFrame.payload)
+            )
+            assertEquals("431", responseHeaders.status().toString())
+        } else {
+            assertTrue(
+                responseFrame.frameType == Http2FrameTypes.RST_STREAM ||
+                    responseFrame.frameType == Http2FrameTypes.GO_AWAY,
+                "Expected an HTTP/2 stream or connection rejection, got frame type ${responseFrame.frameType}"
+            )
+        }
+    }
+
+    private val callStarted = CompletableDeferred<Unit>()
+    private val callCancelled = CompletableDeferred<Unit>()
+
     private suspend fun ByteWriteChannel.writeHttp2ConnectionPreface() {
         writeStringUtf8("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+        flush()
+    }
+
+    private suspend fun ByteWriteChannel.startHttp2(reader: ByteReadChannel) {
+        writeHttp2ConnectionPreface()
+        writeFully(http2SettingsFrame(ack = false))
+        flush()
+        assertEquals(Http2FrameTypes.SETTINGS, reader.readHttp2Frame().frameType)
+        val settingsAckFrame = reader.readHttp2Frame()
+        assertEquals(Http2FrameTypes.SETTINGS, settingsAckFrame.frameType)
+        assertTrue(settingsAckFrame.flags.ack())
+        writeFully(http2SettingsFrame(ack = true))
         flush()
     }
 
@@ -308,6 +442,21 @@ class NettyH2cEnabledTest :
             streamId = streamId,
             payload = payload
         )
+    }
+
+    private fun Http2Frame.settings(): Map<Int, Long> {
+        val payloadBuffer = Unpooled.wrappedBuffer(payload)
+        return try {
+            buildMap {
+                while (payloadBuffer.isReadable) {
+                    val identifier = payloadBuffer.readUnsignedShort()
+                    val value = payloadBuffer.readUnsignedInt()
+                    put(identifier, value)
+                }
+            }
+        } finally {
+            payloadBuffer.release()
+        }
     }
 
     private suspend fun ByteReadChannel.readHeaderFrame() {
@@ -334,25 +483,37 @@ class NettyH2cEnabledTest :
         assertEquals(BODY, data)
     }
 
-    private fun http2HeadersFrame(): ByteArray {
-        val headers = DefaultHttp2Headers().also {
-            it.method("GET")
-            it.path("/")
-            it.scheme("http")
-        }
-
+    private fun http2HeadersFrame(
+        headers: Http2Headers = DefaultHttp2Headers()
+            .method("GET")
+            .path("/")
+            .scheme("http"),
+        streamId: Int = STREAM_ID,
+        isEndStream: Boolean = true
+    ): ByteArray {
         val encodedHeaders = Unpooled.buffer()
-        val encoder = DefaultHttp2HeadersEncoder()
-        encoder.encodeHeaders(STREAM_ID, headers, encodedHeaders)
+        try {
+            DefaultHttp2HeadersEncoder().encodeHeaders(streamId, headers, encodedHeaders)
+            return http2Frame(
+                payload = encodedHeaders,
+                type = Http2FrameTypes.HEADERS,
+                flags = Http2Flags()
+                    .endOfHeaders(true)
+                    .endOfStream(isEndStream),
+                streamId = streamId
+            )
+        } finally {
+            encodedHeaders.release()
+        }
+    }
 
-        return http2Frame(
-            payload = encodedHeaders,
-            type = Http2FrameTypes.HEADERS,
-            flags = Http2Flags()
-                .endOfHeaders(true)
-                .endOfStream(true),
-            streamId = STREAM_ID
-        )
+    private fun http2ResetFrame(streamId: Int, errorCode: Int): ByteArray {
+        val payload = Unpooled.buffer(4).writeInt(errorCode)
+        return try {
+            http2Frame(payload, Http2FrameTypes.RST_STREAM, Http2Flags(), streamId)
+        } finally {
+            payload.release()
+        }
     }
 
     private fun http2SettingsFrame(ack: Boolean) = http2Frame(
@@ -381,25 +542,36 @@ class NettyH2cEnabledTest :
         return frame
     }
 
-    private fun h2cTest(block: suspend (ByteWriteChannel, ByteReadChannel) -> Unit) = runTest {
-        val server = createServer {
-            routing {
-                get(PATH) {
-                    call.respondText(BODY)
+    private fun h2cTest(
+        module: Routing.() -> Unit = {
+            get(PATH) {
+                call.respondText(BODY)
+            }
+        },
+        configure: NettyApplicationEngine.Configuration.() -> Unit = {},
+        block: suspend (ByteWriteChannel, ByteReadChannel) -> Unit
+    ) = runTest {
+        additionalConfiguration = configure
+        try {
+            val server = createServer {
+                routing(module)
+            }
+            server.start(wait = false)
+
+            try {
+                SelectorManager().use {
+                    aSocket(it).tcp().connect(TEST_SERVER_HOST, port).use { socket ->
+                        val writeChannel = socket.openWriteChannel()
+                        val readChannel = socket.openReadChannel()
+                        block(writeChannel, readChannel)
+                    }
                 }
+            } finally {
+                server.stop()
             }
+        } finally {
+            additionalConfiguration = {}
         }
-        server.start(wait = false)
-
-        SelectorManager().use {
-            aSocket(it).tcp().connect(TEST_SERVER_HOST, port).use { socket ->
-                val writeChannel = socket.openWriteChannel()
-                val readChannel = socket.openReadChannel()
-                block(writeChannel, readChannel)
-            }
-        }
-
-        server.stop()
     }
 
     private suspend fun ByteReadChannel.readHttp1Headers(maxBytes: Int = 8192): String {

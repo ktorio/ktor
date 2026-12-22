@@ -13,6 +13,7 @@ import io.ktor.utils.io.*
 import io.netty.buffer.*
 import io.netty.channel.*
 import io.netty.handler.codec.http.*
+import java.util.concurrent.RejectedExecutionException
 import kotlin.coroutines.*
 
 internal class NettyHttp1ApplicationResponse(
@@ -122,15 +123,36 @@ internal class NettyHttp1ApplicationResponse(
             upgradedWriteChannel.close()
             bodyHandler.close()
             upgradedReadChannel.cancel(it)
-            // Close only once the response pipeline has handed over everything the session wrote, such as
-            // its close frame; the empty write completes after all earlier writes, so they are flushed first
-            nettyCall.finishedEvent.addListener {
-                context.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE)
-            }
+            registerCloseAfterResponseWrites(nettyCall, nettyChannel)
         }
 
         nettyCall.responseWriteJob.join()
         job.join()
+    }
+
+    private fun closeAfterResponseWrites(call: NettyApplicationCall, channel: Channel) {
+        val eventLoop = channel.eventLoop()
+        if (eventLoop.isShuttingDown) return
+        try {
+            eventLoop.execute {
+                if (channel.isActive && !eventLoop.isShuttingDown) {
+                    call.context.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            channel.close()
+        }
+    }
+
+    private fun registerCloseAfterResponseWrites(call: NettyApplicationCall, channel: Channel) {
+        if (channel.eventLoop().isShuttingDown) return
+        try {
+            call.finishedEvent.addListener {
+                closeAfterResponseWrites(call, channel)
+            }
+        } catch (_: RejectedExecutionException) {
+            channel.close()
+        }
     }
 
     private fun setChunked(message: HttpResponse) {

@@ -87,8 +87,22 @@ public abstract class NettyApplicationCall(
     }
 
     private val messageReleased = atomic(false)
+    private val callPermitReleased = atomic(false)
+    private val activeRequestSlotReleased = atomic(false)
 
     internal var isByteBufferContent = false
+
+    internal fun releaseCallPermit(loadLimiter: NettyLoadLimiter) {
+        if (callPermitReleased.compareAndSet(expect = false, update = true)) {
+            loadLimiter.releaseCall()
+        }
+    }
+
+    internal fun releaseActiveRequestSlot(state: NettyHttpHandlerState, context: ChannelHandlerContext) {
+        if (activeRequestSlotReleased.compareAndSet(expect = false, update = true)) {
+            state.onLastResponseMessage(context)
+        }
+    }
 
     /**
      * Returns http content object with [buf] content if [isByteBufferContent] is false,

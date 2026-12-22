@@ -14,6 +14,7 @@ import io.ktor.server.netty.cio.*
 import io.ktor.util.logging.debug
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
+import io.netty.channel.ChannelFutureListener
 import io.netty.channel.ChannelHandler
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
@@ -24,9 +25,12 @@ import io.netty.util.ReferenceCountUtil
 import io.netty.util.concurrent.EventExecutor
 import kotlinx.coroutines.*
 import java.io.IOException
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 
 internal class NettyHttp1Handler(
     private val applicationProvider: () -> Application,
@@ -35,7 +39,10 @@ internal class NettyHttp1Handler(
     private val resolveCallExecutor: (ChannelHandlerContext) -> EventExecutor,
     private val engineContext: CoroutineContext,
     private val userContext: CoroutineContext,
-    private val runningLimit: Int
+    private val runningLimit: Int,
+    private val loadLimiter: NettyLoadLimiter,
+    private val overloadQueueTimeout: Duration,
+    private val maxHeaderCount: Int = 128
 ) : ChannelInboundHandlerAdapter() {
     private var skipEmpty = false
 
@@ -50,6 +57,10 @@ internal class NettyHttp1Handler(
     // so the only way to make runningLimit an actual hard cap is to buffer messages here instead of dispatching them,
     // and replay them in order once a slot frees up. Access is confined to this channel's event loop.
     private val pendingMessages = ArrayDeque<Any>()
+    private var waitingCallPermit: NettyLoadLimiter.CallWaiter? = null
+    private var callPermitTimeout: ScheduledFuture<*>? = null
+    private var isWaitingForCallPermit = false
+    private var hasReservedCallPermit = false
 
     internal fun hasActiveCalls(): Boolean = state.activeRequests.value > 0
 
@@ -84,7 +95,7 @@ internal class NettyHttp1Handler(
         context.channel().config().isAutoRead = false
         context.channel().read()
         context.pipeline().apply {
-            addLast(RequestBodyHandler(context))
+            addLast(RequestBodyHandler(context, ::hasActiveCalls))
             // Append a tail sink that consumes NettyHttp1ApplicationCall messages forwarded by this handler
             // via fireChannelRead(call). This prevents Netty's tail handler from logging
             // "Discarded inbound message" warnings for calls that pass through any user-added
@@ -102,12 +113,21 @@ internal class NettyHttp1Handler(
             ReferenceCountUtil.release(message)
             val calls = handlerJob.children.mapNotNull { (it as? NettyRequestCoroutine)?.http1Call }.toList()
             if (calls.isEmpty()) {
-                context.close()
+                context.respond400BadRequestHttp1()
             } else {
                 context.respond400BadRequestHttp1(calls)
-                val cancellation = CancellationException(message.decoderResult().cause())
-                handlerJob.children.forEach { it.cancel(cancellation) }
             }
+            handlerJob.children.forEach { it.cancel(REQUEST_DECODER_FAILURE) }
+            return
+        }
+        if (
+            message is HttpRequest && maxHeaderCount > 0 && maxHeaderCount < Int.MAX_VALUE &&
+            message.headers().size() > maxHeaderCount
+        ) {
+            ReferenceCountUtil.release(message)
+            val calls = handlerJob.children.mapNotNull { (it as? NettyRequestCoroutine)?.http1Call }.toList()
+            context.respond431RequestHeaderFieldsTooLargeHttp1(calls)
+            handlerJob.children.forEach { it.cancel(REQUEST_HEADER_LIMIT_REACHED) }
             return
         }
         // These flags track the state of the *live* physical read cycle currently in progress, so they must
@@ -128,7 +148,7 @@ internal class NettyHttp1Handler(
         // message has been deferred, every message after it - whether it's the rest of that request's body
         // or the start of the next pipelined request - must stay queued in order until we catch up.
         if (pendingMessages.isNotEmpty()) {
-            pendingMessages.addLast(message)
+            enqueuePending(context, message)
             return
         }
         dispatchOrDefer(context, message)
@@ -136,7 +156,12 @@ internal class NettyHttp1Handler(
 
     private fun dispatchOrDefer(context: ChannelHandlerContext, message: Any) {
         if (message is HttpRequest && state.activeRequests.value >= runningLimit) {
-            pendingMessages.addLast(message)
+            enqueuePending(context, message)
+            return
+        }
+        if (message is HttpRequest && !acquireCallPermit()) {
+            if (!enqueuePending(context, message)) return
+            waitForCallPermit(context)
             return
         }
         dispatchMessage(context, message)
@@ -172,9 +197,83 @@ internal class NettyHttp1Handler(
         while (true) {
             val next = pendingMessages.firstOrNull() ?: return
             if (next is HttpRequest && state.activeRequests.value >= runningLimit) return
+            if (next is HttpRequest && !acquireCallPermit()) {
+                waitForCallPermit(context)
+                return
+            }
             pendingMessages.removeFirst()
             dispatchMessage(context, next)
         }
+    }
+
+    private fun enqueuePending(context: ChannelHandlerContext, message: Any): Boolean {
+        if (pendingMessages.size >= MAX_PENDING_MESSAGES) {
+            ReferenceCountUtil.release(message)
+            context.close()
+            return false
+        }
+        pendingMessages.addLast(message)
+        return true
+    }
+
+    private fun acquireCallPermit(): Boolean {
+        if (hasReservedCallPermit) {
+            hasReservedCallPermit = false
+            return true
+        }
+        if (loadLimiter.tryAcquireCall()) return true
+        return false
+    }
+
+    private fun waitForCallPermit(context: ChannelHandlerContext) {
+        if (isWaitingForCallPermit) return
+        isWaitingForCallPermit = true
+        val waiter = loadLimiter.awaitCall(
+            context.executor(),
+            Runnable {
+                if (!isWaitingForCallPermit || !context.channel().isActive) {
+                    loadLimiter.releaseCall()
+                    return@Runnable
+                }
+                isWaitingForCallPermit = false
+                waitingCallPermit = null
+                callPermitTimeout?.cancel(false)
+                callPermitTimeout = null
+                hasReservedCallPermit = true
+                drainPending(context)
+            }
+        )
+        if (waiter == null) {
+            isWaitingForCallPermit = false
+            respondOverloaded(context)
+            return
+        }
+        if (isWaitingForCallPermit) {
+            waitingCallPermit = waiter
+            callPermitTimeout = context.executor().schedule(
+                { onCallPermitTimeout(context) },
+                overloadQueueTimeout.inWholeNanoseconds,
+                TimeUnit.NANOSECONDS
+            )
+        }
+    }
+
+    private fun onCallPermitTimeout(context: ChannelHandlerContext) {
+        if (!isWaitingForCallPermit) return
+        isWaitingForCallPermit = false
+        waitingCallPermit?.let(loadLimiter::cancelCallWaiter)
+        waitingCallPermit = null
+        callPermitTimeout = null
+        respondOverloaded(context)
+    }
+
+    private fun respondOverloaded(context: ChannelHandlerContext) {
+        while (pendingMessages.isNotEmpty()) {
+            ReferenceCountUtil.release(pendingMessages.removeFirst())
+        }
+        handlerJob.children.forEach { it.cancel(CancellationException("Global call limit exceeded")) }
+        context.writeAndFlush(SERVICE_UNAVAILABLE_RESPONSE.copy())
+            .addListener(ChannelFutureListener.CLOSE)
     }
 
     override fun channelInactive(context: ChannelHandlerContext) {
@@ -191,6 +290,15 @@ internal class NettyHttp1Handler(
     private fun onConnectionClose(context: ChannelHandlerContext) {
         if (context.channel().isActive) {
             return
+        }
+        isWaitingForCallPermit = false
+        waitingCallPermit?.let(loadLimiter::cancelCallWaiter)
+        waitingCallPermit = null
+        callPermitTimeout?.cancel(false)
+        callPermitTimeout = null
+        if (hasReservedCallPermit) {
+            hasReservedCallPermit = false
+            loadLimiter.releaseCall()
         }
         while (pendingMessages.isNotEmpty()) {
             ReferenceCountUtil.release(pendingMessages.removeFirst())
@@ -283,6 +391,7 @@ internal class NettyHttp1Handler(
         // The request coroutine is both the call's Job and the coroutine running the pipeline (one object per
         // call). It is attached to handlerJob right away, so it must be completed on every exit path below.
         val callCoroutine = NettyRequestCoroutine(baseContext)
+        callCoroutine.invokeOnCompletion { loadLimiter.releaseCall() }
         val call = try {
             prepareCallFromRequest(context, message, callContext = callCoroutine.context)
         } catch (cause: Throwable) {
@@ -374,6 +483,20 @@ internal class NettyHttp1Handler(
             state.skippedRead.value = false
         } else {
             state.skippedRead.value = true
+        }
+    }
+
+    private companion object {
+        private const val MAX_PENDING_MESSAGES = 128
+        private val REQUEST_DECODER_FAILURE = CancellationException("Request decoder failed")
+        private val REQUEST_HEADER_LIMIT_REACHED = CancellationException("Request header limit exceeded")
+        private val SERVICE_UNAVAILABLE_RESPONSE = DefaultFullHttpResponse(
+            HttpVersion.HTTP_1_1,
+            HttpResponseStatus.SERVICE_UNAVAILABLE
+        ).apply {
+            headers().set(HttpHeaderNames.CONTENT_LENGTH, 0)
+            headers().set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
+            headers().set(HttpHeaderNames.RETRY_AFTER, "1")
         }
     }
 }

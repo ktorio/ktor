@@ -43,6 +43,8 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import kotlin.reflect.KClass
 import kotlin.system.measureTimeMillis
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private val AFTER_CALL_PHASE = PipelinePhase("After")
 
@@ -51,6 +53,7 @@ private val AFTER_CALL_PHASE = PipelinePhase("After")
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine)
  */
+@OptIn(ExperimentalKtorApi::class)
 public class NettyApplicationEngine(
     environment: ApplicationEnvironment,
     monitor: Events,
@@ -72,6 +75,143 @@ public class NettyApplicationEngine(
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.runningLimit)
          */
         public var runningLimit: Int = 32
+
+        /**
+         * Maximum number of open connections accepted by this engine. Set to `0` or [Int.MAX_VALUE] to disable the
+         * limit.
+         *
+         * @throws IllegalArgumentException if set to a negative number.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.maxConnections)
+         */
+        @ExperimentalKtorApi
+        public var maxConnections: Int = 65_536
+            set(value) {
+                require(value >= 0)
+                field = value
+            }
+
+        /**
+         * Maximum number of requests running across all connections. Set to `0` or [Int.MAX_VALUE] to disable the
+         * limit.
+         *
+         * @throws IllegalArgumentException if set to a negative number.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.maxConcurrentCalls)
+         */
+        @ExperimentalKtorApi
+        public var maxConcurrentCalls: Int = maxOf(
+            512,
+            (Runtime.getRuntime().availableProcessors().toLong() * 256).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        )
+            set(value) {
+                require(value >= 0)
+                field = value
+            }
+
+        /**
+         * Maximum time a request waits for a global call permit before the connection receives `503` and closes.
+         * A zero duration rejects immediately.
+         *
+         * @throws IllegalArgumentException if set to a negative duration.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.overloadQueueTimeout)
+         */
+        @ExperimentalKtorApi
+        public var overloadQueueTimeout: Duration = 2.seconds
+            set(value) {
+                require(value >= Duration.ZERO)
+                field = value
+            }
+
+        /**
+         * Maximum number of HTTP/1 request headers accepted. Set to `0` or [Int.MAX_VALUE] to disable the limit.
+         *
+         * @throws IllegalArgumentException if set to a negative number.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.maxHeaderCount)
+         */
+        @ExperimentalKtorApi
+        public var maxHeaderCount: Int = 128
+            set(value) {
+                require(value >= 0)
+                field = value
+            }
+
+        /**
+         * Minimum successful response write rate in bytes per second before a stalled connection is closed.
+         * Set to `0` or [Int.MAX_VALUE] to disable the limit.
+         *
+         * @throws IllegalArgumentException if set to a negative number.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.minResponseWriteBytesPerSecond)
+         */
+        @ExperimentalKtorApi
+        public var minResponseWriteBytesPerSecond: Int = 1024
+            set(value) {
+                require(value >= 0)
+                field = value
+            }
+
+        /**
+         * Maximum number of concurrent HTTP/2 streams advertised to clients. Set to `0` or [Int.MAX_VALUE] to disable
+         * the limit.
+         *
+         * @throws IllegalArgumentException if set to a negative number.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.http2MaxConcurrentStreams)
+         */
+        @ExperimentalKtorApi
+        public var http2MaxConcurrentStreams: Int = 100
+            set(value) {
+                require(value >= 0)
+                field = value
+            }
+
+        /**
+         * Maximum size in bytes of an HTTP/2 request header list. Set to `0` or [Int.MAX_VALUE] to disable the limit.
+         *
+         * @throws IllegalArgumentException if set to a negative number.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.http2MaxHeaderListSize)
+         */
+        @ExperimentalKtorApi
+        public var http2MaxHeaderListSize: Int = 16 * 1024
+            set(value) {
+                require(value >= 0)
+                field = value
+            }
+
+        /**
+         * Maximum number of concurrent TLS handshakes. Set to `0` or [Int.MAX_VALUE] to disable the limit.
+         *
+         * @throws IllegalArgumentException if set to a negative number.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.maxConcurrentTlsHandshakes)
+         */
+        @ExperimentalKtorApi
+        public var maxConcurrentTlsHandshakes: Int = (
+            Runtime.getRuntime().availableProcessors().toLong() * 8
+            ).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            set(value) {
+                require(value >= 0)
+                field = value
+            }
+
+        /**
+         * Maximum time allowed for a TLS handshake before the connection is closed. A zero duration disables the
+         * timeout.
+         *
+         * @throws IllegalArgumentException if set to a negative duration.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.tlsHandshakeTimeout)
+         */
+        @ExperimentalKtorApi
+        public var tlsHandshakeTimeout: Duration = 10.seconds
+            set(value) {
+                require(value >= Duration.ZERO)
+                field = value
+            }
 
         /**
          * All tasks (accepting connections, I/O and calls) use a single common event group, and call dispatchers
@@ -299,6 +439,12 @@ public class NettyApplicationEngine(
 
     private var cancellationJob: CompletableJob? = null
 
+    private val loadLimiter = NettyLoadLimiter(
+        configuration.maxConnections,
+        configuration.maxConcurrentCalls,
+        configuration.maxConcurrentTlsHandshakes
+    )
+
     private var channels: List<Channel>? = null
     private var http3Channels: List<Channel>? = null
     internal val bootstraps: List<ServerBootstrap> by lazy {
@@ -328,6 +474,10 @@ public class NettyApplicationEngine(
                 NettyApplicationCallHandler.CallHandlerCoroutineName +
                     NettyDispatcher +
                     DefaultUncaughtExceptionHandler(environment.log)
+            val maxPendingHttp2StreamsByConnections = configuration.maxConnections.takeIf {
+                it > 0 && it < Int.MAX_VALUE
+            } ?: 65_536
+            val maxPendingHttp2Streams = maxPendingHttp2StreamsByConnections
 
             childHandler(
                 NettyChannelInitializer(
@@ -349,6 +499,15 @@ public class NettyApplicationEngine(
                     configuration.readerIdleTimeoutSeconds,
                     configuration.writerIdleTimeoutSeconds,
                     configuration.allIdleTimeoutSeconds,
+                    loadLimiter,
+                    configuration.overloadQueueTimeout,
+                    configuration.maxHeaderCount,
+                    configuration.minResponseWriteBytesPerSecond,
+                    configuration.http2MaxConcurrentStreams,
+                    configuration.http2MaxHeaderListSize,
+                    maxPendingHttp2Streams,
+                    configuration.maxConcurrentTlsHandshakes,
+                    configuration.tlsHandshakeTimeout,
                 )
             )
             if (configuration.tcpKeepAlive) {

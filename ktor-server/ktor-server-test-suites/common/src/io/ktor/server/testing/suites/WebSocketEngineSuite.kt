@@ -460,6 +460,7 @@ abstract class WebSocketEngineSuite<TEngine : ApplicationEngine, TConfiguration 
     fun testBigFrame() = runTest {
         val content = ByteArray(20 * 1024 * 1024)
         Random.nextBytes(content)
+        pluginConfiguration = { maxFrameSize = 25 * 1024 * 1024L }
 
         createAndStartServer {
             webSocket("/") {
