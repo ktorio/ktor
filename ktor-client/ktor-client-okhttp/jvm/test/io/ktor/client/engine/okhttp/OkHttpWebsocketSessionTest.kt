@@ -7,6 +7,7 @@ package io.ktor.client.engine.okhttp
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.*
 import io.ktor.client.test.base.*
+import io.ktor.http.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -24,8 +25,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -171,6 +174,67 @@ class OkHttpWebsocketSessionTest {
             assertFailsWith<FactoryUsedException> {
                 client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/echo") {
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `compression is enabled by default`() = testWithEngine(OkHttp) {
+        config {
+            install(WebSockets)
+        }
+
+        test { client ->
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/headers") {
+                val frame = assertIs<Frame.Text>(incoming.receive())
+                val headers = frame.readText()
+                assertContains(headers, "\"${HttpHeaders.SecWebSocketExtensions}\":[\"permessage-deflate\"]")
+            }
+        }
+    }
+
+    @Test
+    fun `compression can be disabled`() = testWithEngine(OkHttp) {
+        config {
+            install(WebSockets)
+            engine {
+                webSocketCompressionEnabled = false
+            }
+        }
+
+        test { client ->
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/headers") {
+                val frame = assertIs<Frame.Text>(incoming.receive())
+                val headers = frame.readText()
+                assertFalse(headers.contains(HttpHeaders.SecWebSocketExtensions))
+            }
+        }
+    }
+
+    @Test
+    fun `disabling compression keeps other extension offers`() = testWithEngine(OkHttp) {
+        config {
+            install(WebSockets)
+            engine {
+                webSocketCompressionEnabled = false
+                addInterceptor { chain ->
+                    val request = chain.request()
+                    val outgoingRequest = request.newBuilder()
+                        .header(
+                            HttpHeaders.SecWebSocketExtensions,
+                            "permessage-deflate; client_max_window_bits, x-custom; foo=1"
+                        )
+                        .build()
+                    chain.proceed(outgoingRequest)
+                }
+            }
+        }
+
+        test { client ->
+            client.webSocket("$TEST_WEBSOCKET_SERVER/websockets/headers") {
+                val frame = assertIs<Frame.Text>(incoming.receive())
+                val headers = frame.readText()
+                assertContains(headers, "\"${HttpHeaders.SecWebSocketExtensions}\":[\"x-custom; foo=1\"]")
             }
         }
     }
