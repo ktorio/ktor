@@ -7,6 +7,7 @@ package io.ktor.server.netty
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.netty.http1.*
+import io.ktor.utils.io.*
 import io.netty.channel.ChannelFutureListener
 import io.netty.channel.ChannelHandlerContext
 import io.netty.handler.codec.http.DefaultFullHttpResponse
@@ -58,7 +59,24 @@ internal fun ChannelHandlerContext.respond431RequestHeaderFieldsTooLargeHttp1(
 
 internal fun NettyHttp1ApplicationCall.respondError400BadRequest() {
     logCause()
-    context.respond400BadRequestHttp1(listOf(this))
+    response.status(HttpStatusCode.BadRequest)
+    response.headers.append(HttpHeaders.ContentLength, "0", safeOnly = false)
+    response.headers.append(HttpHeaders.Connection, "close", safeOnly = false)
+    response.sendResponse(chunked = false, ByteReadChannel.Empty)
+    response.markAsSent()
+    finishedEvent.addListener { finished ->
+        if (finished.isSuccess) closeAfterLastResponseWrite()
+    }
+    finish()
+}
+
+private fun NettyHttp1ApplicationCall.closeAfterLastResponseWrite() {
+    val lastWrite = lastResponseWrite
+    if (lastWrite == null) {
+        context.close()
+        return
+    }
+    lastWrite.addListener(ChannelFutureListener.CLOSE)
 }
 
 private fun NettyHttp1ApplicationCall.logCause() {

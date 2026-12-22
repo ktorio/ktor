@@ -95,6 +95,10 @@ public class NettyApplicationEngine(
          * Maximum number of requests running across all connections. Set to `0` or [Int.MAX_VALUE] to disable the
          * limit.
          *
+         * An HTTP/1 request does not count toward this limit while the rest of its body is still being received,
+         * and stops counting once its connection is upgraded (for example, to a WebSocket), so slow uploads and
+         * long-lived sessions cannot exhaust it. Such connections remain bounded by [maxConnections].
+         *
          * @throws IllegalArgumentException if set to a negative number.
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.maxConcurrentCalls)

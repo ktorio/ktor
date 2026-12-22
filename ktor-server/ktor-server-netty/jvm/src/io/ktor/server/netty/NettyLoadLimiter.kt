@@ -39,6 +39,11 @@ internal class NettyLoadLimiter(
         return tryAcquire(calls, maxCalls)
     }
 
+    internal fun forceAcquireCall() {
+        if (!isEnabledLimit(maxCalls)) return
+        calls.incrementAndGet()
+    }
+
     internal fun releaseCall() {
         if (!isEnabledLimit(maxCalls)) return
         release(calls, maxCalls)

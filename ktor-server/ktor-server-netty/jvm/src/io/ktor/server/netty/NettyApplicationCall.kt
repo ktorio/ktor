@@ -87,13 +87,27 @@ public abstract class NettyApplicationCall(
     }
 
     private val messageReleased = atomic(false)
-    private val callPermitReleased = atomic(false)
+    private val callPermitState = atomic(CALL_PERMIT_HELD)
     private val activeRequestSlotReleased = atomic(false)
 
     internal var isByteBufferContent = false
 
     internal fun releaseCallPermit(loadLimiter: NettyLoadLimiter) {
-        if (callPermitReleased.compareAndSet(expect = false, update = true)) {
+        if (callPermitState.getAndSet(CALL_PERMIT_RELEASED) == CALL_PERMIT_HELD) {
+            loadLimiter.releaseCall()
+        }
+    }
+
+    internal fun suspendCallPermit(loadLimiter: NettyLoadLimiter) {
+        if (callPermitState.compareAndSet(expect = CALL_PERMIT_HELD, update = CALL_PERMIT_SUSPENDED)) {
+            loadLimiter.releaseCall()
+        }
+    }
+
+    internal fun resumeCallPermit(loadLimiter: NettyLoadLimiter) {
+        if (callPermitState.value != CALL_PERMIT_SUSPENDED) return
+        loadLimiter.forceAcquireCall()
+        if (!callPermitState.compareAndSet(expect = CALL_PERMIT_SUSPENDED, update = CALL_PERMIT_HELD)) {
             loadLimiter.releaseCall()
         }
     }
@@ -183,5 +197,11 @@ public abstract class NettyApplicationCall(
         if (messageReleased.compareAndSet(expect = false, update = true)) {
             ReferenceCountUtil.release(requestMessage)
         }
+    }
+
+    private companion object {
+        private const val CALL_PERMIT_HELD = 0
+        private const val CALL_PERMIT_SUSPENDED = 1
+        private const val CALL_PERMIT_RELEASED = 2
     }
 }

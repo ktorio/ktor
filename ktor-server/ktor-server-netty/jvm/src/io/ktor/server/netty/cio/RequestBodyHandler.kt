@@ -222,14 +222,18 @@ internal class RequestBodyHandler(
         val buffer = buf.internalNioBuffer(buf.readerIndex(), length)
         dst.writtenBytes += length
         dst.writeChannel.writeFully(buffer)
-        if (dst.unreadBytes > MAX_UPGRADED_REQUEST_BUFFER_SIZE) {
-            dst.writeChannel.flush()
-            while (dst.unreadBytes > MAX_UPGRADED_REQUEST_BUFFER_SIZE) {
-                if (shouldEnforceUnreadLimit && !hasActiveCalls()) {
-                    closeUnreadRequest()
-                }
-                delay(1.milliseconds)
-            }
+        if (shouldEnforceUnreadLimit) awaitUnreadBytesBelowLimit(dst)
+    }
+
+    private suspend fun awaitUnreadBytesBelowLimit(dst: RequestBodyChannel) {
+        if (dst.unreadBytes <= MAX_UNREAD_REQUEST_BODY_SIZE) return
+        dst.writeChannel.flush()
+        var pollDelay = MIN_UNREAD_BODY_POLL_DELAY
+        while (dst.unreadBytes > MAX_UNREAD_REQUEST_BODY_SIZE) {
+            if (!hasActiveCalls()) closeUnreadRequest()
+            if (dst.writeChannel.isClosedForWrite || !context.channel().isActive) return
+            delay(pollDelay)
+            pollDelay = minOf(pollDelay * 2, MAX_UNREAD_BODY_POLL_DELAY)
         }
     }
 
@@ -273,6 +277,7 @@ internal class RequestBodyHandler(
 
     private companion object {
         private const val MAX_UNREAD_REQUEST_BODY_SIZE = 64 * 1024L
-        private const val MAX_UPGRADED_REQUEST_BUFFER_SIZE = 64 * 1024L
+        private val MIN_UNREAD_BODY_POLL_DELAY = 1.milliseconds
+        private val MAX_UNREAD_BODY_POLL_DELAY = 64.milliseconds
     }
 }
