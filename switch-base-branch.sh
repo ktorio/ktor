@@ -270,8 +270,8 @@ detect_current_and_target_base() {
     release_commits=$(git rev-list --count "$release_merge_base..$CURRENT_BRANCH")
 
     # Determine current base by checking which merge-base is more recent
-    # (the one that is reachable from current branch with fewer unique commits)
-    if [ "$main_commits" -le "$release_commits" ]; then
+    # (the one that is reachable from current branch with fewer unique commits).
+    if [ "$main_commits" -lt "$release_commits" ]; then
         CURRENT_BASE=$MAIN_BRANCH
         TARGET_BASE=$RELEASE_BRANCH
         MERGE_BASE=$main_merge_base
