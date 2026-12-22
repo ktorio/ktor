@@ -122,15 +122,15 @@ internal class RoutingPathTree private constructor(private val root: Node) {
                 i = end + 1
                 continue
             }
-            val segment = if (i == 0 && end == length) path else path.substring(i, end)
+            val rawSegment = if (i == 0 && end == length) path else path.substring(i, end)
+            val segment = rawSegment.decoded()
             val constantNext = current.children[segment]
             current = constantNext ?: when (current) {
                 is ParameterNode -> {
-                    val value = decodeSegment(segment)
                     // Non-optional path parameters: reject empty segments.
-                    if (value.isEmpty()) return null
+                    if (segment.isEmpty()) return null
                     val (name, node) = current.parameter
-                    addParameter(name, value)
+                    addParameter(name, segment)
                     node
                 }
 
@@ -177,7 +177,7 @@ internal class RoutingPathTree private constructor(private val root: Node) {
         while (segStart < length) {
             val segEnd = segmentEnd(path, segStart, length)
             if (segEnd != segStart) { // skip empty segments produced by consecutive '/'
-                addParameter(name, decodeSegment(path.substring(segStart, segEnd)))
+                addParameter(name, path.substring(segStart, segEnd).decoded())
             }
             segStart = segEnd + 1
         }
@@ -190,9 +190,9 @@ internal class RoutingPathTree private constructor(private val root: Node) {
         return end
     }
 
-    /** URL-decodes [segment] when it contains a `%`. The whole path is validated up front in [tryResolve]. */
-    private fun decodeSegment(segment: String): String =
-        if (segment.indexOf('%') < 0) segment else segment.decodeURLPart()
+    /** URL-decodes [this@decoded] when it contains a `%`. The whole path is validated up front in [tryResolve]. */
+    private fun String.decoded(): String =
+        if (indexOf('%') < 0) this else decodeURLPart()
 
     companion object {
         /**
@@ -286,7 +286,7 @@ internal class RoutingPathTree private constructor(private val root: Node) {
             for (node in nodes) {
                 when (val selector = node.selector) {
                     is PathSegmentConstantRouteSelector -> {
-                        val key = selector.value.encodeURLPathPart()
+                        val key = selector.value
                         siblings.constants.getOrPut(key) { mutableListOf() }.add(node)
                     }
 
