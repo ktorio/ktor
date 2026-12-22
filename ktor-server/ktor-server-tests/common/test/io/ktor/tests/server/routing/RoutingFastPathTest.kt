@@ -58,6 +58,15 @@ class RoutingFastPathTest {
     }
 
     @Test
+    fun `constant path priority for url-encoded segments`() = testApplication {
+        routing {
+            get("/meow") { call.respondText("The cat says: meow") }
+            get("/{woof}") { call.respondText("The dog says: ${call.parameters["woof"]}") }
+        }
+        assertEquals("The cat says: meow", client.get("/%6deow").bodyAsText())
+    }
+
+    @Test
     fun `multiple methods on same path both resolve`() = testApplication {
         routing {
             get("/r") { call.respondText("g") }
