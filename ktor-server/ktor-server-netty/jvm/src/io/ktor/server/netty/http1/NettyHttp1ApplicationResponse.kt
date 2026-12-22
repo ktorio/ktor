@@ -13,6 +13,7 @@ import io.ktor.utils.io.*
 import io.netty.buffer.*
 import io.netty.channel.*
 import io.netty.handler.codec.http.*
+import io.netty.handler.ssl.SslHandler
 import java.util.concurrent.RejectedExecutionException
 import kotlin.coroutines.*
 
@@ -54,6 +55,8 @@ internal class NettyHttp1ApplicationResponse(
         override fun getEngineHeaderNames(): List<String> = responseHeaders.map { it.key }
         override fun getEngineHeaderValues(name: String): List<String> = responseHeaders.getAll(name) ?: emptyList()
     }
+
+    override fun canSendFileRegion(): Boolean = context.pipeline().get(SslHandler::class.java) == null
 
     override fun responseMessage(chunked: Boolean, last: Boolean): Any {
         val responseMessage = DefaultHttpResponse(protocol, responseStatus, responseHeaders)

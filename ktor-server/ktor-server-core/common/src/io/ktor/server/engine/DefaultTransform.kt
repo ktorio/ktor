@@ -140,6 +140,9 @@ private suspend fun PipelineContext<*, PipelineCall>.readBufferedBody(channel: B
     val sizeLimit = call.maxBufferedRequestBodySize
     if (!isEnabledBufferedBodyLimit(sizeLimit)) return channel.readBuffer()
 
+    val declaredLength = call.request.contentLength()
+    if (declaredLength != null && declaredLength > sizeLimit) throw PayloadTooLargeException(sizeLimit)
+
     val buffer = channel.readBuffer(sizeLimit + 1)
     if (buffer.size > sizeLimit) {
         buffer.clear()

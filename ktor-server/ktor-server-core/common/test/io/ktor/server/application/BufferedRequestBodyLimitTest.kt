@@ -14,8 +14,10 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
 import io.ktor.utils.io.*
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalKtorApi::class)
 class BufferedRequestBodyLimitTest {
@@ -63,6 +65,24 @@ class BufferedRequestBodyLimitTest {
         val response = client.post("/") {
             contentType(ContentType.Application.FormUrlEncoded)
             setBody("name=value")
+        }
+
+        assertEquals(HttpStatusCode.PayloadTooLarge, response.status)
+    }
+
+    @Test
+    fun `declared content length above the limit is rejected before the body is read`() = testApplication {
+        routing {
+            post("/") {
+                call.maxBufferedRequestBodySize = 4
+                call.respondText(call.receive<ByteArray>().decodeToString())
+            }
+        }
+
+        val response = withTimeout(10.seconds) {
+            client.post("/") {
+                setBody(NeverEndingBody(contentLength = 1024 * 1024))
+            }
         }
 
         assertEquals(HttpStatusCode.PayloadTooLarge, response.status)
@@ -177,6 +197,10 @@ class BufferedRequestBodyLimitTest {
         val response = client.get("/")
 
         assertEquals("52428800", response.bodyAsText())
+    }
+
+    private class NeverEndingBody(override val contentLength: Long) : OutgoingContent.ReadChannelContent() {
+        override fun readFrom(): ByteReadChannel = ByteChannel()
     }
 
     private fun multipartBody(boundary: String, partCount: Int): String = buildString {

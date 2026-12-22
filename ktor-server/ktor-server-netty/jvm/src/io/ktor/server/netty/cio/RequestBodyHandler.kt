@@ -5,6 +5,7 @@
 package io.ktor.server.netty.cio
 
 import io.ktor.utils.io.*
+import io.ktor.utils.io.core.*
 import io.netty.buffer.*
 import io.netty.channel.*
 import io.netty.handler.codec.http.*
@@ -14,6 +15,7 @@ import kotlinx.atomicfu.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import java.io.IOException
+import java.nio.ByteBuffer
 import kotlin.coroutines.*
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -33,6 +35,7 @@ internal class RequestBodyHandler(
         val readChannel: CountedByteReadChannel
     ) {
         var writtenBytes: Long = 0
+        var unflushedBytes: Int = 0
         var drainedAfterCallCompletionBytes: Long = 0
 
         val unreadBytes: Long
@@ -49,7 +52,7 @@ internal class RequestBodyHandler(
             while (true) {
                 var event = queue.tryReceive().getOrNull()
                 if (event == null) {
-                    current?.writeChannel?.flush()
+                    current?.flush()
                     event = queue.receiveCatching().getOrNull()
                 }
 
@@ -221,13 +224,25 @@ internal class RequestBodyHandler(
         }
         val buffer = buf.internalNioBuffer(buf.readerIndex(), length)
         dst.writtenBytes += length
-        dst.writeChannel.writeFully(buffer)
+        dst.write(buffer)
         if (shouldEnforceUnreadLimit) awaitUnreadBytesBelowLimit(dst)
+    }
+
+    @OptIn(InternalAPI::class)
+    private suspend fun RequestBodyChannel.write(buffer: ByteBuffer) {
+        unflushedBytes += buffer.remaining()
+        writeChannel.writeBuffer.writeByteBuffer(buffer)
+        if (unflushedBytes >= FLUSH_THRESHOLD_BYTES) flush()
+    }
+
+    private suspend fun RequestBodyChannel.flush() {
+        unflushedBytes = 0
+        writeChannel.flush()
     }
 
     private suspend fun awaitUnreadBytesBelowLimit(dst: RequestBodyChannel) {
         if (dst.unreadBytes <= MAX_UNREAD_REQUEST_BODY_SIZE) return
-        dst.writeChannel.flush()
+        dst.flush()
         var pollDelay = MIN_UNREAD_BODY_POLL_DELAY
         while (dst.unreadBytes > MAX_UNREAD_REQUEST_BODY_SIZE) {
             if (!hasActiveCalls()) closeUnreadRequest()
@@ -277,6 +292,7 @@ internal class RequestBodyHandler(
 
     private companion object {
         private const val MAX_UNREAD_REQUEST_BODY_SIZE = 64 * 1024L
+        private const val FLUSH_THRESHOLD_BYTES = 64 * 1024
         private val MIN_UNREAD_BODY_POLL_DELAY = 1.milliseconds
         private val MAX_UNREAD_BODY_POLL_DELAY = 64.milliseconds
     }

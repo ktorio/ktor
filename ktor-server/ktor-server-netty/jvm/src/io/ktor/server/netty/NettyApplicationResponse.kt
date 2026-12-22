@@ -8,9 +8,13 @@ import io.ktor.http.*
 import io.ktor.http.HttpHeaders
 import io.ktor.http.content.*
 import io.ktor.server.engine.*
+import io.ktor.server.http.content.*
+import io.ktor.server.request.*
 import io.ktor.utils.io.*
 import io.netty.channel.*
 import io.netty.handler.codec.http.*
+import java.io.File
+import java.nio.file.FileSystems
 import java.util.concurrent.CancellationException
 import kotlin.coroutines.*
 
@@ -33,10 +37,17 @@ public abstract class NettyApplicationResponse(
 
     internal var responseChannel: ByteReadChannel = ByteReadChannel.Empty
 
+    internal var responseFile: File? = null
+
     private val canRespond: Boolean
         get() = !responseMessageSent && context.channel().isActive
 
     override suspend fun respondOutgoingContent(content: OutgoingContent) {
+        val file = zeroCopyFileOrNull(content)
+        if (file != null) {
+            respondFromFile(content, file)
+            return
+        }
         try {
             super.respondOutgoingContent(content)
         } catch (t: Throwable) {
@@ -47,6 +58,35 @@ public abstract class NettyApplicationResponse(
             val out = responseChannel as? ByteWriteChannel
             out?.flushAndClose()
         }
+    }
+
+    internal open fun canSendFileRegion(): Boolean = false
+
+    private fun zeroCopyFileOrNull(content: OutgoingContent): File? {
+        if (!canSendFileRegion() || call.request.httpMethod == HttpMethod.Head) return null
+        val status = content.status ?: status()
+        if (status != null && status != HttpStatusCode.OK) return null
+        val file = when (content) {
+            is LocalFileContent -> content.file
+            is LocalPathContent if content.path.fileSystem == FileSystems.getDefault() -> content.path.toFile()
+            else -> return null
+        }
+        return file.takeIf { it.isFile && it.length() > 0 }
+    }
+
+    @OptIn(InternalAPI::class)
+    private fun respondFromFile(content: OutgoingContent, file: File) {
+        commitHeaders(content)
+        if (!canRespond) {
+            cancelIfChannelNotActive()
+            isSent = true
+            return
+        }
+        responseFile = file
+        responseMessage = responseMessage(chunked = false, last = false)
+        responseReady.setSuccess()
+        responseMessageSent = true
+        isSent = true
     }
 
     override suspend fun respondFromBytes(bytes: ByteArray) {

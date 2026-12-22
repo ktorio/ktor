@@ -12,8 +12,10 @@ import io.netty.channel.Channel
 import io.netty.channel.ChannelFuture
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelPromise
+import io.netty.channel.DefaultFileRegion
 import io.netty.handler.codec.http.FullHttpResponse
 import io.netty.handler.codec.http.HttpResponse
+import io.netty.handler.codec.http.HttpUtil
 import io.netty.handler.codec.http2.Http2HeadersFrame
 import io.netty.handler.codec.http2.Http2StreamChannel
 import io.netty.handler.codec.http3.Http3HeadersFrame
@@ -25,6 +27,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.io.readAtMostTo
+import java.io.File
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 
@@ -228,6 +231,11 @@ internal class NettyHttpResponsePipeline(
             return handleLastResponseMessage(call, null, requestMessageFuture)
         }
 
+        val responseFile = response.responseFile
+        if (responseFile != null && responseMessage is HttpResponse) {
+            return respondWithFile(call, response, responseFile, responseMessage)
+        }
+
         val responseChannel = response.responseChannel
         val bodySize = when {
             responseChannel === ByteReadChannel.Empty -> 0
@@ -245,6 +253,19 @@ internal class NettyHttpResponsePipeline(
                 requestMessageFuture
             )
         }
+    }
+
+    private fun respondWithFile(
+        call: NettyApplicationCall,
+        response: NettyApplicationResponse,
+        file: File,
+        responseMessage: HttpResponse
+    ) {
+        val length = HttpUtil.getContentLength(responseMessage, file.length())
+        val future = context.write(DefaultFileRegion(file, 0, length))
+        isDataNotFlushed.compareAndSet(expect = false, update = true)
+        val lastMessage = response.prepareTrailerMessage() ?: call.prepareEndOfStreamMessage(false)
+        handleLastResponseMessage(call, lastMessage, future)
     }
 
     /**
