@@ -49,14 +49,16 @@ public class WebSocketReader(
     private var reservedFrameBytes = 0L
     private var unreservedFrameBytes = 0L
 
-    @Volatile
-    private var isRsv1Allowed = true
+    private val allowedReservedBits = coroutineContext[AllowedReservedBitsElement]
 
     @Volatile
-    private var isRsv2Allowed = true
+    private var isRsv1Allowed = allowedReservedBits?.isRsv1Allowed ?: true
 
     @Volatile
-    private var isRsv3Allowed = true
+    private var isRsv2Allowed = allowedReservedBits?.isRsv2Allowed ?: true
+
+    @Volatile
+    private var isRsv3Allowed = allowedReservedBits?.isRsv3Allowed ?: true
 
     init {
         launch(CoroutineName("ws-reader"), start = CoroutineStart.ATOMIC) {

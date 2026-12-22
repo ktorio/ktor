@@ -61,6 +61,9 @@ public object EngineMain {
         deploymentConfig.propertyOrNull("overloadQueueTimeout")?.getString()?.let {
             overloadQueueTimeout = Duration.parse(it)
         }
+        deploymentConfig.propertyOrNull("acceptQueueTimeout")?.getString()?.let {
+            acceptQueueTimeout = Duration.parse(it)
+        }
         deploymentConfig.propertyOrNull("maxHeaderCount")?.getString()?.toInt()?.let {
             maxHeaderCount = it
         }

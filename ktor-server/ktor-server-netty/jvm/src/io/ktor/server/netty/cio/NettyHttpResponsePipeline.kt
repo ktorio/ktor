@@ -383,6 +383,7 @@ internal class NettyHttpResponsePipeline(
         shouldFlush: ShouldFlush
     ) {
         val channel = response.responseChannel
+        val isUpgrade = response.isUpgradeResponse()
 
         var unflushedBytes = 0
         var lastFuture: ChannelFuture = requestMessageFuture
@@ -418,7 +419,7 @@ internal class NettyHttpResponsePipeline(
 
             val responseMessage = call.prepareMessage(buf, false)
             if (shouldFlush.invoke(channel, unflushedBytes)) {
-                context.read()
+                if (!isUpgrade) context.read()
                 val future = context.writeAndFlushCoalesced(responseMessage)
                 isDataNotFlushed.compareAndSet(expect = true, update = false)
                 lastFuture = future

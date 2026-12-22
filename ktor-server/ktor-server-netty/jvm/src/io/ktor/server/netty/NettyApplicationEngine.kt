@@ -14,6 +14,8 @@ import io.ktor.utils.io.*
 import io.netty.bootstrap.Bootstrap
 import io.netty.bootstrap.ServerBootstrap
 import io.netty.channel.Channel
+import io.netty.channel.ChannelHandler
+import io.netty.channel.ChannelInitializer
 import io.netty.channel.ChannelOption
 import io.netty.channel.ChannelPipeline
 import io.netty.channel.EventLoopGroup
@@ -44,9 +46,25 @@ import java.util.concurrent.TimeUnit
 import kotlin.reflect.KClass
 import kotlin.system.measureTimeMillis
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val AFTER_CALL_PHASE = PipelinePhase("After")
+
+private fun ServerBootstrap.addServerChannelHandler(serverChannelHandler: ChannelHandler) {
+    val userHandler = config().handler()
+    if (userHandler == null) {
+        handler(serverChannelHandler)
+        return
+    }
+    handler(
+        object : ChannelInitializer<Channel>() {
+            override fun initChannel(channel: Channel) {
+                channel.pipeline().addLast(userHandler, serverChannelHandler)
+            }
+        }
+    )
+}
 
 /**
  * [ApplicationEngine] implementation for running in a standalone Netty
@@ -123,6 +141,25 @@ public class NettyApplicationEngine(
          */
         @ExperimentalKtorApi
         public var overloadQueueTimeout: Duration = 2.seconds
+            set(value) {
+                require(value >= Duration.ZERO)
+                field = value
+            }
+
+        /**
+         * Maximum time the operating system's queue of connections waiting to be accepted may stay backed up before
+         * the engine sheds load. While the queue stays backed up for longer than this, each newly accepted
+         * connection is answered with `503`, `Retry-After`, and `Connection: close` without running the application
+         * (TLS connections are closed instead), so that a connection flood drains quickly and clients get an answer
+         * instead of a timeout. Normal processing resumes as soon as the queue drains.
+         * A zero duration disables shedding.
+         *
+         * @throws IllegalArgumentException if set to a negative duration.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.acceptQueueTimeout)
+         */
+        @ExperimentalKtorApi
+        public var acceptQueueTimeout: Duration = 500.milliseconds
             set(value) {
                 require(value >= Duration.ZERO)
                 field = value
@@ -483,6 +520,11 @@ public class NettyApplicationEngine(
             } ?: 65_536
             val maxPendingHttp2Streams = maxPendingHttp2StreamsByConnections
 
+            val acceptBacklog = configuration.acceptQueueTimeout
+                .takeIf { it.isPositive() }
+                ?.let(::NettyAcceptBacklog)
+            acceptBacklog?.let { addServerChannelHandler(it) }
+
             childHandler(
                 NettyChannelInitializer(
                     applicationProvider,
@@ -512,6 +554,7 @@ public class NettyApplicationEngine(
                     maxPendingHttp2Streams,
                     configuration.maxConcurrentTlsHandshakes,
                     configuration.tlsHandshakeTimeout,
+                    acceptBacklog,
                 )
             )
             if (configuration.tcpKeepAlive) {

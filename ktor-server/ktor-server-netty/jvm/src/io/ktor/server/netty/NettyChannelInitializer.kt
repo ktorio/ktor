@@ -104,6 +104,7 @@ public class NettyChannelInitializer internal constructor(
     private val maxPendingHttp2Streams: Int = DEFAULT_MAX_PENDING_HTTP2_STREAMS,
     private val maxConcurrentTlsHandshakes: Int = 0,
     private val tlsHandshakeTimeout: Duration = Duration.ZERO,
+    private val acceptBacklog: NettyAcceptBacklog? = null,
 ) : ChannelInitializer<SocketChannel>() {
     private var sslContext: SslContext? = null
 
@@ -323,6 +324,10 @@ public class NettyChannelInitializer internal constructor(
     }
 
     override fun initChannel(ch: SocketChannel) {
+        if (acceptBacklog?.isShedding == true) {
+            shedConnection(ch)
+            return
+        }
         if (!loadLimiter.tryAcquireConnection()) {
             ch.close()
             return
@@ -382,6 +387,14 @@ public class NettyChannelInitializer internal constructor(
                 }
             }
         }
+    }
+
+    private fun shedConnection(channel: SocketChannel) {
+        if (connector is EngineSSLConnectorConfig) {
+            channel.close()
+            return
+        }
+        channel.pipeline().addLast(NettyOverloadRejectHandler())
     }
 
     private fun configurePipeline(pipeline: ChannelPipeline, protocol: String) {

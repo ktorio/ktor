@@ -103,7 +103,7 @@ public class WebSocketUpgrade(
             output,
             plugin.maxFrameSize,
             plugin.masking,
-            coroutineContext = call.coroutineContext + engineContext + fragmentBudget,
+            coroutineContext = call.coroutineContext + engineContext + fragmentBudget + reservedBitsRestriction(),
             channelsConfig = plugin.channelsConfig
         )
 
@@ -128,6 +128,16 @@ public class WebSocketUpgrade(
         }
 
         return webSocket.coroutineContext[Job]!!
+    }
+
+    @OptIn(InternalAPI::class)
+    private fun reservedBitsRestriction(): CoroutineContext {
+        if (!installExtensions) return EmptyCoroutineContext
+        val extensions = call.attributes.getOrNull(WebSockets.EXTENSIONS_KEY).orEmpty()
+        val isRsv1Allowed = extensions.any { it.factory.rsv1 }
+        val isRsv2Allowed = extensions.any { it.factory.rsv2 }
+        val isRsv3Allowed = extensions.any { it.factory.rsv3 }
+        return allowedReservedBits(isRsv1Allowed, isRsv2Allowed, isRsv3Allowed)
     }
 
     private fun HeadersBuilder.writeExtensions(): List<WebSocketExtension<*>> {

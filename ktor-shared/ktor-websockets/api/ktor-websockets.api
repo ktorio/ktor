@@ -234,6 +234,10 @@ public final class io/ktor/websocket/RawWebSocketJvmKt {
 	public static synthetic fun RawWebSocket$default (Lio/ktor/utils/io/ByteReadChannel;Lio/ktor/utils/io/ByteWriteChannel;JZLkotlin/coroutines/CoroutineContext;Lio/ktor/websocket/WebSocketChannelsConfig;ILjava/lang/Object;)Lio/ktor/websocket/WebSocketSession;
 }
 
+public final class io/ktor/websocket/ReservedBitsRestrictionKt {
+	public static final fun allowedReservedBits (ZZZ)Lkotlin/coroutines/CoroutineContext;
+}
+
 public final class io/ktor/websocket/Serializer {
 	public fun <init> ()V
 	public final fun enqueue (Lio/ktor/websocket/Frame;)V

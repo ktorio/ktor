@@ -77,5 +77,35 @@ class WebSocketUpgradeTest {
         assertTrue(finished.await(), "The upgrade job did not finish while the output was not being read")
     }
 
+    @Test
+    fun `compressed frame without a negotiated extension is rejected before its payload arrives`() = testApplication {
+        install(WebSockets)
+
+        val finished = CompletableDeferred<Boolean>()
+        routing {
+            get("/") {
+                val input = ByteChannel()
+                val upgrade = WebSocketUpgrade(call, installExtensions = true) {
+                    incoming.receive()
+                }
+                val finRsv1Binary = 0xC2.toByte()
+                val maskedLength64 = 0xFF.toByte()
+                input.writeByteArray(byteArrayOf(finRsv1Binary, maskedLength64))
+                input.writeLong(1024 * 1024L)
+                input.writeInt(0)
+                input.flush()
+
+                val job = upgrade.upgrade(input, ByteChannel(), singleThread(), EmptyCoroutineContext)
+                finished.complete(withTimeoutOrNull(5.seconds) { job.join() } != null)
+                job.cancel()
+                call.respondText("done")
+            }
+        }
+
+        client.get("/")
+
+        assertTrue(finished.await(), "The session waited for the payload of a frame it should have rejected")
+    }
+
     private fun singleThread() = Dispatchers.Default.limitedParallelism(1)
 }
