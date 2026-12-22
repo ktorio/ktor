@@ -87,7 +87,18 @@ internal fun HttpResponse.cacheExpires(isShared: Boolean, fallback: () -> GMTDat
         ?.getOrNull(1)?.toLongOrNull()
 
     if (maxAge != null) {
-        return requestTime + maxAge * 1000L
+        // RFC 9111 §4.2.3: corrected_initial_age = max(apparent_age, corrected_age_value)
+        val ageValueMillis = (headers[HttpHeaders.Age]?.trim()?.toLongOrNull()?.takeIf { it >= 0L } ?: 0L) * 1000L
+        val responseDelayMillis = responseTime.timestamp - requestTime.timestamp
+        val correctedAgeValue = ageValueMillis + responseDelayMillis
+
+        val dateValueMillis = headers[HttpHeaders.Date]
+            ?.let { runCatching { it.fromHttpToGmtDate().timestamp }.getOrNull() }
+            ?: responseTime.timestamp
+        val apparentAge = (responseTime.timestamp - dateValueMillis).coerceAtLeast(0L)
+
+        val correctedInitialAge = maxOf(apparentAge, correctedAgeValue)
+        return responseTime + (maxAge * 1000L) - correctedInitialAge
     }
 
     val expires = headers[HttpHeaders.Expires]

@@ -113,20 +113,103 @@ class CacheExpiresTest {
         assertEquals(GMTDate(now.timestamp + 15 * 1000), result)
     }
 
-    private fun response(requestTime: GMTDate = GMTDate(), builder: HeadersBuilder.() -> Unit): HttpResponse {
-        return Response(buildHeaders(builder), requestTime)
+    // RFC 9111 4.2.3: age_value from the Age header must be subtracted from the freshness
+    // lifetime, since the response was already aged (e.g. by an upstream cache) before we got it.
+    @Test
+    fun testMaxAgeWithAgeHeader() {
+        val requestTime = GMTDate(1_000)
+        val responseTime = requestTime
+        val response = response(requestTime, responseTime) {
+            append(HttpHeaders.CacheControl, "max-age=15")
+            append(HttpHeaders.Age, "5")
+        }
+
+        val result = response.cacheExpires(false)
+        // 15s freshness - 5s already elapsed at the origin/upstream = 10s left from responseTime.
+        assertEquals(GMTDate(responseTime.timestamp + 10 * 1000), result)
+    }
+
+    // A negative/malformed Age header must not make the response *more* fresh than it is.
+    @Test
+    fun testMaxAgeWithInvalidAgeHeaderIsIgnored() {
+        val now = GMTDate(1_000)
+        val response = response(now) {
+            append(HttpHeaders.CacheControl, "max-age=15")
+            append(HttpHeaders.Age, "-5")
+        }
+
+        val result = response.cacheExpires(false)
+        assertEquals(GMTDate(now.timestamp + 15 * 1000), result)
+    }
+
+    // RFC 9111 4.2.3: corrected_age_value accounts for the network delay between sending the
+    // request and fully receiving the response; that time must count against the freshness
+    // lifetime, and the result must be anchored to responseTime (when the age was measured), not
+    // requestTime.
+    @Test
+    fun testMaxAgeWithResponseDelay() {
+        val requestTime = GMTDate(1_000)
+        val responseTime = GMTDate(4_000) // 3s to receive the response
+        val response = response(requestTime, responseTime) {
+            append(HttpHeaders.CacheControl, "max-age=15")
+        }
+
+        val result = response.cacheExpires(false)
+        assertEquals(GMTDate(responseTime.timestamp + 15 * 1000 - 3 * 1000), result)
+    }
+
+    // RFC 9111 4.2.3: corrected_initial_age = max(apparent_age, corrected_age_value).
+    // apparent_age is derived from the Date header and must be used even when there is no (or a
+    // too-small) Age header, otherwise a response that was already stale when it arrived (e.g.
+    // served from a downstream cache/CDN that doesn't set Age) would incorrectly be treated as
+    // fresh for the full max-age window - the exact bug this fix targets.
+    @Test
+    fun testMaxAgeUsesApparentAgeFromDateHeaderWhenNoAgeHeader() {
+        val responseTime = GMTDate(60_000)
+        val dateValue = GMTDate(50_000) // response's Date header says it was generated 10s earlier
+        val response = response(responseTime, responseTime) {
+            append(HttpHeaders.CacheControl, "max-age=15")
+            append(HttpHeaders.Date, dateValue.toHttpDate())
+        }
+
+        val result = response.cacheExpires(false)
+        // apparent_age = responseTime - dateValue = 10s, so only 5s of freshness remain.
+        assertEquals(GMTDate(responseTime.timestamp + 15 * 1000 - 10 * 1000), result)
+    }
+
+    // corrected_initial_age takes the max of apparent_age and corrected_age_value: when the Age
+    // header reports a larger age than the Date header implies, the Age header must win.
+    @Test
+    fun testMaxAgeUsesLargerOfApparentAgeAndAgeHeader() {
+        val responseTime = GMTDate(60_000)
+        val dateValue = GMTDate(58_000) // apparent_age = 2s
+        val response = response(responseTime, responseTime) {
+            append(HttpHeaders.CacheControl, "max-age=15")
+            append(HttpHeaders.Age, "9") // corrected_age_value = 9s, larger than apparent_age
+            append(HttpHeaders.Date, dateValue.toHttpDate())
+        }
+
+        val result = response.cacheExpires(false)
+        assertEquals(GMTDate(responseTime.timestamp + 15 * 1000 - 9 * 1000), result)
+    }
+
+    private fun response(
+        requestTime: GMTDate = GMTDate(),
+        responseTime: GMTDate = requestTime,
+        builder: HeadersBuilder.() -> Unit
+    ): HttpResponse {
+        return Response(buildHeaders(builder), requestTime, responseTime)
     }
 
     private class Response(
         override val headers: Headers,
-        override val requestTime: GMTDate = GMTDate()
+        override val requestTime: GMTDate = GMTDate(),
+        override val responseTime: GMTDate = requestTime
     ) : HttpResponse() {
         override val call: HttpClientCall get() = error("Shouldn't be used")
         override val status: HttpStatusCode
             get() = error("Shouldn't be used")
         override val version: HttpProtocolVersion
-            get() = error("Shouldn't be used")
-        override val responseTime: GMTDate
             get() = error("Shouldn't be used")
 
         @OptIn(InternalAPI::class)
