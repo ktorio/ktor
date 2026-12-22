@@ -193,6 +193,24 @@ class CacheExpiresTest {
         assertEquals(GMTDate(responseTime.timestamp + 15 * 1000 - 9 * 1000), result)
     }
 
+    // Regression test: an outlandish Age value must not push the computed expiry outside the
+    // range some platforms (JS/wasmJs) can represent as a date. Before clamping, this made
+    // GMTDate construction throw on those platforms, failing the whole request instead of just
+    // treating the response as already (very) stale.
+    @Test
+    fun testMaxAgeWithHugeAgeHeaderDoesNotOverflow() {
+        val now = GMTDate(0)
+        val response = response(now) {
+            append(HttpHeaders.CacheControl, "max-age=60")
+            append(HttpHeaders.Age, "10000000000000") // 10^13 seconds
+        }
+
+        val result = response.cacheExpires(false)
+
+        val maxSafeTimestampMillis = 8_640_000_000_000_000L
+        assertEquals(GMTDate(now.timestamp + 60 * 1000 - maxSafeTimestampMillis), result)
+    }
+
     private fun response(
         requestTime: GMTDate = GMTDate(),
         responseTime: GMTDate = requestTime,
