@@ -1041,12 +1041,12 @@ public final class io/ktor/http/RangesSpecifier {
 }
 
 public abstract interface class io/ktor/http/RequestConnectionPoint {
-	public abstract fun getHost ()Ljava/lang/String;
+	public fun getHost ()Ljava/lang/String;
 	public abstract fun getLocalAddress ()Ljava/lang/String;
 	public abstract fun getLocalHost ()Ljava/lang/String;
 	public abstract fun getLocalPort ()I
 	public abstract fun getMethod ()Lio/ktor/http/HttpMethod;
-	public abstract fun getPort ()I
+	public fun getPort ()I
 	public abstract fun getRemoteAddress ()Ljava/lang/String;
 	public abstract fun getRemoteHost ()Ljava/lang/String;
 	public abstract fun getRemotePort ()I
@@ -1055,6 +1055,11 @@ public abstract interface class io/ktor/http/RequestConnectionPoint {
 	public abstract fun getServerPort ()I
 	public abstract fun getUri ()Ljava/lang/String;
 	public abstract fun getVersion ()Ljava/lang/String;
+}
+
+public final class io/ktor/http/RequestConnectionPoint$DefaultImpls {
+	public static fun getHost (Lio/ktor/http/RequestConnectionPoint;)Ljava/lang/String;
+	public static fun getPort (Lio/ktor/http/RequestConnectionPoint;)I
 }
 
 public final class io/ktor/http/URLBuilder {
