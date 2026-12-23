@@ -281,6 +281,78 @@ class HttpCacheTest {
             client.close()
         }
 
+    @Test
+    fun `response is reused when Age is less than max-age`() = runTest {
+        val headers = headersOf(
+            HttpHeaders.CacheControl to listOf("max-age=100"),
+            HttpHeaders.Age to listOf("50")
+        )
+
+        var serverCallCount = 0
+        HttpClient(MockEngine) {
+            engine {
+                addHandler {
+                    serverCallCount++
+                    respond("ok", headers = headers)
+                }
+            }
+            install(HttpCache)
+        }.use { client ->
+            val url = "https://example.com/resource"
+            client.get(url)
+            client.get(url)
+            assertEquals(1, serverCallCount)
+        }
+    }
+
+    @Test
+    fun `response is not reused when Age equals max-age`() = runTest {
+        val headers = headersOf(
+            HttpHeaders.CacheControl to listOf("max-age=100"),
+            HttpHeaders.Age to listOf("100")
+        )
+
+        var serverCallCount = 0
+        HttpClient(MockEngine) {
+            engine {
+                addHandler {
+                    serverCallCount++
+                    respond("ok", headers = headers)
+                }
+            }
+            install(HttpCache)
+        }.use { client ->
+            val url = "https://example.com/resource"
+            client.get(url)
+            client.get(url)
+            assertEquals(2, serverCallCount)
+        }
+    }
+
+    @Test
+    fun `response is not reused when Age exceeds max-age`() = runTest {
+        val headers = headersOf(
+            HttpHeaders.CacheControl to listOf("max-age=100"),
+            HttpHeaders.Age to listOf("110")
+        )
+
+        var serverCallCount = 0
+        HttpClient(MockEngine) {
+            engine {
+                addHandler {
+                    serverCallCount++
+                    respond("ok", headers = headers)
+                }
+            }
+            install(HttpCache)
+        }.use { client ->
+            val url = "https://example.com/resource"
+            client.get(url)
+            client.get(url)
+            assertEquals(2, serverCallCount)
+        }
+    }
+
     private fun testApplication(block: suspend ApplicationTestBuilder.() -> Unit): TestResult {
         return if (!PlatformUtils.IS_BROWSER) {
             testApplication(EmptyCoroutineContext, block)
