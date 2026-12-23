@@ -63,14 +63,15 @@ public abstract class NettyApplicationResponse(
     internal open fun canSendFileRegion(): Boolean = false
 
     private fun zeroCopyFileOrNull(content: OutgoingContent): File? {
-        if (!canSendFileRegion() || call.request.httpMethod == HttpMethod.Head) return null
-        val status = content.status ?: status()
-        if (status != null && status != HttpStatusCode.OK) return null
         val file = when (content) {
             is LocalFileContent -> content.file
             is LocalPathContent if content.path.fileSystem == FileSystems.getDefault() -> content.path.toFile()
             else -> return null
         }
+        if (call.request.httpMethod == HttpMethod.Head) return null
+        val status = content.status ?: status()
+        if (status != null && status != HttpStatusCode.OK) return null
+        if (!canSendFileRegion()) return null
         return file.takeIf { it.isFile && it.length() > 0 }
     }
 

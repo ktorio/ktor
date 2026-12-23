@@ -683,10 +683,12 @@ internal class NettyIdleStateHandler(
     allIdleTimeoutSeconds.toLong(),
     TimeUnit.SECONDS
 ) {
-    private val completedWriteBytes = AtomicLong()
-    private val pendingResponseBytes = AtomicLong()
+    private val writeRateWindowNanos = TimeUnit.SECONDS.toNanos(writeRateWindowSeconds)
+    private var completedWriteBytes = 0L
+    private var pendingResponseBytes = 0L
     private var writeRateTask: ScheduledFuture<*>? = null
     private var writeRateWindowStartedBytes = 0L
+    private var writeRateWindowStartedNanos = 0L
 
     init {
         require(writeRateWindowSeconds > 0)
@@ -699,34 +701,42 @@ internal class NettyIdleStateHandler(
             return
         }
 
-        if (pendingResponseBytes.getAndAdd(messageSize) == 0L) {
-            writeRateWindowStartedBytes = completedWriteBytes.get()
-            scheduleWriteRateCheck(ctx)
+        if (pendingResponseBytes == 0L) {
+            startWriteRateWindow(ctx)
+            scheduleWriteRateCheck(ctx, writeRateWindowNanos)
         }
+        pendingResponseBytes += messageSize
 
         val progressivePromise = ctx.newProgressivePromise()
-        val lastReportedProgress = AtomicLong()
-        progressivePromise.addListener(object : ChannelProgressiveFutureListener {
-            override fun operationProgressed(future: ChannelProgressiveFuture, progress: Long, total: Long) {
-                val previousProgress = lastReportedProgress.getAndSet(progress)
-                if (progress > previousProgress) {
-                    completedWriteBytes.addAndGet(progress - previousProgress)
-                }
-            }
-
-            override fun operationComplete(future: ChannelProgressiveFuture) {
-                if (pendingResponseBytes.addAndGet(-messageSize) == 0L) {
-                    writeRateTask?.cancel(false)
-                    writeRateTask = null
-                }
-                if (future.isSuccess) {
-                    promise.trySuccess()
-                } else {
-                    promise.tryFailure(future.cause())
-                }
-            }
-        })
+        progressivePromise.addListener(WriteProgressListener(messageSize, promise))
         ctx.write(msg, progressivePromise)
+    }
+
+    private inner class WriteProgressListener(
+        private val messageSize: Long,
+        private val promise: ChannelPromise
+    ) : ChannelProgressiveFutureListener {
+        private var reportedProgress = 0L
+
+        override fun operationProgressed(future: ChannelProgressiveFuture, progress: Long, total: Long) {
+            if (progress <= reportedProgress) return
+            completedWriteBytes += progress - reportedProgress
+            reportedProgress = progress
+        }
+
+        override fun operationComplete(future: ChannelProgressiveFuture) {
+            pendingResponseBytes -= messageSize
+            if (future.isSuccess) {
+                promise.trySuccess()
+            } else {
+                promise.tryFailure(future.cause())
+            }
+        }
+    }
+
+    private fun startWriteRateWindow(ctx: ChannelHandlerContext) {
+        writeRateWindowStartedBytes = completedWriteBytes
+        writeRateWindowStartedNanos = ctx.executor().ticker().nanoTime()
     }
 
     override fun handlerRemoved(ctx: ChannelHandlerContext) {
@@ -751,31 +761,32 @@ internal class NettyIdleStateHandler(
         }
     }
 
-    private fun scheduleWriteRateCheck(ctx: ChannelHandlerContext) {
-        if (!isEnabledWriteRateLimit(minWriteBytesPerSecond) || writeRateTask != null) return
-        val windowNanos = TimeUnit.SECONDS.toNanos(writeRateWindowSeconds)
+    private fun scheduleWriteRateCheck(ctx: ChannelHandlerContext, delayNanos: Long) {
+        if (writeRateTask != null) return
         writeRateTask = ctx.executor().schedule({
             writeRateTask = null
-            checkWriteRate(ctx, windowNanos)
-        }, windowNanos, TimeUnit.NANOSECONDS)
+            checkWriteRate(ctx)
+        }, delayNanos, TimeUnit.NANOSECONDS)
     }
 
-    private fun checkWriteRate(ctx: ChannelHandlerContext, windowNanos: Long) {
-        if (!ctx.channel().isActive) return
-        if (pendingResponseBytes.get() == 0L) {
-            writeRateTask = null
+    private fun checkWriteRate(ctx: ChannelHandlerContext) {
+        if (!ctx.channel().isActive || pendingResponseBytes == 0L) return
+
+        val elapsedNanos = ctx.executor().ticker().nanoTime() - writeRateWindowStartedNanos
+        if (elapsedNanos < writeRateWindowNanos) {
+            scheduleWriteRateCheck(ctx, writeRateWindowNanos - elapsedNanos)
             return
         }
 
-        val transferredBytes = completedWriteBytes.get() - writeRateWindowStartedBytes
-        val minimumBytes = minWriteBytesPerSecond.toLong() * windowNanos / TimeUnit.SECONDS.toNanos(1)
+        val transferredBytes = completedWriteBytes - writeRateWindowStartedBytes
+        val minimumBytes = minWriteBytesPerSecond.toLong() * elapsedNanos / TimeUnit.SECONDS.toNanos(1)
         if (transferredBytes < minimumBytes) {
             ctx.fireExceptionCaught(WriteTimeoutException.INSTANCE)
             return
         }
 
-        writeRateWindowStartedBytes = completedWriteBytes.get()
-        scheduleWriteRateCheck(ctx)
+        startWriteRateWindow(ctx)
+        scheduleWriteRateCheck(ctx, writeRateWindowNanos)
     }
 
     private fun messageSize(message: Any): Long = when (message) {

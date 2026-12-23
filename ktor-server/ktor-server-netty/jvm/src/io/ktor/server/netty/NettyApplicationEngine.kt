@@ -51,6 +51,22 @@ import kotlin.time.Duration.Companion.seconds
 
 private val AFTER_CALL_PHASE = PipelinePhase("After")
 
+private const val MIN_DEFAULT_CONCURRENT_CALLS = 512L
+private const val DEFAULT_CONCURRENT_CALLS_PER_PROCESSOR = 256L
+private const val HEAP_BYTES_PER_DEFAULT_CONCURRENT_CALL = 64L * 1024
+
+private fun defaultMaxConcurrentCalls(): Int {
+    val runtime = Runtime.getRuntime()
+    val callsByProcessors = runtime.availableProcessors() * DEFAULT_CONCURRENT_CALLS_PER_PROCESSOR
+    val maxHeapBytes = runtime.maxMemory()
+    val callsByHeap = when (maxHeapBytes) {
+        Long.MAX_VALUE -> 0L
+        else -> maxHeapBytes / HEAP_BYTES_PER_DEFAULT_CONCURRENT_CALL
+    }
+    val calls = maxOf(MIN_DEFAULT_CONCURRENT_CALLS, callsByProcessors, callsByHeap)
+    return calls.coerceAtMost(Int.MAX_VALUE - 1L).toInt()
+}
+
 private fun ServerBootstrap.addServerChannelHandler(serverChannelHandler: ChannelHandler) {
     val userHandler = config().handler()
     if (userHandler == null) {
@@ -117,15 +133,15 @@ public class NettyApplicationEngine(
          * and stops counting once its connection is upgraded (for example, to a WebSocket), so slow uploads and
          * long-lived sessions cannot exhaust it. Such connections remain bounded by [maxConnections].
          *
+         * The default is the largest of 512, 256 per available processor, and one call per 64 KiB of maximum heap,
+         * so servers that hold many suspended calls (for example, long polling) are not throttled on large heaps.
+         *
          * @throws IllegalArgumentException if set to a negative number.
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.netty.NettyApplicationEngine.Configuration.maxConcurrentCalls)
          */
         @ExperimentalKtorApi
-        public var maxConcurrentCalls: Int = maxOf(
-            512,
-            (Runtime.getRuntime().availableProcessors().toLong() * 256).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        )
+        public var maxConcurrentCalls: Int = defaultMaxConcurrentCalls()
             set(value) {
                 require(value >= 0)
                 field = value

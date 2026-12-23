@@ -88,6 +88,33 @@ class NettyIdleStateHandlerTest {
     }
 
     @Test
+    fun `write rate window restarts when a response starts after the connection drained`() {
+        val handler = NettyIdleStateHandler(
+            readerIdleTimeoutSeconds = 0,
+            writerIdleTimeoutSeconds = 0,
+            allIdleTimeoutSeconds = 0,
+            minWriteBytesPerSecond = 250,
+            writeRateWindowSeconds = 1
+        ) { true }
+        withChannel(handler, SlowWriteChannel(bytesPerFlush = 100)) { channel ->
+            channel.writeAndFlush(bytes(100))
+            channel.advanceTimeBy(900, TimeUnit.MILLISECONDS)
+            channel.runScheduledPendingTasks()
+            channel.writeAndFlush(bytes(10_000))
+            channel.advanceTimeBy(100, TimeUnit.MILLISECONDS)
+            channel.runScheduledPendingTasks()
+
+            channel.checkException()
+            assertTrue(channel.isOpen)
+
+            channel.advanceTimeBy(900, TimeUnit.MILLISECONDS)
+            channel.runScheduledPendingTasks()
+
+            assertFailsWith<WriteTimeoutException> { channel.checkException() }
+        }
+    }
+
+    @Test
     fun `writer idle - nothing pending keeps the connection open`() {
         withChannel(NettyIdleStateHandler(0, 1, 0) { false }) { channel ->
             channel.advanceSeconds(5)

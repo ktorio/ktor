@@ -78,7 +78,7 @@ internal class NettyLoadLimiter(
     }
 
     private fun wakeCallWaiter() {
-        if (!isEnabledLimit(maxCalls)) return
+        if (!isEnabledLimit(maxCalls) || waitingCallCount.get() == 0) return
         while (true) {
             val currentCount = calls.get()
             if (currentCount >= maxCalls) return
