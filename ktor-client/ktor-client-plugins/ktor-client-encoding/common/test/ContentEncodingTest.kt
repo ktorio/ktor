@@ -126,11 +126,8 @@ class ContentEncodingTest : ClientLoader() {
         }
     }
 
-    // KTOR-10116: Non-Darwin Native strips representation headers from bodiless responses.
     @Test
-    fun `HEAD response with content encoding does not decode a body`() = clientTests(
-        except("native/linux:*", "native/windows:*")
-    ) {
+    fun `HEAD response with content encoding does not decode a body`() = clientTests {
         config {
             ContentEncoding { gzip() }
         }
@@ -144,11 +141,8 @@ class ContentEncodingTest : ClientLoader() {
         }
     }
 
-    // KTOR-10116: Native and web engines strip headers from bodiless responses.
     @Test
-    fun `304 response with content encoding does not decode a body`() = clientTests(
-        except("native:*", "web:*")
-    ) {
+    fun `304 response with content encoding does not decode a body`() = clientTests {
         config {
             ContentEncoding { gzip() }
         }
@@ -162,11 +156,8 @@ class ContentEncodingTest : ClientLoader() {
         }
     }
 
-    // KTOR-10116: Native and web engines strip headers from bodiless responses.
     @Test
-    fun `204 response with content encoding does not decode a body`() = clientTests(
-        except("native:*", "web:*")
-    ) {
+    fun `204 response with content encoding does not decode a body`() = clientTests {
         config {
             ContentEncoding { gzip() }
         }

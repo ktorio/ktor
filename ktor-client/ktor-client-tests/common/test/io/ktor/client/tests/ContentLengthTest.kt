@@ -42,18 +42,16 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
         }
     }
 
-    // KTOR-8377: Browser engines remove Content-Length from GET responses.
     @Test
-    fun `304 response ignores representation content length`() = clientTests(except("web.browser:*")) {
+    fun `304 response ignores representation content length`() = clientTests {
         test { client ->
             client.get("$TEST_SERVER/content/no-body?status=304&length=150")
                 .assertResponse(HttpStatusCode.NotModified, contentLength = 150)
         }
     }
 
-    // KTOR-8377: Browser engines remove Content-Length from GET responses.
     @Test
-    fun `streaming 304 response does not wait for representation bytes`() = clientTests(except("web.browser:*")) {
+    fun `streaming 304 response does not wait for representation bytes`() = clientTests {
         test { client ->
             client.prepareGet("$TEST_SERVER/content/no-body?status=304&length=150").execute { response ->
                 response.assertResponse(HttpStatusCode.NotModified, contentLength = 150, content = null)
@@ -76,6 +74,24 @@ class ContentLengthTest : ClientLoader(timeout = 5.seconds, retries = 0) {
         test { client ->
             client.head("$TEST_SERVER/content/no-body?length=150&encoding=gzip")
                 .assertResponse(HttpStatusCode.OK, contentLength = 150, encoding = "gzip")
+        }
+    }
+
+    // OkHttp treats 304 with Content-Length as a response with a body and removes headers when it decompresses gzip.
+    @Test
+    fun `304 preserves representation metadata`() = clientTests(except("OkHttp")) {
+        test { client ->
+            client.get("$TEST_SERVER/content/no-body?status=304&length=150&encoding=gzip")
+                .assertResponse(HttpStatusCode.NotModified, contentLength = 150, encoding = "gzip")
+        }
+    }
+
+    // KTOR-10111: Netty with HTTP/2 sends Content-Length: 0 for 204, and Java engine exposes this header.
+    @Test
+    fun `204 preserves content encoding metadata`() = clientTests(except("Java")) {
+        test { client ->
+            client.get("$TEST_SERVER/content/no-body?status=204&encoding=gzip")
+                .assertResponse(HttpStatusCode.NoContent, encoding = "gzip")
         }
     }
 }
