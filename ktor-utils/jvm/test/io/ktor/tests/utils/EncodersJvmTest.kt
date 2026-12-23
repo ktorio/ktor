@@ -44,6 +44,48 @@ class EncodersJvmTest {
 
         assertContentEquals(bytes, decoded)
     }
+
+    @Test
+    fun `gzip optional header fields are skipped`() = runTest {
+        // Longer than 255 bytes, so both bytes of the length are significant
+        val extra = ByteArray(300) { 1 }
+        val extraField = byteArrayOf(0x2c, 0x01) + extra
+        val maxExtraField = byteArrayOf(0xff.toByte(), 0xff.toByte()) + ByteArray(0xffff) { 1 }
+        val nameField = "hello.txt".encodeToByteArray() + 0
+        val commentField = "a comment".encodeToByteArray() + 0
+        val headerCrc = byteArrayOf(0x12, 0x34)
+
+        assertGzipDecoded("FHCRC", flags = 0x02, headerCrc)
+        assertGzipDecoded("FEXTRA", flags = 0x04, extraField)
+        assertGzipDecoded("FEXTRA of the maximum length", flags = 0x04, maxExtraField)
+        assertGzipDecoded("FNAME", flags = 0x08, nameField)
+        assertGzipDecoded("empty FNAME", flags = 0x08, byteArrayOf(0))
+        assertGzipDecoded("FCOMMENT", flags = 0x10, commentField)
+        assertGzipDecoded("all fields", flags = 0x1e, extraField + nameField + commentField + headerCrc)
+    }
+
+    @Test
+    fun `gzip header with unterminated file name fails`() = runTest {
+        val header = gzipWithOptionalFields(flags = 0x08, fields = byteArrayOf()).copyOf(10)
+        val truncated = header + "hello".encodeToByteArray()
+        val truncatedFailure = assertFails { GZip.decodeBytes(truncated) }
+        assertEquals("Not enough data available", truncatedFailure.message)
+
+        val tooLong = gzipWithOptionalFields(flags = 0x08, fields = ByteArray(100_000) { 1 } + 0)
+        val tooLongFailure = assertFails { GZip.decodeBytes(tooLong) }
+        assertEquals("Gzip file name is longer than 65535 bytes", tooLongFailure.message)
+    }
+
+    private suspend fun assertGzipDecoded(description: String, flags: Int, fields: ByteArray) {
+        val decoded = GZip.decodeBytes(gzipWithOptionalFields(flags, fields))
+        assertEquals("hello world", decoded.decodeToString(), description)
+    }
+
+    private suspend fun gzipWithOptionalFields(flags: Int, fields: ByteArray): ByteArray {
+        val gzip = GZip.encodeBytes("hello world".encodeToByteArray())
+        gzip[3] = flags.toByte()
+        return gzip.copyOfRange(0, 10) + fields + gzip.copyOfRange(10, gzip.size)
+    }
 }
 
 private suspend fun Encoder.encodeBytes(bytes: ByteArray): ByteArray =

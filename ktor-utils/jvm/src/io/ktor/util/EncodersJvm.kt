@@ -6,6 +6,7 @@ package io.ktor.util
 
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
+import io.ktor.utils.io.bits.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -19,6 +20,10 @@ import java.util.zip.Inflater
 import kotlin.coroutines.CoroutineContext
 
 private const val GZIP_HEADER_SIZE: Int = 10
+
+// RFC 1952 doesn't limit zero-terminated header fields. Use the maximum size of the extra field as the limit,
+// so a peer can't send an endless header.
+private const val GZIP_MAX_HEADER_STRING_SIZE: Int = 0xffff
 
 // GZIP header flags bits
 private object GzipHeaderFlags {
@@ -103,21 +108,17 @@ private fun inflate(
         // however we have to discard them to prevent a memory leak
         header.discard()
 
-        // skip the extra header if present
-        if (flags and GzipHeaderFlags.EXTRA != 0) {
-            val extraLen = source.readShort().toLong()
-            source.discardExact(extraLen)
-        }
-
         check(magic == GZIP_MAGIC) { "GZIP magic invalid: $magic" }
         check(format.toInt() == Deflater.DEFLATED) { "Deflater method unsupported: $format." }
-        check(!(flags has GzipHeaderFlags.FNAME)) { "Gzip file name not supported" }
-        check(!(flags has GzipHeaderFlags.FCOMMENT)) { "Gzip file comment not supported" }
 
-        // skip the header CRC if present
-        if (flags has GzipHeaderFlags.FHCRC) {
-            source.discardExact(2)
+        // skip the optional fields, they go in this order (RFC 1952, section 2.3)
+        if (flags has GzipHeaderFlags.EXTRA) {
+            val extraLen = source.readShort().reverseByteOrder().toInt() and 0xffff
+            source.discardExact(extraLen.toLong())
         }
+        if (flags has GzipHeaderFlags.FNAME) source.discardZeroTerminated("file name")
+        if (flags has GzipHeaderFlags.FCOMMENT) source.discardZeroTerminated("file comment")
+        if (flags has GzipHeaderFlags.FHCRC) source.discardExact(2)
     }
 
     try {
@@ -168,6 +169,13 @@ private fun inflate(
         KtorDefaultPool.recycle(writeBuffer)
     }
 }.channel
+
+private suspend fun ByteReadChannel.discardZeroTerminated(fieldName: String) {
+    repeat(GZIP_MAX_HEADER_STRING_SIZE) {
+        if (readByte() == 0.toByte()) return
+    }
+    error("Gzip $fieldName is longer than $GZIP_MAX_HEADER_STRING_SIZE bytes")
+}
 
 private suspend fun Inflater.inflateTo(channel: ByteWriteChannel, buffer: ByteBuffer, checksum: Checksum): Int {
     buffer.clear()
