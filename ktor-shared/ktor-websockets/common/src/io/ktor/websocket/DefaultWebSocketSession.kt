@@ -90,8 +90,8 @@ public fun DefaultWebSocketSession(
     require(session !is DefaultWebSocketSession) { "Cannot wrap other DefaultWebSocketSession" }
     return DefaultWebSocketSessionImpl(
         raw = session,
-        pingIntervalMillis,
-        timeoutMillis,
+        pingIntervalMillis = pingIntervalMillis,
+        timeoutMillis = timeoutMillis,
         incomingFramesConfig = ChannelConfig.UNLIMITED,
         outgoingFramesConfig = OUTGOING_CHANNEL_CONFIG ?: ChannelConfig.UNLIMITED,
     )
@@ -115,11 +115,30 @@ public fun DefaultWebSocketSession(
 ): DefaultWebSocketSession {
     require(session !is DefaultWebSocketSession) { "Cannot wrap other DefaultWebSocketSession" }
     return DefaultWebSocketSessionImpl(
-        session,
-        pingIntervalMillis,
-        timeoutMillis,
+        raw = session,
+        pingIntervalMillis = pingIntervalMillis,
+        timeoutMillis = timeoutMillis,
         incomingFramesConfig = channelsConfig.incoming,
         outgoingFramesConfig = channelsConfig.outgoing,
+    )
+}
+
+@InternalAPI
+public fun DefaultWebSocketSession(
+    session: WebSocketSession,
+    pingIntervalMillis: Long,
+    timeoutMillis: Long,
+    channelsConfig: WebSocketChannelsConfig,
+    parent: Job?,
+): DefaultWebSocketSession {
+    require(session !is DefaultWebSocketSession) { "Cannot wrap other DefaultWebSocketSession" }
+    return DefaultWebSocketSessionImpl(
+        raw = session,
+        pingIntervalMillis = pingIntervalMillis,
+        timeoutMillis = timeoutMillis,
+        incomingFramesConfig = channelsConfig.incoming,
+        outgoingFramesConfig = channelsConfig.outgoing,
+        parent = parent,
     )
 }
 
@@ -143,13 +162,14 @@ internal class DefaultWebSocketSessionImpl(
     timeoutMillis: Long,
     incomingFramesConfig: ChannelConfig,
     outgoingFramesConfig: ChannelConfig,
+    parent: Job? = null,
 ) : DefaultWebSocketSession, WebSocketSession {
     private val pinger = atomic<SendChannel<Frame.Pong>?>(null)
     private val closeReasonRef = CompletableDeferred<CloseReason>()
 
-    private val context = Job()
+    private val job = Job(parent)
     override val coroutineContext: CoroutineContext =
-        raw.coroutineContext.minusKey(Job) + context + CoroutineName("ws-default")
+        raw.coroutineContext.minusKey(Job) + job + CoroutineName("ws-default")
 
     private val filtered = Channel.from<Frame>(incomingFramesConfig)
 
@@ -201,7 +221,7 @@ internal class DefaultWebSocketSessionImpl(
 
     @OptIn(InternalAPI::class)
     override fun start(negotiatedExtensions: List<WebSocketExtension<*>>) {
-        if (!started.compareAndSet(false, true)) {
+        if (!started.compareAndSet(expect = false, update = true)) {
             error("WebSocket session $this is already started.")
         }
 
@@ -223,7 +243,7 @@ internal class DefaultWebSocketSessionImpl(
             incomingJob.join()
             outgoingJob.join()
 
-            context.cancel()
+            job.cancel()
         }
     }
 
@@ -244,7 +264,7 @@ internal class DefaultWebSocketSessionImpl(
         level = DeprecationLevel.ERROR
     )
     override fun terminate() {
-        context.cancel()
+        job.cancel()
         raw.cancel()
     }
 
@@ -368,13 +388,15 @@ internal class DefaultWebSocketSessionImpl(
     private suspend fun sendCloseSequence(reason: CloseReason?, exception: Throwable? = null) {
         if (!tryClose()) return
         LOGGER.trace { "Sending Close Sequence for session $this with reason $reason and exception $exception" }
-        // don't cancel because sendCloseSequence is invoked inside a child coroutine of this context
-        context.complete()
+        // don't cancel because sendCloseSequence is invoked inside a child coroutine of this job
+        job.complete()
 
         val reasonToSend = reason ?: CloseReason(CloseReason.Codes.NORMAL, "")
         try {
             runOrCancelPinger()
-            if (reasonToSend.code != CloseReason.Codes.CLOSED_ABNORMALLY.code) {
+            @Suppress("DEPRECATION")
+            val abnormal = CloseReason.Codes.CLOSED_ABNORMALLY.code
+            if (reasonToSend.code != abnormal) {
                 raw.outgoing.send(Frame.Close(reasonToSend))
             }
         } finally {

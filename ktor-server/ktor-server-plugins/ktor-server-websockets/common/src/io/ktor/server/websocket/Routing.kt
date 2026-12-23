@@ -114,18 +114,8 @@ public fun Route.webSocketRaw(
     negotiateExtensions: Boolean = false,
     handler: suspend WebSocketServerSession.() -> Unit
 ): Route {
-    plugin(WebSockets) // early require
-
-    return header(HttpHeaders.Connection, "Upgrade") {
-        header(HttpHeaders.Upgrade, "websocket") {
-            webSocketProtocol(protocol) {
-                handle {
-                    call.respondWebSocketRaw(protocol, negotiateExtensions) {
-                        toServerSession(call).handler()
-                    }
-                }
-            }
-        }
+    return webSocketUpgrade(protocol, negotiateExtensions) { call ->
+        toServerSession(call, currentCoroutineContext()).handler()
     }
 }
 
@@ -147,8 +137,8 @@ public fun Route.webSocket(
     protocol: String? = null,
     handler: suspend DefaultWebSocketServerSession.() -> Unit
 ): Route {
-    return webSocketRaw(protocol, negotiateExtensions = true) {
-        proceedWebSocket(handler)
+    return webSocketUpgrade(protocol, negotiateExtensions = true) { call ->
+        proceedWebSocket(call, handler)
     }
 }
 
@@ -171,8 +161,30 @@ public fun Route.webSocket(
     protocol: String? = null,
     handler: suspend DefaultWebSocketServerSession.() -> Unit
 ): Route {
-    return webSocketRaw(path, protocol, negotiateExtensions = true) {
-        proceedWebSocket(handler)
+    plugin(WebSockets) // early require
+
+    return route(path, HttpMethod.Get) {
+        webSocket(protocol, handler)
+    }
+}
+
+private fun Route.webSocketUpgrade(
+    protocol: String?,
+    negotiateExtensions: Boolean,
+    handler: suspend WebSocketSession.(ApplicationCall) -> Unit
+): Route {
+    plugin(WebSockets) // early require
+
+    return header(HttpHeaders.Connection, "Upgrade") {
+        header(HttpHeaders.Upgrade, "websocket") {
+            webSocketProtocol(protocol) {
+                handle {
+                    call.respondWebSocketRaw(protocol, negotiateExtensions) {
+                        handler(call)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -196,14 +208,18 @@ private fun Route.webSocketProtocol(protocol: String?, block: Route.() -> Unit) 
 }
 
 @OptIn(InternalAPI::class)
-private suspend fun WebSocketServerSession.proceedWebSocket(handler: suspend DefaultWebSocketServerSession.() -> Unit) {
-    val webSockets = application.plugin(WebSockets)
+private suspend fun WebSocketSession.proceedWebSocket(
+    call: ApplicationCall,
+    handler: suspend DefaultWebSocketServerSession.() -> Unit
+) {
+    val webSockets = call.application.plugin(WebSockets)
 
     val session = DefaultWebSocketSession(
         this,
         webSockets.pingIntervalMillis,
         webSockets.timeoutMillis,
         webSockets.channelsConfig,
+        parent = call.attributes.getOrNull(WebSocketSupervisorKey),
     ).apply {
         val extensions = call.attributes[WebSockets.EXTENSIONS_KEY]
         start(extensions)

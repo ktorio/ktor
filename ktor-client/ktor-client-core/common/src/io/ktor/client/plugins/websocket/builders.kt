@@ -5,9 +5,13 @@
 package io.ktor.client.plugins.websocket
 
 import io.ktor.client.*
+import io.ktor.client.call.*
 import io.ktor.client.plugins.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.util.reflect.*
+import io.ktor.utils.io.InternalAPI
 import io.ktor.websocket.*
 import kotlinx.coroutines.*
 
@@ -32,34 +36,55 @@ public suspend fun HttpClient.webSocketSession(
     block: HttpRequestBuilder.() -> Unit
 ): DefaultClientWebSocketSession {
     plugin(WebSockets)
-    val sessionDeferred = CompletableDeferred<DefaultClientWebSocketSession>()
-    val statement = prepareRequest {
+    @OptIn(InternalAPI::class)
+    return openWebSocketSession(typeInfo<DefaultClientWebSocketSession>()) {
         url {
             protocol = URLProtocol.WS
             port = protocol.defaultPort
         }
         block()
     }
+}
+
+@InternalAPI
+public suspend fun <T : WebSocketSession> HttpClient.openWebSocketSession(
+    sessionType: TypeInfo,
+    block: HttpRequestBuilder.() -> Unit
+): T {
+    val sessionDeferred = CompletableDeferred<T>()
+    val builder = HttpRequestBuilder().apply(block)
+
     @Suppress("SuspendFunctionOnCoroutineScope")
-    launch {
+    val owner = launch {
         try {
-            statement.body<DefaultClientWebSocketSession, Unit> { session ->
-                val sessionCompleted = CompletableDeferred<Unit>()
-                sessionDeferred.complete(session)
-                session.outgoing.invokeOnClose {
-                    if (it != null) {
-                        sessionCompleted.completeExceptionally(it)
-                    } else {
-                        sessionCompleted.complete(Unit)
+            supervisorScope {
+                builder.executionContext = coroutineContext.job
+                builder.attributes.put(WebSocketSupervisorKey, coroutineContext.job)
+                HttpStatement(builder, this@openWebSocketSession).execute { response ->
+                    val session = response.body<T>(sessionType)
+                    val sessionCompleted = CompletableDeferred<Unit>()
+                    sessionDeferred.complete(session)
+                    session.outgoing.invokeOnClose {
+                        if (it != null) {
+                            sessionCompleted.completeExceptionally(it)
+                        } else {
+                            sessionCompleted.complete(Unit)
+                        }
                     }
+                    sessionCompleted.await()
                 }
-                sessionCompleted.await()
             }
         } catch (cause: Throwable) {
             sessionDeferred.completeExceptionally(cause)
         }
     }
-    return sessionDeferred.await()
+
+    return try {
+        sessionDeferred.await()
+    } catch (cause: CancellationException) {
+        owner.cancel(cause)
+        throw cause
+    }
 }
 
 /**
@@ -104,30 +129,37 @@ public suspend fun HttpClient.webSocket(
     block: suspend DefaultClientWebSocketSession.() -> Unit
 ) {
     plugin(WebSockets)
-    val session = prepareRequest {
-        url {
-            protocol = URLProtocol.WS
-        }
-        request()
-    }
 
-    session.body<DefaultClientWebSocketSession, Unit> { webSocketSession ->
-        try {
-            // wait for block's child coroutines before closing
-            coroutineScope {
-                // user-provided block runs in a launch so that we can ignore and not rethrow if it cancels itself
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    val scopedSession = DefaultClientWebSocketSession(
-                        call = webSocketSession.call,
-                        delegate = webSocketSession,
-                        coroutineContext = currentCoroutineContext(),
-                    )
-                    block(scopedSession)
-                }
+    // Owns the session. Failures of the HTTP call and the session must not cancel the user block.
+    supervisorScope {
+        val owner = coroutineContext.job
+        val statement = this@webSocket.prepareRequest {
+            url {
+                protocol = URLProtocol.WS
             }
-        } finally {
-            webSocketSession.close()
-            webSocketSession.incoming.cancel()
+            executionContext = owner
+            attributes.put(WebSocketSupervisorKey, owner)
+            request()
+        }
+
+        statement.body<DefaultClientWebSocketSession, Unit> { webSocketSession ->
+            try {
+                // wait for block's child coroutines before closing
+                coroutineScope {
+                    // user-provided block runs in a launch so that we can ignore and not rethrow if it cancels itself
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        val scopedSession = DefaultClientWebSocketSession(
+                            call = webSocketSession.call,
+                            delegate = webSocketSession,
+                            coroutineContext = currentCoroutineContext(),
+                        )
+                        block(scopedSession)
+                    }
+                }
+            } finally {
+                webSocketSession.close()
+                webSocketSession.incoming.cancel()
+            }
         }
     }
 }

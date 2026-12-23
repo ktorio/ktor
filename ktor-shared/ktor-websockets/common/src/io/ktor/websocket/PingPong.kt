@@ -12,6 +12,7 @@ import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.*
 import kotlin.random.*
+import kotlin.time.Duration.Companion.milliseconds
 
 private val PongerCoroutineName = CoroutineName("ws-ponger")
 
@@ -50,11 +51,9 @@ internal fun CoroutineScope.pinger(
     timeoutMillis: Long,
     onTimeout: suspend (CloseReason) -> Unit
 ): SendChannel<Frame.Pong> {
-    val actorJob = Job()
-
     val channel = Channel<Frame.Pong>(Channel.UNLIMITED)
 
-    launch(actorJob + PingerCoroutineName) {
+    launch(PingerCoroutineName) {
         LOGGER.trace {
             "Starting WebSocket pinger coroutine with period $periodMillis ms and timeout $timeoutMillis ms"
         }
@@ -65,7 +64,7 @@ internal fun CoroutineScope.pinger(
             while (true) {
                 // drop pongs during period delay as they are irrelevant
                 // here we expect a timeout, so ignore it
-                withTimeoutOrNull(periodMillis) {
+                withTimeoutOrNull(periodMillis.milliseconds) {
                     while (true) {
                         channel.receive() // timeout causes loop to break on receive
                     }
@@ -74,7 +73,7 @@ internal fun CoroutineScope.pinger(
                 random.nextBytes(pingIdBytes)
                 val pingMessage = "[ping ${pingIdBytes.toHexString()} ping]"
 
-                val rc = withTimeoutOrNull(timeoutMillis) {
+                val rc = withTimeoutOrNull(timeoutMillis.milliseconds) {
                     LOGGER.trace("WebSocket Pinger: sending ping frame")
                     outgoing.send(Frame.Ping(pingMessage.toByteArray(Charsets.ISO_8859_1)))
 
@@ -100,15 +99,11 @@ internal fun CoroutineScope.pinger(
                     break
                 }
             }
-        } catch (ignore: CancellationException) {
-        } catch (ignore: ClosedReceiveChannelException) {
-        } catch (ignore: ClosedSendChannelException) {
-        } catch (ignore: ClosedByteChannelException) {
+        } catch (_: CancellationException) {
+        } catch (_: ClosedReceiveChannelException) {
+        } catch (_: ClosedSendChannelException) {
+        } catch (_: ClosedByteChannelException) {
         }
-    }
-
-    coroutineContext[Job]!!.invokeOnCompletion {
-        actorJob.cancel()
     }
 
     return channel
