@@ -67,6 +67,10 @@ internal fun Application.webSockets() {
                     when (frame) {
                         is Frame.Pong -> countPong++
                         is Frame.Text -> send(Frame.Text("$countPong"))
+                        is Frame.Close -> {
+                            send(Frame.Close())
+                            break
+                        }
                         else -> error("Unsupported frame type: ${frame.frameType}.")
                     }
                 }
@@ -81,7 +85,10 @@ internal fun Application.webSockets() {
                 }
                 // Keep the message unfinished until the client closes the connection
                 for (frame in incoming) {
-                    if (frame is Frame.Close) break
+                    if (frame is Frame.Close) {
+                        send(Frame.Close())
+                        break
+                    }
                 }
             }
             webSocket("sub-protocol", protocol = "test-protocol") {
@@ -110,6 +117,8 @@ internal fun Application.webSockets() {
             webSocketRaw("uncompressed-binary") {
                 val size = call.request.queryParameters["size"]?.toIntOrNull() ?: error("No size provided")
                 send(Frame.Binary(fin = true, Random(seed = 0).nextBytes(size)))
+                // If the connection ends without a Close frame, the JDK WebSocket client can fail with InternalError
+                send(Frame.Close())
             }
             get("500") {
                 call.respond(HttpStatusCode.InternalServerError)
