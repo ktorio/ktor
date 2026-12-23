@@ -1,0 +1,72 @@
+public final class io/ktor/server/plugins/concurrencylimit/ConcurrencyLimitConfig {
+	public fun <init> ()V
+	public final fun global (Lkotlin/jvm/functions/Function1;)V
+	public final fun register-4OmJDD0 (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun register-4OmJDD0$default (Lio/ktor/server/plugins/concurrencylimit/ConcurrencyLimitConfig;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+}
+
+public final class io/ktor/server/plugins/concurrencylimit/ConcurrencyLimitKt {
+	public static final fun getConcurrencyLimit ()Lio/ktor/server/application/ApplicationPlugin;
+	public static final fun getConcurrencyLimiter-Xy9QI3E (Lio/ktor/server/application/Application;Ljava/lang/String;)Lio/ktor/server/plugins/concurrencylimit/ConcurrencyLimiter;
+	public static synthetic fun getConcurrencyLimiter-Xy9QI3E$default (Lio/ktor/server/application/Application;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/plugins/concurrencylimit/ConcurrencyLimiter;
+	public static final fun getConcurrencyLimiters (Lio/ktor/server/application/Application;)Ljava/util/Map;
+}
+
+public final class io/ktor/server/plugins/concurrencylimit/ConcurrencyLimitName {
+	public static final field Companion Lio/ktor/server/plugins/concurrencylimit/ConcurrencyLimitName$Companion;
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lio/ktor/server/plugins/concurrencylimit/ConcurrencyLimitName;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/plugins/concurrencylimit/ConcurrencyLimitName$Companion {
+	public final fun getGlobal-GrGhzR4 ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/plugins/concurrencylimit/ConcurrencyLimitProviderConfig {
+	public final fun getMaxConcurrent ()I
+	public final fun getMaxWaitTime-UwyO8pc ()J
+	public final fun getRetryAfter-FghU774 ()Lkotlin/time/Duration;
+	public final fun onRejected (Lkotlin/jvm/functions/Function3;)V
+	public final fun requestKey (Lkotlin/jvm/functions/Function2;)V
+	public final fun setMaxConcurrent (I)V
+	public final fun setMaxWaitTime-LRDsOJo (J)V
+	public final fun setRetryAfter-BwNAW2A (Lkotlin/time/Duration;)V
+}
+
+public final class io/ktor/server/plugins/concurrencylimit/ConcurrencyLimitRouteSelector : io/ktor/server/routing/RouteSelector {
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getName-GrGhzR4 ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/plugins/concurrencylimit/ConcurrencyLimiter {
+	public final fun awaitIdle-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getName-GrGhzR4 ()Ljava/lang/String;
+	public final fun snapshot ()Lio/ktor/server/plugins/concurrencylimit/ConcurrencyLimiterSnapshot;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/plugins/concurrencylimit/ConcurrencyLimiterSnapshot {
+	public fun <init> (IIJI)V
+	public final fun getInUse ()I
+	public final fun getLimit ()I
+	public final fun getRejected ()J
+	public final fun getWaiting ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/plugins/concurrencylimit/RoutingKt {
+	public static final fun concurrencyLimit-NeDNAss (Lio/ktor/server/routing/Route;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
+	public static synthetic fun concurrencyLimit-NeDNAss$default (Lio/ktor/server/routing/Route;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
+}
+
