@@ -49,7 +49,7 @@ internal class JsClientEngine(
         val rawResponse = commonFetch(data.url.toString(), rawRequest, fetchOptions, config, callContext.job)
 
         val status = HttpStatusCode(rawResponse.status.toInt(), rawResponse.statusText)
-        val headers = rawResponse.headers.mapToKtor(data.method, data.attributes)
+        val headers = rawResponse.headers.mapToKtor(data.method, status, data.attributes)
         val version = HttpProtocolVersion.HTTP_1_1
 
         val body = CoroutineScope(callContext).readBody(rawResponse)
@@ -149,13 +149,18 @@ private suspend fun WebSocket.awaitConnection(): WebSocket = suspendCancellableC
 }
 
 @OptIn(InternalAPI::class)
-private fun org.w3c.fetch.Headers.mapToKtor(method: HttpMethod, attributes: Attributes): Headers = buildHeaders {
+private fun org.w3c.fetch.Headers.mapToKtor(
+    method: HttpMethod,
+    status: HttpStatusCode,
+    attributes: Attributes,
+): Headers = buildHeaders {
     this@mapToKtor.asDynamic().forEach { value: String, key: String ->
         append(key, value)
     }
 
     dropCompressionHeaders(
         method,
+        status,
         attributes,
         alwaysRemove = PlatformUtils.IS_BROWSER
     )

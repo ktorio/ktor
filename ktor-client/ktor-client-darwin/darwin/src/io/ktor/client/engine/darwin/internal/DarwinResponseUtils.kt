@@ -11,8 +11,12 @@ import io.ktor.utils.io.InternalAPI
 import platform.Foundation.*
 
 @OptIn(InternalAPI::class)
-internal fun NSHTTPURLResponse.readHeaders(method: HttpMethod, attributes: Attributes): Headers = buildHeaders {
+internal fun NSHTTPURLResponse.readHeaders(
+    method: HttpMethod,
+    status: HttpStatusCode,
+    attributes: Attributes,
+): Headers = buildHeaders {
     allHeaderFields.mapKeys { (key, value) -> append(key as String, value as String) }
 
-    dropCompressionHeaders(method, attributes)
+    dropCompressionHeaders(method, status, attributes)
 }
