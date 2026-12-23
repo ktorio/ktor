@@ -163,9 +163,9 @@ public val SSE: ClientPlugin<SSEConfig> = createClientPlugin(
  */
 public class SSEClientException(
     public val response: HttpResponse? = null,
-    public override val cause: Throwable? = null,
-    public override val message: String? = null
-) : IllegalStateException()
+    cause: Throwable? = null,
+    message: String? = null
+) : IllegalStateException(message, cause)
 
 private fun <T : Any> getAttributeValue(request: HttpRequestBuilder, attributeKey: AttributeKey<T>): T? {
     return request.attributes.getOrNull(attributeKey)

@@ -64,7 +64,6 @@ public final class io/ktor/client/call/DelegatedCallKt {
 
 public final class io/ktor/client/call/DoubleReceiveException : java/lang/IllegalStateException {
 	public fun <init> (Lio/ktor/client/call/HttpClientCall;)V
-	public fun getMessage ()Ljava/lang/String;
 }
 
 public class io/ktor/client/call/HttpClientCall : kotlinx/coroutines/CoroutineScope {
@@ -96,12 +95,10 @@ public final class io/ktor/client/call/HttpClientCallKt {
 
 public final class io/ktor/client/call/NoTransformationFoundException : java/lang/UnsupportedOperationException {
 	public fun <init> (Lio/ktor/client/statement/HttpResponse;Lkotlin/reflect/KClass;Lkotlin/reflect/KClass;)V
-	public fun getMessage ()Ljava/lang/String;
 }
 
 public final class io/ktor/client/call/ReceivePipelineException : java/lang/IllegalStateException {
 	public fun <init> (Lio/ktor/client/call/HttpClientCall;Lio/ktor/util/reflect/TypeInfo;Ljava/lang/Throwable;)V
-	public fun getCause ()Ljava/lang/Throwable;
 	public final fun getInfo ()Lio/ktor/util/reflect/TypeInfo;
 	public final fun getRequest ()Lio/ktor/client/call/HttpClientCall;
 }
@@ -964,8 +961,6 @@ public final class io/ktor/client/plugins/sse/SSEClientException : java/lang/Ill
 	public fun <init> ()V
 	public fun <init> (Lio/ktor/client/statement/HttpResponse;Ljava/lang/Throwable;Ljava/lang/String;)V
 	public synthetic fun <init> (Lio/ktor/client/statement/HttpResponse;Ljava/lang/Throwable;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun getCause ()Ljava/lang/Throwable;
-	public fun getMessage ()Ljava/lang/String;
 	public final fun getResponse ()Lio/ktor/client/statement/HttpResponse;
 }
 
