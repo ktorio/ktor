@@ -1,0 +1,73 @@
+public final class io/ktor/server/validation/ParameterLocation : java/lang/Enum {
+	public static final field Cookie Lio/ktor/server/validation/ParameterLocation;
+	public static final field Form Lio/ktor/server/validation/ParameterLocation;
+	public static final field Header Lio/ktor/server/validation/ParameterLocation;
+	public static final field Path Lio/ktor/server/validation/ParameterLocation;
+	public static final field Query Lio/ktor/server/validation/ParameterLocation;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/ktor/server/validation/ParameterLocation;
+	public static fun values ()[Lio/ktor/server/validation/ParameterLocation;
+}
+
+public final class io/ktor/server/validation/Parsed {
+	public final fun getValue (Ljava/lang/Object;Lkotlin/reflect/KProperty;)Ljava/lang/Object;
+}
+
+public abstract interface class io/ktor/server/validation/ParsingValidator {
+	public abstract fun validate (Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/validation/ValidationException : io/ktor/server/plugins/BadRequestException {
+	public fun <init> (Lio/ktor/server/validation/ValidationFailed;)V
+	public final fun getError ()Lio/ktor/server/validation/ValidationFailed;
+}
+
+public final class io/ktor/server/validation/ValidationFailed {
+	public fun <init> (Ljava/util/List;)V
+	public final fun getViolations ()Ljava/util/List;
+}
+
+public final class io/ktor/server/validation/ValidationScope {
+	public fun <init> ()V
+	public final fun build (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun each (Ljava/lang/Iterable;Ljava/lang/String;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun ensure (ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public static synthetic fun ensure$default (Lio/ktor/server/validation/ValidationScope;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)V
+	public final fun field (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun field$default (Lio/ktor/server/validation/ValidationScope;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun invalid ()Ljava/lang/Void;
+	public final fun nested (Ljava/lang/Object;Lio/ktor/server/validation/ParsingValidator;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun violation (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public static synthetic fun violation$default (Lio/ktor/server/validation/ValidationScope;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)V
+}
+
+public final class io/ktor/server/validation/ValidatorKt {
+	public static final fun parsingValidator (Lkotlin/jvm/functions/Function3;)Lio/ktor/server/validation/ParsingValidator;
+	public static final fun validator (Lkotlin/jvm/functions/Function3;)Lio/ktor/server/validation/ParsingValidator;
+}
+
+public final class io/ktor/server/validation/Violation {
+	public fun <init> (Lio/ktor/server/validation/ViolationLocation;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/ktor/server/validation/ViolationLocation;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCode ()Ljava/lang/String;
+	public final fun getLocation ()Lio/ktor/server/validation/ViolationLocation;
+	public final fun getMessage ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/ktor/server/validation/ViolationLocation {
+}
+
+public final class io/ktor/server/validation/ViolationLocation$Body : io/ktor/server/validation/ViolationLocation {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun getPointer ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/validation/ViolationLocation$Parameter : io/ktor/server/validation/ViolationLocation {
+	public fun <init> (Ljava/lang/String;Lio/ktor/server/validation/ParameterLocation;)V
+	public final fun getLocation ()Lio/ktor/server/validation/ParameterLocation;
+	public final fun getName ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
