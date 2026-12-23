@@ -48,6 +48,10 @@ public interface DefaultWebSocketSession : WebSocketSession {
 
     /**
      * Specifies a timeout to wait for pong reply to ping; otherwise, the session will be terminated immediately.
+     *
+     * It also limits the close handshake: if the peer sends no data for this time after this session sends
+     * a Close frame, [incoming] is closed with an [IOException].
+     *
      * It doesn't have any effect if [pingIntervalMillis] is [PINGER_DISABLED].
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession.timeoutMillis)
@@ -144,6 +148,7 @@ public fun DefaultWebSocketSession(
 
 private val IncomingProcessorCoroutineName = CoroutineName("ws-incoming-processor")
 private val OutgoingProcessorCoroutineName = CoroutineName("ws-outgoing-processor")
+private val CloseTimerCoroutineName = CoroutineName("ws-close-timer")
 
 private val NORMAL_CLOSE = CloseReason(CloseReason.Codes.NORMAL, "OK")
 
@@ -176,6 +181,14 @@ internal class DefaultWebSocketSessionImpl(
     private val outgoingToBeProcessed = Channel.from<Frame>(outgoingFramesConfig)
 
     private val closed: AtomicBoolean = atomic(false)
+
+    // The close timer pauses while the incoming processor waits for user code to read from incoming
+    private val sendingToIncoming = atomic(false)
+    private val peerActivity = Channel<Unit>(Channel.CONFLATED)
+
+    // The close timer sets it, then cancels the raw session. The incoming processor closes incoming with it,
+    // so incoming fails only after the cancellation, and not with a CancellationException.
+    private val closeTimeoutCause = atomic<IOException?>(null)
 
     private val _extensions: MutableList<WebSocketExtension<*>> = mutableListOf()
     private val started = atomic(false)
@@ -279,6 +292,7 @@ internal class DefaultWebSocketSessionImpl(
             @OptIn(DelicateCoroutinesApi::class)
             raw.incoming.consumeEach { frame ->
                 LOGGER.trace { "WebSocketSession($this) receiving frame $frame" }
+                onPeerActivity()
                 when (frame) {
                     is Frame.Close -> {
                         if (!outgoing.isClosedForSend) {
@@ -310,7 +324,7 @@ internal class DefaultWebSocketSessionImpl(
                         }
 
                         if (firstFrame == null) {
-                            filtered.send(processIncomingExtensions(frame))
+                            sendToIncoming(processIncomingExtensions(frame))
                             return@consumeEach
                         }
 
@@ -325,23 +339,39 @@ internal class DefaultWebSocketSessionImpl(
                         )
 
                         firstFrame = null
-                        filtered.send(processIncomingExtensions(defragmented))
+                        sendToIncoming(processIncomingExtensions(defragmented))
                     }
                 }
             }
         } catch (_: ClosedSendChannelException) {
         } catch (cause: Throwable) {
             ponger.close()
-            filtered.close(cause)
+            filtered.close(closeTimeoutCause.value ?: cause)
         } finally {
             ponger.close()
             frameBody?.close()
-            filtered.close()
+            filtered.close(closeTimeoutCause.value)
 
             if (!closeFramePresented) {
-                close(CloseReason(CloseReason.Codes.CLOSED_ABNORMALLY, "Connection was closed without close frame"))
+                @Suppress("DEPRECATION")
+                val abnormal = CloseReason.Codes.CLOSED_ABNORMALLY
+                close(CloseReason(abnormal, "Connection was closed without close frame"))
             }
         }
+    }
+
+    private suspend fun sendToIncoming(frame: Frame) {
+        sendingToIncoming.value = true
+        try {
+            filtered.send(frame)
+        } finally {
+            sendingToIncoming.value = false
+            onPeerActivity()
+        }
+    }
+
+    private fun onPeerActivity() {
+        if (closed.value) peerActivity.trySend(Unit)
     }
 
     private fun runOutgoingProcessor(): Job = launch(
@@ -388,6 +418,7 @@ internal class DefaultWebSocketSessionImpl(
     private suspend fun sendCloseSequence(reason: CloseReason?, exception: Throwable? = null) {
         if (!tryClose()) return
         LOGGER.trace { "Sending Close Sequence for session $this with reason $reason and exception $exception" }
+        startCloseTimer()
         // don't cancel because sendCloseSequence is invoked inside a child coroutine of this job
         job.complete()
 
@@ -410,6 +441,24 @@ internal class DefaultWebSocketSessionImpl(
     }
 
     private fun tryClose(): Boolean = closed.compareAndSet(false, true)
+
+    private fun startCloseTimer() {
+        if (pingIntervalMillis <= PINGER_DISABLED) return
+        val timeoutMillis = timeoutMillis
+
+        launch(CloseTimerCoroutineName) {
+            while (true) {
+                if (withTimeoutOrNull(timeoutMillis.milliseconds) { peerActivity.receive() } != null) continue
+                if (!sendingToIncoming.value) break
+                peerActivity.receive()
+            }
+
+            LOGGER.trace { "Close handshake of session $this timed out after $timeoutMillis ms" }
+            val cause = IOException("WebSocket peer sent no data for $timeoutMillis ms during the close handshake")
+            closeTimeoutCause.value = cause
+            raw.cancel(CancellationException(cause.message, cause))
+        }
+    }
 
     private fun runOrCancelPinger() {
         val interval = pingIntervalMillis
