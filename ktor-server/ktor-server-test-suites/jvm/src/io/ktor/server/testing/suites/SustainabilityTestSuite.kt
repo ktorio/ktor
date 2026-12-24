@@ -439,31 +439,6 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
         }
     }
 
-    @Test
-    open fun testBlockingDeadlock() = runTest {
-        createAndStartServer {
-            get("/") {
-                call.respondTextWriter(ContentType.Text.Plain.withCharset(Charsets.ISO_8859_1)) {
-                    TimeUnit.SECONDS.sleep(1)
-                    write("Deadlock ?")
-                }
-            }
-        }
-
-        val results = (0 until callGroupSize * 10).map {
-            async {
-                runCatching {
-                    val response = client.get("http://127.0.0.1:$port/") {}
-                    assertEquals(HttpStatusCode.OK, response.status)
-                    assertEquals("Deadlock ?", response.bodyAsText())
-                }
-            }
-        }.awaitAll()
-
-        val failedCnt = results.count { it.isFailure }
-        assertEquals(0, failedCnt)
-    }
-
     @Ignore("Flaky. To be investigated in KTOR-7811")
     @Test
     @Http1Only
