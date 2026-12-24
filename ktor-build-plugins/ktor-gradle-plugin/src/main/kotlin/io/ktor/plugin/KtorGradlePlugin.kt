@@ -76,12 +76,16 @@ public abstract class KtorGradlePlugin : Plugin<Project> {
     }
 
     public companion object {
-        /** The Ktor plugin version. Usually it is equal to the Ktor version used in a project. */
+        /** The Ktor version.  This always matches the plugin version. */
         public const val VERSION: String = BuildConfig.VERSION
 
         /** The Ktor library version, used i
          *  the bom, this can differ for EAP's **/
-        public const val KTOR_VERSION: String = BuildConfig.KTOR_VERSION
+        @Deprecated(
+            "Use KtorGradlePlugin.VERSION instead",
+            ReplaceWith("KtorGradlePlugin.VERSION", "io.ktor.plugin.KtorGradlePlugin")
+        )
+        public const val KTOR_VERSION: String = BuildConfig.VERSION
 
         /** The group name used for Ktor tasks. */
         public const val TASK_GROUP: String = "Ktor"

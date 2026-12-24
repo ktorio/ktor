@@ -16,11 +16,6 @@ pluginManagement {
         if (kotlinRepoUrl != null) maven(kotlinRepoUrl) { name = "KotlinDev" }
     }
 
-    plugins {
-        id("com.github.gmazzo.buildconfig") version "6.0.7"
-        id("com.gradle.plugin-publish") version "1.3.1"
-    }
-
     includeBuild("../build-settings-logic")
     includeBuild("../build-logic")
 }

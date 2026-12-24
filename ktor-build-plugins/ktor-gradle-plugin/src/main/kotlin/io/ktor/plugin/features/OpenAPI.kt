@@ -41,7 +41,7 @@ internal fun Project.configureOpenApi() {
                     // Automatically add the missing dependency to the implementation configuration
                     dependencies.add(
                         "implementation",
-                        "io.ktor:ktor-server-routing-openapi:${KtorGradlePlugin.KTOR_VERSION}"
+                        "io.ktor:ktor-server-routing-openapi:${KtorGradlePlugin.VERSION}"
                     )
                     logger.info("Ktor annotations dependency automatically included")
                 }

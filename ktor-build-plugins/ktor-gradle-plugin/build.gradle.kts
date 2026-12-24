@@ -12,16 +12,15 @@ import org.jmailen.gradle.kotlinter.tasks.LintTask
 plugins {
     id("ktorbuild.base")
     id("org.jetbrains.kotlin.jvm")
-    id("com.gradle.plugin-publish")
+    alias(libs.plugins.pluginPublish)
     id("ktorbuild.codestyle")
     id("ktorbuild.compatibility")
-    id("com.github.gmazzo.buildconfig")
+    alias(libs.plugins.buildconfig)
     id("ktorbuild.publish")
 }
 
 group = "io.ktor"
 description = "Ktor Gradle plugin"
-val kotlinVersion = libs.versions.kotlin.get()
 
 tasks.withType<FormatTask>().configureEach {
     exclude("**/BuildConfig.kt")
@@ -39,15 +38,15 @@ extensions.configure<SigningExtension> {
 dependencies {
     implementation(gradleApi())
 
-    compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
-    implementation("com.gradleup.shadow:shadow-gradle-plugin:9.1.0")
-    implementation("com.google.cloud.tools:jib-gradle-plugin:3.5.4")
-    implementation("org.graalvm.buildtools:native-gradle-plugin:0.10.6")
+    compileOnly(libs.kotlin.gradlePlugin)
+    implementation(libs.gradlePlugin.shadow)
+    implementation(libs.gradlePlugin.jib)
+    implementation(libs.gradlePlugin.graalvm)
 
-    testImplementation("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
-    testImplementation("io.mockk:mockk:1.14.11")
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit5:$kotlinVersion")
-    testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.4")
+    testImplementation(libs.kotlin.gradlePlugin)
+    testImplementation(libs.mockk)
+    testImplementation(libs.kotlin.test.junit5)
+    testImplementation(libs.junit.jupiter.params)
 
     constraints {
         // TODO: Check if this constraint is still needed after each JIB update
@@ -72,7 +71,6 @@ kotlin {
 buildConfig {
     packageName("io.ktor.plugin.generated")
     buildConfigField("String", "VERSION", "\"${project.version}\"")
-    buildConfigField("String", "KTOR_VERSION", "\"${project.version}\"")
 }
 
 gradlePlugin {
