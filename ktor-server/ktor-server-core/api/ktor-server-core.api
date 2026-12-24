@@ -1186,6 +1186,10 @@ public final class io/ktor/server/request/ApplicationRequestPropertiesKt {
 	public static final fun userAgent (Lio/ktor/server/request/ApplicationRequest;)Ljava/lang/String;
 }
 
+public final class io/ktor/server/request/BufferedReceiveLimitKt {
+	public static final fun withBufferedReceivePermit (Lio/ktor/server/application/ApplicationCall;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public abstract interface class io/ktor/server/request/PipelineRequest : io/ktor/server/request/ApplicationRequest {
 	public fun execute (Lio/ktor/server/application/PipelineCall;Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getCall ()Lio/ktor/server/application/PipelineCall;

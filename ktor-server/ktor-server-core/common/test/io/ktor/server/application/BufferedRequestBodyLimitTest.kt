@@ -14,13 +14,84 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
 import io.ktor.utils.io.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-@OptIn(ExperimentalKtorApi::class)
+@OptIn(ExperimentalKtorApi::class, InternalAPI::class)
 class BufferedRequestBodyLimitTest {
+    @Test
+    fun `buffered receives wait while every permit is held`() = testApplication {
+        environment {
+            config = MapApplicationConfig("ktor.deployment.maxConcurrentBufferedReceives" to "1")
+        }
+        val permitHeld = CompletableDeferred<Unit>()
+        val releasePermit = CompletableDeferred<Unit>()
+        routing {
+            post("/hold") {
+                call.withBufferedReceivePermit {
+                    permitHeld.complete(Unit)
+                    releasePermit.await()
+                }
+                call.respondText("released")
+            }
+            post("/receive") {
+                call.respondText(call.receive<String>())
+            }
+        }
+
+        coroutineScope {
+            val holder = async { client.post("/hold") }
+            permitHeld.await()
+            val waiting = async { client.post("/receive") { setBody("body") } }
+            delay(200.milliseconds)
+            assertFalse(waiting.isCompleted)
+
+            releasePermit.complete(Unit)
+
+            assertEquals("body", waiting.await().bodyAsText())
+            assertEquals("released", holder.await().bodyAsText())
+        }
+    }
+
+    @Test
+    fun `zero disables the concurrent buffered receive limit`() = testApplication {
+        environment {
+            config = MapApplicationConfig("ktor.deployment.maxConcurrentBufferedReceives" to "0")
+        }
+        val permitHeld = CompletableDeferred<Unit>()
+        val releasePermit = CompletableDeferred<Unit>()
+        routing {
+            post("/hold") {
+                call.withBufferedReceivePermit {
+                    permitHeld.complete(Unit)
+                    releasePermit.await()
+                }
+                call.respondText("released")
+            }
+            post("/receive") {
+                call.respondText(call.receive<String>())
+            }
+        }
+
+        coroutineScope {
+            val holder = async { client.post("/hold") }
+            permitHeld.await()
+            val response = withTimeout(10.seconds) { client.post("/receive") { setBody("body") } }
+            releasePermit.complete(Unit)
+
+            assertEquals("body", response.bodyAsText())
+            assertEquals("released", holder.await().bodyAsText())
+        }
+    }
+
     @Test
     fun `byte array receive rejects bodies above the configured limit`() = testApplication {
         routing {

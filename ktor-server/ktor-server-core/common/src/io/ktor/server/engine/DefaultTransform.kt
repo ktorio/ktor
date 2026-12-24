@@ -40,7 +40,7 @@ public fun ApplicationSendPipeline.installDefaultTransformations() {
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.installDefaultTransformations)
  */
-@OptIn(ExperimentalKtorApi::class)
+@OptIn(ExperimentalKtorApi::class, InternalAPI::class)
 public fun ApplicationReceivePipeline.installDefaultTransformations() {
     intercept(ApplicationReceivePipeline.Transform) { body ->
         val channel = body as? ByteReadChannel ?: return@intercept
@@ -48,7 +48,7 @@ public fun ApplicationReceivePipeline.installDefaultTransformations() {
         val transformed: Any? = when (call.receiveType.type) {
             ByteReadChannel::class -> null
 
-            ByteArray::class -> readBufferedBody(channel).readByteArray()
+            ByteArray::class -> readBufferedBody(channel) { it.readByteArray() }
 
             MultiPartData::class -> multiPartData(channel)
 
@@ -56,13 +56,11 @@ public fun ApplicationReceivePipeline.installDefaultTransformations() {
                 val contentType = withContentType(call) { call.request.contentType() }
                 when {
                     contentType.match(ContentType.Application.FormUrlEncoded) -> {
-                        val string = readBufferedBody(channel).readText(
-                            charset = call.request.contentCharset() ?: Charsets.UTF_8
-                        )
-                        parseQueryString(string)
+                        val charset = call.request.contentCharset() ?: Charsets.UTF_8
+                        readBufferedBody(channel) { parseQueryString(it.readText(charset)) }
                     }
 
-                    contentType.match(ContentType.MultiPart.FormData) -> {
+                    contentType.match(ContentType.MultiPart.FormData) -> call.withBufferedReceivePermit {
                         Parameters.build {
                             multiPartData(
                                 channel,
@@ -101,7 +99,7 @@ public fun ApplicationReceivePipeline.installDefaultTransformations() {
         val channel = body as? ByteReadChannel ?: return@intercept
         if (call.receiveType.type != String::class) return@intercept
         val charset = withContentType(call) { call.request.contentCharset() } ?: Charsets.UTF_8
-        val text = readBufferedBody(channel).readText(charset)
+        val text = readBufferedBody(channel) { it.readText(charset) }
         proceedWith(text)
     }
 }
@@ -135,20 +133,30 @@ internal fun PipelineContext<*, PipelineCall>.multiPartData(
     }
 }
 
-@OptIn(ExperimentalKtorApi::class)
-private suspend fun PipelineContext<*, PipelineCall>.readBufferedBody(channel: ByteReadChannel): kotlinx.io.Buffer {
+@OptIn(ExperimentalKtorApi::class, InternalAPI::class)
+private suspend fun <T> PipelineContext<*, PipelineCall>.readBufferedBody(
+    channel: ByteReadChannel,
+    convert: (kotlinx.io.Buffer) -> T
+): T {
     val sizeLimit = call.maxBufferedRequestBodySize
-    if (!isEnabledBufferedBodyLimit(sizeLimit)) return channel.readBuffer()
-
+    val isLimited = isEnabledBufferedBodyLimit(sizeLimit)
     val declaredLength = call.request.contentLength()
-    if (declaredLength != null && declaredLength > sizeLimit) throw PayloadTooLargeException(sizeLimit)
+    if (isLimited && declaredLength != null && declaredLength > sizeLimit) throw PayloadTooLargeException(sizeLimit)
 
-    val buffer = channel.readBuffer(sizeLimit + 1)
-    if (buffer.size > sizeLimit) {
-        buffer.clear()
-        throw PayloadTooLargeException(sizeLimit)
+    return call.withBufferedReceivePermit {
+        val buffer = when {
+            isLimited -> channel.readBuffer(sizeLimit + 1)
+            else -> channel.readBuffer()
+        }
+        if (isLimited && buffer.size > sizeLimit) {
+            buffer.clear()
+            throw PayloadTooLargeException(sizeLimit)
+        }
+        if (channel.isClosedForRead) {
+            channel.closedCause?.let { throw it }
+        }
+        convert(buffer)
     }
-    return buffer
 }
 
 private fun isEnabledBufferedBodyLimit(sizeLimit: Long): Boolean =

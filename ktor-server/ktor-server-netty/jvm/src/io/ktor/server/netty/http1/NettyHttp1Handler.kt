@@ -62,6 +62,7 @@ internal class NettyHttp1Handler(
     private var isWaitingForCallPermit = false
     private var hasReservedCallPermit = false
     private var callAwaitingRequestBody: NettyHttp1ApplicationCall? = null
+    private var requestBodyHandler: RequestBodyHandler? = null
 
     internal fun hasActiveCalls(): Boolean = state.activeRequests.value > 0
 
@@ -95,8 +96,10 @@ internal class NettyHttp1Handler(
 
         context.channel().config().isAutoRead = false
         context.channel().read()
+        val bodyHandler = RequestBodyHandler(context, ::hasActiveCalls)
+        requestBodyHandler = bodyHandler
         context.pipeline().apply {
-            addLast(RequestBodyHandler(context, ::hasActiveCalls))
+            addLast(bodyHandler)
             // Append a tail sink that consumes NettyHttp1ApplicationCall messages forwarded by this handler
             // via fireChannelRead(call). This prevents Netty's tail handler from logging
             // "Discarded inbound message" warnings for calls that pass through any user-added
@@ -224,6 +227,7 @@ internal class NettyHttp1Handler(
     private fun drainPending(context: ChannelHandlerContext) {
         dispatchPendingMessages(context)
         suspendCallPermitWhileAwaitingRequestBody()
+        if (!hasActiveCalls()) requestBodyHandler?.onCallsCompleted()
     }
 
     private fun dispatchPendingMessages(context: ChannelHandlerContext) {

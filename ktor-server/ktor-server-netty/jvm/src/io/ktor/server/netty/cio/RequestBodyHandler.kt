@@ -18,7 +18,6 @@ import kotlinx.io.Source
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.coroutines.*
-import kotlin.time.Duration.Companion.milliseconds
 
 internal class RequestBodyHandler(
     val context: ChannelHandlerContext,
@@ -29,7 +28,9 @@ internal class RequestBodyHandler(
 
     private val queue = Channel<Any>(Channel.UNLIMITED)
 
-    private var upgradedBytesSinceReadDemand = 0L
+    private var bytesSinceReadDemand = 0L
+    private var hasOpenBody = false
+    private val readAllocator = BodyAwareRecvByteBufAllocator.of(context.channel())
 
     private object Upgrade
 
@@ -76,6 +77,9 @@ internal class RequestBodyHandler(
                         if (!upgraded && event is LastHttpContent) {
                             current.writeChannel.flushAndClose()
                             current = null
+                            hasOpenBody = false
+                            bytesSinceReadDemand = 0
+                            readAllocator?.isReadCapped = true
                         }
                         requestMoreEvents(upgraded, length)
                     }
@@ -92,13 +96,21 @@ internal class RequestBodyHandler(
                     }
 
                     is ReadDemand -> {
-                        upgradedBytesSinceReadDemand = 0
+                        bytesSinceReadDemand = 0
+                        val channel = current
+                        val isCallActive = hasActiveCalls()
+                        if (!upgraded && channel != null && !isCallActive) {
+                            if (channel.unreadBytes > MAX_UNREAD_REQUEST_BODY_SIZE) closeUnreadRequest()
+                        }
+                        val isBodyRequested = channel != null && isCallActive
+                        if (upgraded || isBodyRequested) readAllocator?.isReadCapped = false
                         if (buffersInProcessingCount.value == 0) context.read()
                     }
 
                     is RequestBodyChannel -> {
                         current?.writeChannel?.flushAndClose()
                         current = event
+                        bytesSinceReadDemand = BODY_READ_AHEAD_BYTES
                     }
 
                     is Upgrade -> {
@@ -119,7 +131,7 @@ internal class RequestBodyHandler(
     @OptIn(DelicateCoroutinesApi::class)
     fun upgrade(): ByteReadChannel {
         val result = queue.trySend(Upgrade)
-        if (result.isSuccess) return newChannel(isUpgraded = true)
+        if (result.isSuccess) return newChannel()
 
         if (queue.isClosedForSend) {
             throw CancellationException("HTTP pipeline has been terminated.", result.exceptionOrNull())
@@ -131,14 +143,19 @@ internal class RequestBodyHandler(
         )
     }
 
-    fun newChannel(): ByteReadChannel = newChannel(isUpgraded = false)
+    /**
+     * Resumes reading after the connection's calls have completed, so a request body left unread is drained
+     * or the connection is closed.
+     */
+    fun onCallsCompleted() {
+        if (hasOpenBody) queue.trySend(ReadDemand)
+    }
 
-    private fun newChannel(isUpgraded: Boolean): ByteReadChannel {
+    fun newChannel(): ByteReadChannel {
+        hasOpenBody = true
+        readAllocator?.isReadCapped = true
         val writeChannel = ByteChannel()
-        val source = when {
-            isUpgraded -> UpgradedReadChannel(writeChannel) { queue.trySend(ReadDemand) }
-            else -> writeChannel
-        }
+        val source = DemandReadChannel(writeChannel) { queue.trySend(ReadDemand) }
         val readChannel = source.counted()
         val requestBodyChannel = RequestBodyChannel(writeChannel, readChannel)
         tryOfferChannelOrToken(requestBodyChannel)
@@ -199,13 +216,15 @@ internal class RequestBodyHandler(
     }
 
     /**
-     * Asks for the next socket read once all received buffers are processed. An upgraded connection is read only
-     * [UPGRADED_READ_AHEAD_BYTES] ahead of its reader; the next [ReadDemand] resumes reading.
+     * Asks for the next socket read once all received buffers are processed. A request body is not read from the
+     * socket until its reader asks for data, and then only [BODY_READ_AHEAD_BYTES] ahead of it; the next
+     * [ReadDemand] resumes reading. A body left unread by completed calls keeps being read so it can be drained.
      */
     private fun requestMoreEvents(isUpgraded: Boolean, processedBytes: Int) {
-        if (isUpgraded) upgradedBytesSinceReadDemand += processedBytes
+        bytesSinceReadDemand += processedBytes
         if (buffersInProcessingCount.decrementAndGet() != 0) return
-        if (isUpgraded && upgradedBytesSinceReadDemand >= UPGRADED_READ_AHEAD_BYTES) return
+        val isReaderPending = isUpgraded || hasActiveCalls()
+        if (isReaderPending && bytesSinceReadDemand >= BODY_READ_AHEAD_BYTES) return
         context.read()
     }
 
@@ -247,7 +266,6 @@ internal class RequestBodyHandler(
         val buffer = buf.internalNioBuffer(buf.readerIndex(), length)
         dst.writtenBytes += length
         dst.write(buffer)
-        if (shouldEnforceUnreadLimit) awaitUnreadBytesBelowLimit(dst)
     }
 
     @OptIn(InternalAPI::class)
@@ -260,18 +278,6 @@ internal class RequestBodyHandler(
     private suspend fun RequestBodyChannel.flush() {
         unflushedBytes = 0
         writeChannel.flush()
-    }
-
-    private suspend fun awaitUnreadBytesBelowLimit(dst: RequestBodyChannel) {
-        if (dst.unreadBytes <= MAX_UNREAD_REQUEST_BODY_SIZE) return
-        dst.flush()
-        var pollDelay = MIN_UNREAD_BODY_POLL_DELAY
-        while (dst.unreadBytes > MAX_UNREAD_REQUEST_BODY_SIZE) {
-            if (!hasActiveCalls()) closeUnreadRequest()
-            if (dst.writeChannel.isClosedForWrite || !context.channel().isActive) return
-            delay(pollDelay)
-            pollDelay = minOf(pollDelay * 2, MAX_UNREAD_BODY_POLL_DELAY)
-        }
     }
 
     private fun closeUnreadRequest(): Nothing {
@@ -302,6 +308,7 @@ internal class RequestBodyHandler(
     }
 
     override fun handlerRemoved(ctx: ChannelHandlerContext?) {
+        readAllocator?.isReadCapped = false
         if (queue.close() && job.isCompleted) {
             consumeAndReleaseQueue()
             handlerJob.cancel()
@@ -315,16 +322,15 @@ internal class RequestBodyHandler(
     private companion object {
         private const val MAX_UNREAD_REQUEST_BODY_SIZE = 64 * 1024L
         private const val FLUSH_THRESHOLD_BYTES = 64 * 1024
-        private const val UPGRADED_READ_AHEAD_BYTES = 64 * 1024L
-        private val MIN_UNREAD_BODY_POLL_DELAY = 1.milliseconds
-        private val MAX_UNREAD_BODY_POLL_DELAY = 64.milliseconds
+        private const val BODY_READ_AHEAD_BYTES = 64 * 1024L
     }
 }
 
 /**
- * Reads an upgraded connection's input and calls [onReadDemand] whenever the reader runs out of buffered bytes.
+ * Reads a request body or an upgraded connection's input and calls [onReadDemand] whenever the reader runs out of
+ * buffered bytes.
  */
-private class UpgradedReadChannel(
+private class DemandReadChannel(
     private val delegate: ByteChannel,
     private val onReadDemand: () -> Unit
 ) : ByteReadChannel {

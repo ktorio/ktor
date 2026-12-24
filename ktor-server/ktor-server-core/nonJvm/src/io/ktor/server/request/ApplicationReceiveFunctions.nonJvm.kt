@@ -10,3 +10,6 @@ internal actual val DEFAULT_FORM_FIELD_LIMIT: Long
 
 internal actual val DEFAULT_MAX_BUFFERED_REQUEST_BODY_SIZE: Long
     get() = 50 * 1024 * 1024L
+
+internal actual val DEFAULT_MAX_CONCURRENT_BUFFERED_RECEIVES: Int
+    get() = 256

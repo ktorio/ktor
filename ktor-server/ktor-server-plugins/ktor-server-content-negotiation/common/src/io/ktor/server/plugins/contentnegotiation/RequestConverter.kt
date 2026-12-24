@@ -13,8 +13,9 @@ import io.ktor.util.logging.*
 import io.ktor.util.reflect.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.charsets.*
+import kotlinx.io.readByteArray
 
-@OptIn(ExperimentalKtorApi::class)
+@OptIn(ExperimentalKtorApi::class, InternalAPI::class)
 internal fun PluginBuilder<ContentNegotiationConfig>.convertRequestBody() {
     onCallReceive { call ->
         val registrations = pluginConfig.registrations
@@ -45,27 +46,34 @@ internal fun PluginBuilder<ContentNegotiationConfig>.convertRequestBody() {
             }
             if (matchingRegistrations.isEmpty()) return@transformBody body
             if (!isEnabledBufferedRequestBodyLimit(maxBufferedRequestBodySize)) {
-                for (registration in matchingRegistrations) {
-                    val convertedBody = convertBody(body, charset, registration, requestedType, requestContentType)
-                    if (convertedBody != null) return@transformBody convertedBody
+                return@transformBody call.withBufferedReceivePermit {
+                    matchingRegistrations.firstNotNullOfOrNull { registration ->
+                        convertBody(body, charset, registration, requestedType, requestContentType)
+                    } ?: body
                 }
-                return@transformBody body
             }
 
-            val bufferedBody = body.readLimited(maxBufferedRequestBodySize)
-            for (registration in matchingRegistrations) {
-                val convertedBody = convertBody(
-                    ByteReadChannel(bufferedBody),
-                    charset,
-                    registration,
-                    requestedType,
-                    requestContentType
-                )
-                if (convertedBody != null) return@transformBody convertedBody
+            val declaredLength = call.request.contentLength()
+            if (declaredLength != null && declaredLength > maxBufferedRequestBodySize) {
+                throw PayloadTooLargeException(maxBufferedRequestBodySize)
             }
 
-            LOGGER.trace { "No suitable content converter found for request type ${requestedType.type}" }
-            return@transformBody ByteReadChannel(bufferedBody)
+            call.withBufferedReceivePermit {
+                val bufferedBody = body.readLimited(maxBufferedRequestBodySize)
+                val convertedBody = matchingRegistrations.firstNotNullOfOrNull { registration ->
+                    convertBody(
+                        ByteReadChannel(bufferedBody),
+                        charset,
+                        registration,
+                        requestedType,
+                        requestContentType
+                    )
+                }
+                if (convertedBody == null) {
+                    LOGGER.trace { "No suitable content converter found for request type ${requestedType.type}" }
+                }
+                convertedBody ?: ByteReadChannel(bufferedBody)
+            }
         }
     }
 }
@@ -107,7 +115,7 @@ private suspend fun ByteReadChannel.readLimited(maxBufferedRequestBodySize: Long
         buffer.clear()
         throw PayloadTooLargeException(maxBufferedRequestBodySize)
     }
-    return ByteReadChannel(source = buffer).toByteArray()
+    return buffer.readByteArray()
 }
 
 private fun isEnabledBufferedRequestBodyLimit(maxBufferedRequestBodySize: Long): Boolean =

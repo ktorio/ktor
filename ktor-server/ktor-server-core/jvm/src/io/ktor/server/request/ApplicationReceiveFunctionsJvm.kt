@@ -26,3 +26,21 @@ internal actual val DEFAULT_MAX_BUFFERED_REQUEST_BODY_SIZE: Long
     get() = System.getProperty("io.ktor.server.request.maxBufferedRequestBodySize")
         ?.toLongOrNull()?.takeIf { it >= 0 }
         ?: 50 * 1024 * 1024L
+
+private const val MIN_DEFAULT_CONCURRENT_BUFFERED_RECEIVES = 64L
+private const val HEAP_BYTES_PER_DEFAULT_BUFFERED_RECEIVE = 4L * 1024 * 1024
+
+internal actual val DEFAULT_MAX_CONCURRENT_BUFFERED_RECEIVES: Int
+    get() = System.getProperty("io.ktor.server.request.maxConcurrentBufferedReceives")
+        ?.toIntOrNull()?.takeIf { it >= 0 }
+        ?: defaultMaxConcurrentBufferedReceives()
+
+private fun defaultMaxConcurrentBufferedReceives(): Int {
+    val maxHeapBytes = Runtime.getRuntime().maxMemory()
+    val receivesByHeap = when (maxHeapBytes) {
+        Long.MAX_VALUE -> MIN_DEFAULT_CONCURRENT_BUFFERED_RECEIVES
+        else -> maxHeapBytes / HEAP_BYTES_PER_DEFAULT_BUFFERED_RECEIVE
+    }
+    val receives = maxOf(MIN_DEFAULT_CONCURRENT_BUFFERED_RECEIVES, receivesByHeap)
+    return receives.coerceAtMost(Int.MAX_VALUE - 1L).toInt()
+}

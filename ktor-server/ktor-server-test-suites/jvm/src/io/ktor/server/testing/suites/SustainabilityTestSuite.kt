@@ -841,7 +841,7 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
 
         result.join()
 
-        assertTrue(failCause != null)
+        assertNotNull(failCause)
         assertIs<IOException>(failCause)
     }
 
