@@ -8,13 +8,17 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.util.*
 import io.ktor.util.cio.*
+import io.ktor.util.logging.*
 import io.ktor.util.pipeline.*
 import kotlinx.coroutines.*
-import org.slf4j.*
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import java.util.concurrent.CancellationException
-import javax.servlet.*
-import javax.servlet.http.*
-import kotlin.coroutines.*
+import javax.servlet.ServletContext
+import javax.servlet.http.HttpServlet
+import javax.servlet.http.HttpServletRequest
+import javax.servlet.http.HttpServletResponse
+import kotlin.coroutines.CoroutineContext
 
 /**
  * A base class for servlet engine implementations
@@ -131,21 +135,11 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
                 response.sendErrorIfNotCommitted("")
             } finally {
                 try {
-                    withContext(NonCancellable) {
-                        call.response.awaitResponseWriter()
-                    }
-                } catch (cause: Throwable) {
-                    ensureActive()
-                    application.log.error("Failed to await servlet response writer", cause)
-                }
-
-                try {
                     asyncContext.complete()
                 } catch (alreadyCompleted: IllegalStateException) {
-                    application.log.debug(
-                        "AsyncContext is already completed due to previous I/O error",
-                        alreadyCompleted
-                    )
+                    application.log.debug(alreadyCompleted) {
+                        "AsyncContext is already completed due to previous I/O error"
+                    }
                 }
             }
         }
