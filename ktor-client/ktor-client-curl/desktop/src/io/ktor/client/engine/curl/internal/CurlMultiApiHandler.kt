@@ -437,8 +437,9 @@ internal class CurlMultiApiHandler : Closeable {
         completionHandler: CompletableDeferred<Unit>
     ) {
         val easyHandle = websocket.easyHandle
-        if (easyHandle !in activeHandles) {
-            completionHandler.complete(Unit) // The connection is already gone
+        // The connection may be gone, and its handle address may now belong to a new request.
+        if (activeHandles[easyHandle]?.responseWrapper?.get() !== websocket) {
+            completionHandler.complete(Unit)
             return
         }
         if (easyHandle in pendingWebSocketSends) {
@@ -466,7 +467,6 @@ internal class CurlMultiApiHandler : Closeable {
             pending.completionHandler.complete(Unit)
         } catch (cause: Throwable) {
             removeEasyHandle(easyHandle, cause)
-            pending.completionHandler.completeExceptionally(cause)
         }
     }
 
