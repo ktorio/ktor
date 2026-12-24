@@ -488,10 +488,6 @@ internal class CurlMultiApiHandler : Closeable {
                 val offset = pending.offset
                 val bufferStart = if (data.isNotEmpty()) pinned.addressOf(offset) else null
                 val remaining = if (data.isNotEmpty()) data.size - offset else 0
-
-                val isContinuation = pending.offset > 0
-                val flags = if (isContinuation) pending.flags or CURLWS_OFFSET else pending.flags
-                val flagSize = if (isContinuation) 0 else data.size.convert<Long>()
                 sent.value = 0u
 
                 val status = curl_ws_send(
@@ -499,8 +495,8 @@ internal class CurlMultiApiHandler : Closeable {
                     buffer_arg = bufferStart,
                     buflen = remaining.convert(),
                     sent = sent.ptr,
-                    fragsize = flagSize,
-                    flags = flags.convert(),
+                    fragsize = 0,
+                    flags = pending.flags.convert(),
                 )
 
                 pending.offset += sent.value.toInt()
