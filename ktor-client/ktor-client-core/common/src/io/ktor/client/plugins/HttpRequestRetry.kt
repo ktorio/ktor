@@ -384,7 +384,10 @@ public val HttpRequestRetry: ClientPlugin<HttpRequestRetryConfig> = createClient
             } catch (cause: Throwable) {
                 attemptJob.completeExceptionally(cause)
                 currentCoroutineContext().ensureActive()
-                if (!request.executionContext.isActive) throw cause
+                if (!request.executionContext.isActive) {
+                    if (request.executionContext.isCancelled) request.executionContext.ensureActive()
+                    throw cause
+                }
                 if (!shouldRetryOnException(retryCount, maxRetries, shouldRetryOnException, subRequest, cause)) {
                     throw cause
                 }
