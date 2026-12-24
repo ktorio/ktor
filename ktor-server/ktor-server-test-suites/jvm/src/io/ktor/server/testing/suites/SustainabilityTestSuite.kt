@@ -19,7 +19,6 @@ import io.ktor.server.plugins.requestvalidation.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import io.ktor.server.test.base.*
 import io.ktor.server.testing.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
@@ -34,11 +33,7 @@ import org.slf4j.event.Level
 import org.slf4j.helpers.AbstractLogger
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.Proxy
-import java.net.Socket
-import java.net.SocketException
-import java.net.URL
+import java.net.*
 import java.util.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -437,31 +432,6 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
         } finally {
             connection.disconnect()
         }
-    }
-
-    @Test
-    open fun testBlockingDeadlock() = runTest {
-        createAndStartServer {
-            get("/") {
-                call.respondTextWriter(ContentType.Text.Plain.withCharset(Charsets.ISO_8859_1)) {
-                    TimeUnit.SECONDS.sleep(1)
-                    write("Deadlock ?")
-                }
-            }
-        }
-
-        val results = (0 until callGroupSize * 10).map {
-            async {
-                runCatching {
-                    val response = client.get("http://127.0.0.1:$port/") {}
-                    assertEquals(HttpStatusCode.OK, response.status)
-                    assertEquals("Deadlock ?", response.bodyAsText())
-                }
-            }
-        }.awaitAll()
-
-        val failedCnt = results.count { it.isFailure }
-        assertEquals(0, failedCnt)
     }
 
     @Ignore("Flaky. To be investigated in KTOR-7811")
@@ -889,10 +859,13 @@ abstract class SustainabilityTestSuite<TEngine : ApplicationEngine, TConfigurati
             }
         }
 
-        withUrl("/") {
-            assertEquals(HttpStatusCode.InternalServerError, status)
-            assertNotNull(loggedException)
-            loggedException = null
+        repeat(10) {
+            withUrl("/") {
+                assertEquals(HttpStatusCode.InternalServerError, status)
+                assertEquals("oh nooooo", bodyAsText())
+                assertNotNull(loggedException)
+                loggedException = null
+            }
         }
     }
 

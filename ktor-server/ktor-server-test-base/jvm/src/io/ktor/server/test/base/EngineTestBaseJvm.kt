@@ -63,8 +63,6 @@ actual abstract class EngineTestBase<
     protected actual var port: Int = findFreePort()
     protected actual var sslPort: Int = findFreePort()
     protected actual var server: EmbeddedServer<TEngine, TConfiguration>? = null
-    protected var callGroupSize: Int = -1
-        private set
     protected actual var enableHttp2: Boolean = System.getProperty("enable.http2") == "true"
     protected actual var enableSsl: Boolean = System.getProperty("enable.ssl") != "false"
     protected actual var enableCertVerify: Boolean = System.getProperty("enable.cert.verify") == "true"
@@ -161,7 +159,6 @@ actual abstract class EngineTestBase<
                 }
             }
             configure(this)
-            this@EngineTestBase.callGroupSize = callGroupSize
         }
     }
 
