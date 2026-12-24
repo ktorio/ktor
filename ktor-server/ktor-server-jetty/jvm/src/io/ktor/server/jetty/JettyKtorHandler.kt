@@ -8,17 +8,19 @@ import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.util.cio.*
+import io.ktor.util.logging.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
-import org.eclipse.jetty.server.*
-import org.eclipse.jetty.server.handler.*
+import org.eclipse.jetty.server.Request
+import org.eclipse.jetty.server.handler.AbstractHandler
 import java.util.concurrent.*
 import java.util.concurrent.CancellationException
-import java.util.concurrent.atomic.*
-import javax.servlet.*
-import javax.servlet.http.*
-import kotlin.coroutines.*
+import java.util.concurrent.atomic.AtomicLong
+import javax.servlet.MultipartConfigElement
+import javax.servlet.http.HttpServletRequest
+import javax.servlet.http.HttpServletResponse
+import kotlin.coroutines.CoroutineContext
 
 private val JettyCallHandlerCoroutineName = CoroutineName("jetty-call-handler")
 
@@ -104,7 +106,10 @@ internal class JettyKtorHandler(
                 } finally {
                     try {
                         request.asyncContext?.complete()
-                    } catch (_: IllegalStateException) {
+                    } catch (alreadyCompleted: IllegalStateException) {
+                        environment.log.debug(alreadyCompleted) {
+                            "AsyncContext is already completed due to previous I/O error"
+                        }
                     }
                 }
             }

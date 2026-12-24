@@ -8,6 +8,7 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.util.*
 import io.ktor.util.cio.*
+import io.ktor.util.logging.debug
 import io.ktor.util.pipeline.*
 import jakarta.servlet.*
 import jakarta.servlet.http.*
@@ -136,21 +137,11 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
                 response.sendErrorIfNotCommitted(cause.message)
             } finally {
                 try {
-                    withContext(NonCancellable) {
-                        call.response.awaitResponseWriter()
-                    }
-                } catch (cause: Throwable) {
-                    ensureActive()
-                    application.log.error("Failed to await servlet response writer", cause)
-                }
-
-                try {
                     asyncContext.complete()
                 } catch (alreadyCompleted: IllegalStateException) {
-                    application.log.debug(
-                        "AsyncContext is already completed due to previous I/O error",
-                        alreadyCompleted
-                    )
+                    application.log.debug(alreadyCompleted) {
+                        "AsyncContext is already completed due to previous I/O error"
+                    }
                 }
             }
         }

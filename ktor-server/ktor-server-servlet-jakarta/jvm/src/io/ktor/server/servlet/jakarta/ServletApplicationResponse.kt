@@ -11,10 +11,11 @@ import io.ktor.server.engine.*
 import io.ktor.server.response.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
-import jakarta.servlet.http.*
-import kotlinx.coroutines.CancellationException
+import jakarta.servlet.http.HttpServletResponse
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 public abstract class ServletApplicationResponse(
     call: PipelineCall,
@@ -62,6 +63,16 @@ public abstract class ServletApplicationResponse(
                 currentCoroutineContext().ensureActive()
             }
             join()
+        }
+    }
+
+    override suspend fun respondOutgoingContent(content: OutgoingContent) {
+        try {
+            super.respondOutgoingContent(content)
+        } finally {
+            withContext(NonCancellable) {
+                awaitResponseWriter()
+            }
         }
     }
 
