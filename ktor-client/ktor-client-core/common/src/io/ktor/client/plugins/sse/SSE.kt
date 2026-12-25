@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.plugins.sse
@@ -90,16 +90,16 @@ public val SSE: ClientPlugin<SSEConfig> = createClientPlugin(
     val bufferPolicy = pluginConfig.bufferPolicy
 
     on(AfterRender) { request, content ->
-        if (getAttributeValue(request, sseRequestAttr) != true) {
+        if (request.attributes.getOrNull(sseRequestAttr) != true) {
             return@on content
         }
         LOGGER.trace { "Sending SSE request to ${request.url}" }
         request.setCapability(SSECapability, Unit)
 
-        val localReconnectionTime = getAttributeValue(request, reconnectionTimeAttr)
-        val localShowCommentEvents = getAttributeValue(request, showCommentEventsAttr)
-        val localShowRetryEvents = getAttributeValue(request, showRetryEventsAttr)
-        val localSseBufferPolicy = getAttributeValue(request, sseBufferPolicyAttr)
+        val localReconnectionTime = request.attributes.getOrNull(reconnectionTimeAttr)
+        val localShowCommentEvents = request.attributes.getOrNull(showCommentEventsAttr)
+        val localShowRetryEvents = request.attributes.getOrNull(showRetryEventsAttr)
+        val localSseBufferPolicy = request.attributes.getOrNull(sseBufferPolicyAttr)
 
         request.attributes.put(ResponseAdapterAttributeKey, SSEClientResponseAdapter())
         request.attributes.put(SSEClientForReconnectionAttr, client)
@@ -166,10 +166,6 @@ public class SSEClientException(
     public override val cause: Throwable? = null,
     public override val message: String? = null
 ) : IllegalStateException()
-
-private fun <T : Any> getAttributeValue(request: HttpRequestBuilder, attributeKey: AttributeKey<T>): T? {
-    return request.attributes.getOrNull(attributeKey)
-}
 
 private object AfterRender : ClientHook<suspend (HttpRequestBuilder, OutgoingContent) -> OutgoingContent> {
     override fun install(
