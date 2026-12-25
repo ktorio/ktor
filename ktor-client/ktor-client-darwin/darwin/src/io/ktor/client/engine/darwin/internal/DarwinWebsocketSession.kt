@@ -31,7 +31,7 @@ import kotlin.coroutines.resumeWithException
 
 @OptIn(InternalAPI::class, UnsafeNumber::class, ExperimentalForeignApi::class)
 internal class DarwinWebsocketSession(
-    callContext: CoroutineContext,
+    private val callContext: CoroutineContext,
     private val task: NSURLSessionWebSocketTask,
     channelsConfig: WebSocketChannelsConfig,
     private val requestData: HttpRequestData,
@@ -198,7 +198,7 @@ internal class DarwinWebsocketSession(
             headers,
             HttpProtocolVersion.HTTP_1_1,
             this,
-            coroutineContext
+            callContext
         )
         this.response.complete(response)
     }
@@ -220,7 +220,7 @@ internal class DarwinWebsocketSession(
                 nsResponse.readHeaders(requestData.method, requestData.attributes),
                 HttpProtocolVersion.HTTP_1_1,
                 ByteReadChannel.Empty,
-                coroutineContext
+                callContext
             )
             this.response.complete(response)
             socketJob.complete()

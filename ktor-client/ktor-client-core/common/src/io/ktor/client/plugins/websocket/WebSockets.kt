@@ -16,6 +16,7 @@ import io.ktor.util.*
 import io.ktor.util.logging.*
 import io.ktor.utils.io.*
 import io.ktor.websocket.*
+import kotlinx.coroutines.Job
 import kotlin.coroutines.cancellation.CancellationException
 
 private val REQUEST_EXTENSIONS_KEY = AttributeKey<List<WebSocketExtension<*>>>("Websocket extensions")
@@ -30,6 +31,11 @@ internal const val DEFAULT_MAX_FRAME_SIZE: Long = Int.MAX_VALUE.toLong()
 // Marks a call whose failed-handshake response has already been captured, so reading that
 // response's body (via WebSocketHandshakeException.response) doesn't re-enter the handshake handling below.
 private val FAILED_HANDSHAKE_RESPONSE_KEY = AttributeKey<Unit>("WebSocketFailedHandshakeResponse")
+
+/**
+ * The supervisor job that owns the WebSocket session: the parent of the HTTP call and the [DefaultWebSocketSession].
+ */
+internal val WebSocketSupervisorKey = AttributeKey<Job>("WebSocketSupervisor")
 
 /**
  * Indicates if a client engine supports WebSockets.
@@ -110,11 +116,12 @@ public class WebSockets internal constructor(
         context.header(HttpHeaders.SecWebSocketExtensions, headerValue)
     }
 
-    internal fun convertSessionToDefault(session: WebSocketSession): DefaultWebSocketSession {
+    @OptIn(InternalAPI::class)
+    internal fun convertSessionToDefault(session: WebSocketSession, parent: Job?): DefaultWebSocketSession {
         if (session is DefaultWebSocketSession) return session
 
         val timeoutMillis = (pingIntervalMillis * 2)
-        return DefaultWebSocketSession(session, pingIntervalMillis, timeoutMillis, channelsConfig).also {
+        return DefaultWebSocketSession(session, pingIntervalMillis, timeoutMillis, channelsConfig, parent).also {
             if (maxFrameSize != DEFAULT_MAX_FRAME_SIZE) {
                 it.maxFrameSize = maxFrameSize
             }
@@ -282,7 +289,8 @@ public class WebSockets internal constructor(
 
                 val clientSession: ClientWebSocketSession = when (info.type) {
                     DefaultClientWebSocketSession::class -> {
-                        val defaultSession = plugin.convertSessionToDefault(session)
+                        val parent = context.attributes.getOrNull(WebSocketSupervisorKey)
+                        val defaultSession = plugin.convertSessionToDefault(session, parent)
                         val clientSession = DefaultClientWebSocketSession(context, defaultSession)
 
                         val negotiated = if (extensionsSupported) {
