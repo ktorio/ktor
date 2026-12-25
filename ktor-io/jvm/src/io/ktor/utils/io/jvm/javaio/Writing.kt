@@ -21,10 +21,11 @@ import java.io.OutputStream
 public suspend fun ByteReadChannel.copyTo(out: OutputStream, limit: Long = Long.MAX_VALUE): Long {
     require(limit >= 0) { "Limit shouldn't be negative: $limit" }
     var result = 0L
-    while (!isClosedForRead) {
+    while (result < limit && !isClosedForRead) {
         if (readBuffer.exhausted()) awaitContent()
-        result += readBuffer.buffer.size
-        readBuffer.buffer.readTo(out)
+        val count = minOf(limit - result, readBuffer.buffer.size)
+        readBuffer.buffer.readTo(out, count)
+        result += count
     }
 
     return result
