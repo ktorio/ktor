@@ -119,6 +119,33 @@ class NettyReadRequestTimeoutTest :
             assertTrue(reader.isClosedForRead)
         }
 
+    @Test
+    fun `connection is closed when request headers are incomplete`() =
+        requestTimeoutTest(timeout = 1) { writer, reader ->
+            writer.writeStringUtf8("GET /echo HTTP/1.1\r\nHost: $TEST_SERVER_HOST\r\n")
+            writer.flush()
+
+            assertClosedWithoutResponse(reader)
+        }
+
+    @Test
+    fun `connection is closed when headers of the next request are incomplete`() =
+        requestTimeoutTest(timeout = 1) { writer, reader ->
+            performAndCheckSuccessRequest("/echo", writer, reader)
+
+            writer.writeStringUtf8("GET /echo HTTP/1.1\r\n")
+            writer.flush()
+
+            assertClosedWithoutResponse(reader)
+        }
+
+    private suspend fun assertClosedWithoutResponse(reader: ByteReadChannel) {
+        val response = withTimeout(5000.milliseconds) {
+            reader.readRemaining().readText()
+        }
+        assertEquals("", response)
+    }
+
     private suspend fun HttpClient.performAndCheckRequestWithTimeout() {
         get {
             url(host = TEST_SERVER_HOST, path = "/echo", port = this@NettyReadRequestTimeoutTest.port)
