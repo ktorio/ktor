@@ -497,7 +497,7 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
     }
 
     @Test
-    open fun `absolute-form request target`() = runTest {
+    fun `absolute-form request target`() = runTest {
         createAndStartServer {
             get("{path...}") {
                 call.respondText("${call.request.uri} ${call.request.path()} ${call.request.queryParameters["q"]}")
@@ -523,7 +523,7 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
     }
 
     @Test
-    open fun `absolute-form request target takes precedence over Host header`() = runTest {
+    fun `absolute-form request target takes precedence over Host header`() = runTest {
         createAndStartServer {
             get("/") {
                 call.respondText("host=${call.request.host()} port=${call.request.port()}")

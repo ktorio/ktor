@@ -95,21 +95,15 @@ internal class NettyConnectionPoint(
 private class RequestTarget(val uri: String, val authority: String?)
 
 private fun parseRequestTarget(target: String): RequestTarget {
-    val isAbsoluteForm = !target.startsWith('/') &&
-        (target.startsWith("http://", ignoreCase = true) || target.startsWith("https://", ignoreCase = true))
+    val isAbsoluteForm = target.startsWith("http://", ignoreCase = true) ||
+        target.startsWith("https://", ignoreCase = true)
     if (!isAbsoluteForm) return RequestTarget(target, authority = null)
 
-    val authorityStart = target.indexOf("://") + 3
-    val authorityEnd = target.indexOfAny(charArrayOf('/', '?'), authorityStart).let {
-        if (it ==
-            -1
-        ) {
-            target.length
-        } else {
-            it
-        }
-    }
-    val authority = target.substring(authorityStart, authorityEnd).substringAfterLast('@')
-    val uri = target.substring(authorityEnd)
-    return RequestTarget(if (uri.startsWith('/')) uri else "/$uri", authority.ifEmpty { null })
+    val authorityAndUri = target.substringAfter("://")
+    val authority = authorityAndUri.substringBefore('/').substringBefore('?')
+    val uri = authorityAndUri.removePrefix(authority)
+    return RequestTarget(
+        uri = if (uri.startsWith('/')) uri else "/$uri",
+        authority = authority.substringAfterLast('@').ifEmpty { null }
+    )
 }
