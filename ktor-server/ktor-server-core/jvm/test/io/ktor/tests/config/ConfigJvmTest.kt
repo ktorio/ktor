@@ -65,6 +65,20 @@ class ConfigJvmTest {
         assertEquals(RootConfig(host = "127.0.0.1", port = 9000), config)
     }
 
+    @Test
+    fun `existing file without suitable loader is reported`() {
+        val path = Files.createTempFile("ConfigJvmTest", "my.config.toml").absolutePathString()
+
+        val exception = assertFailsWith<ApplicationConfigurationException> { ConfigLoader.load(path) }
+        assertContains(exception.message!!, "No config loader found for '$path'")
+        assertContains(exception.message!!, "HoconConfigLoader")
+    }
+
+    @Test
+    fun `missing file results in empty config`() {
+        assertEquals(emptySet(), ConfigLoader.load("missing.config.yaml").keys())
+    }
+
     @Serializable
     data class RootConfig(
         val host: String,

@@ -8,6 +8,8 @@ import io.ktor.util.logging.*
 
 internal expect val CONFIG_PATH: List<String>
 
+internal expect fun configExists(path: String): Boolean
+
 private val logger = KtorSimpleLogger("io.ktor.server.config.ConfigLoader")
 
 /**
@@ -51,6 +53,8 @@ public interface ConfigLoader {
          * Find and load a configuration file to [ApplicationConfig].
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.config.ConfigLoader.Companion.load)
+         *
+         * @throws ApplicationConfigurationException if [path] exists, but none of the [configLoaders] can load it.
          */
         public fun load(path: String? = null): ApplicationConfig {
             if (path == null) {
@@ -66,6 +70,13 @@ public interface ConfigLoader {
                     logger.debug("Configuration loaded successfully using ${loader::class.simpleName} from path: $path")
                     return config
                 }
+            }
+
+            if (path != null && configExists(path)) {
+                throw ApplicationConfigurationException(
+                    "No config loader found for '$path'. " +
+                        "Available loaders: ${configLoaders.map { it::class.simpleName }}"
+                )
             }
 
             logger.debug("No configuration found, using empty MapApplicationConfig")
