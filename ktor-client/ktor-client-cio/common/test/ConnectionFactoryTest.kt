@@ -35,11 +35,11 @@ class ConnectionFactoryTest {
         withServerSocket { socket0 ->
             withServerSocket { socket1 ->
                 withServerSocket { socket2 ->
-                    sockets += connectionFactory.connect(socket0.localAddress as InetSocketAddress)
-                    sockets += connectionFactory.connect(socket1.localAddress as InetSocketAddress)
+                    sockets += connectionFactory.acquireAndConnect(socket0.localAddress as InetSocketAddress)
+                    sockets += connectionFactory.acquireAndConnect(socket1.localAddress as InetSocketAddress)
 
                     assertTimeout {
-                        sockets += connectionFactory.connect(socket2.localAddress as InetSocketAddress)
+                        sockets += connectionFactory.acquireAndConnect(socket2.localAddress as InetSocketAddress)
                     }
                 }
             }
@@ -59,14 +59,14 @@ class ConnectionFactoryTest {
         withServerSocket { socket0 ->
 
             withServerSocket { socket1 ->
-                sockets += connectionFactory.connect(socket0.localAddress as InetSocketAddress)
+                sockets += connectionFactory.acquireAndConnect(socket0.localAddress as InetSocketAddress)
                 assertTimeout {
-                    sockets += connectionFactory.connect(socket0.localAddress as InetSocketAddress)
+                    sockets += connectionFactory.acquireAndConnect(socket0.localAddress as InetSocketAddress)
                 }
 
-                sockets += connectionFactory.connect(socket1.localAddress as InetSocketAddress)
+                sockets += connectionFactory.acquireAndConnect(socket1.localAddress as InetSocketAddress)
                 assertTimeout {
-                    sockets += connectionFactory.connect(socket1.localAddress as InetSocketAddress)
+                    sockets += connectionFactory.acquireAndConnect(socket1.localAddress as InetSocketAddress)
                 }
             }
         }
@@ -84,18 +84,23 @@ class ConnectionFactoryTest {
         val sockets = mutableListOf<Socket>()
         withServerSocket { socket0 ->
             withServerSocket { socket1 ->
-                sockets += connectionFactory.connect(socket0.localAddress as InetSocketAddress)
+                sockets += connectionFactory.acquireAndConnect(socket0.localAddress as InetSocketAddress)
 
                 // Release the `limit` semaphore when it fails to acquire the address semaphore.
                 assertTimeout {
-                    sockets += connectionFactory.connect(socket0.localAddress as InetSocketAddress)
+                    sockets += connectionFactory.acquireAndConnect(socket0.localAddress as InetSocketAddress)
                 }
 
-                sockets += connectionFactory.connect(socket1.localAddress as InetSocketAddress)
+                sockets += connectionFactory.acquireAndConnect(socket1.localAddress as InetSocketAddress)
             }
         }
 
         sockets.forEach { it.close() }
+    }
+
+    private suspend fun ConnectionFactory.acquireAndConnect(address: InetSocketAddress): Socket {
+        acquire(address)
+        return connect(address)
     }
 
     private suspend fun assertTimeout(timeoutMillis: Long = 500, block: suspend () -> Unit) {
