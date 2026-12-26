@@ -36,12 +36,14 @@ internal class CIOApplicationRequest(
         parseQueryString(uri, startIndex = queryStartIndex + 1, decode = false)
     }
 
+    private val target = parseRequestTarget(request.uri.toString())
+
     override val local: RequestConnectionPoint = CIOConnectionPoint(
         remoteAddress,
         localAddress,
         request.version.toString(),
-        request.uri.toString(),
-        request.headers[HttpHeaders.Host]?.toString(),
+        target.uri,
+        target.authority ?: request.headers[HttpHeaders.Host]?.toString(),
         HttpMethod.parse(request.method.value)
     )
 
@@ -104,4 +106,24 @@ internal class CIOConnectionPoint(
     override fun toString(): String =
         "CIOConnectionPoint(uri=$uri, method=$method, version=$version, localAddress=$localAddress, " +
             "localPort=$localPort, remoteAddress=$remoteAddress, remotePort=$remotePort)"
+}
+
+/**
+ * A request target split into [uri] (path and query) and [authority], which is present only in absolute-form,
+ * e.g. `http://host:8080/path?a=b`. The authority takes precedence over the `Host` header (RFC 9112, section 3.2.2).
+ */
+private class RequestTarget(val uri: String, val authority: String?)
+
+private fun parseRequestTarget(target: String): RequestTarget {
+    val isAbsoluteForm = target.startsWith("http://", ignoreCase = true) ||
+        target.startsWith("https://", ignoreCase = true)
+    if (!isAbsoluteForm) return RequestTarget(target, authority = null)
+
+    val authorityAndUri = target.substringAfter("://")
+    val authority = authorityAndUri.substringBefore('/').substringBefore('?')
+    val uri = authorityAndUri.removePrefix(authority)
+    return RequestTarget(
+        uri = if (uri.startsWith('/')) uri else "/$uri",
+        authority = authority.substringAfterLast('@').ifEmpty { null }
+    )
 }
