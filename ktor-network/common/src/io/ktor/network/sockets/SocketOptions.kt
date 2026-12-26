@@ -137,6 +137,8 @@ public sealed class SocketOptions(
         }
 
         internal fun udp(): UDPSocketOptions {
+            if (this is UDPSocketOptions) return copy()
+
             return UDPSocketOptions(HashMap(customOptions)).apply {
                 copyCommon(this@PeerSocketOptions)
             }
@@ -149,8 +151,9 @@ public sealed class SocketOptions(
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.network.sockets.SocketOptions.UDPSocketOptions)
      */
     public class UDPSocketOptions internal constructor(
-        customOptions: MutableMap<Any, Any?>
+        customOptions: MutableMap<Any, Any?>,
     ) : PeerSocketOptions(customOptions) {
+        internal var receiveMode: DatagramReceiveMode = DatagramReceiveMode.CHANNEL
 
         /**
          * SO_BROADCAST socket option
@@ -163,6 +166,7 @@ public sealed class SocketOptions(
             super.copyCommon(from)
             if (from is UDPSocketOptions) {
                 broadcast = from.broadcast
+                receiveMode = from.receiveMode
             }
         }
 
