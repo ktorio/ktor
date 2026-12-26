@@ -171,6 +171,38 @@ class CSRFTest {
     }
 
     @Test
+    fun skipWhen() = testApplication {
+        configureCSRF {
+            originMatchesHost()
+            skipWhen { it.request.cookies["SESSION"] == null }
+            skipWhen { it.request.headers["X-Skip"] == "1" }
+        }
+
+        assertEquals(200, client.post("/csrf").status.value)
+
+        client.post("/csrf") {
+            cookie("SESSION", "1")
+        }.let { response ->
+            assertEquals(400, response.status.value)
+            assertEquals("Cross-site request validation failed; missing \"Origin\" header", response.bodyAsText())
+        }
+
+        client.post("/csrf") {
+            cookie("SESSION", "1")
+            bearerAuth("token")
+        }.let { response ->
+            assertEquals(400, response.status.value)
+        }
+
+        client.post("/csrf") {
+            cookie("SESSION", "1")
+            header("X-Skip", "1")
+        }.let { response ->
+            assertEquals(200, response.status.value)
+        }
+    }
+
+    @Test
     fun onFailureDefaultResponse() = testApplication {
         var errorMessageVariable = ""
 
