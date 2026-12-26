@@ -4,32 +4,31 @@
 
 package io.ktor.client.engine.curl.internal
 
-import io.ktor.util.Attributes
-import io.ktor.utils.io.ByteReadChannel
+import io.ktor.util.*
+import io.ktor.utils.io.*
+import io.ktor.websocket.*
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import libcurl.CURLWS_BINARY
 import libcurl.curl_slist_append
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
-import kotlin.test.Test
-import kotlin.test.assertNotSame
-import kotlin.test.assertNull
-import kotlin.test.assertSame
+import kotlin.test.*
 
+@OptIn(ExperimentalForeignApi::class)
 internal class CurlMultiApiHandlerTest {
 
     @OptIn(ExperimentalNativeApi::class, NativeRuntimeApi::class)
     @Test
     fun `cancelling a request releases its stable response data`() {
-        val handler = CurlMultiApiHandler()
-        try {
+        CurlMultiApiHandler().use { handler ->
             val requestReference = scheduleAndCancel(handler)
 
             repeat(10) {
@@ -38,16 +37,12 @@ internal class CurlMultiApiHandlerTest {
             }
 
             assertNull(requestReference.get())
-        } finally {
-            handler.close()
         }
     }
 
-    @OptIn(ExperimentalForeignApi::class)
     @Test
     fun `cancellation for a previous request with the same handle is ignored`() {
-        val handler = CurlMultiApiHandler()
-        try {
+        CurlMultiApiHandler().use { handler ->
             val response = CompletableDeferred<CurlSuccess>()
             val easyHandle = handler.scheduleRequest(testRequest(), response)
             val staleCause = CancellationException("Stale cancellation")
@@ -60,12 +55,25 @@ internal class CurlMultiApiHandlerTest {
             }
 
             assertNotSame(staleCause, completionCause)
-        } finally {
-            handler.close()
         }
     }
 
-    @OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class)
+    @Test
+    fun `frame for a previous websocket with the same handle is ignored`() {
+        CurlMultiApiHandler().use { handler ->
+            val response = CompletableDeferred<CurlSuccess>()
+            val easyHandle = handler.scheduleRequest(testRequest(), response)
+            val staleWebsocket = CurlWebSocketResponseBody(easyHandle, ChannelConfig.UNLIMITED, Long.MAX_VALUE)
+            val sendCompletion = CompletableDeferred<Unit>()
+
+            handler.sendWebSocketFrame(staleWebsocket, CURLWS_BINARY, ByteArray(1), sendCompletion)
+
+            assertTrue(sendCompletion.isCompleted)
+            assertFalse(response.isCompleted)
+        }
+    }
+
+    @OptIn(ExperimentalNativeApi::class)
     private fun scheduleAndCancel(handler: CurlMultiApiHandler): WeakReference<CurlRequestData> {
         val request = testRequest()
         val requestReference = WeakReference(request)
