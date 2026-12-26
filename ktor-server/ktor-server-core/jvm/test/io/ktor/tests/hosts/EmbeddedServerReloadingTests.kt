@@ -115,6 +115,22 @@ class EmbeddedServerReloadingTests {
     }
 
     @Test
+    fun `missing module parameter is reported when its type name contains Application`() {
+        val environment = applicationEnvironment {
+            config = MapApplicationConfig().apply {
+                put("ktor.application.modules", listOf(Application::moduleWithApplicationSettings.fqName))
+            }
+        }
+        val props = serverConfig(environment) {
+            developmentMode = false
+        }
+        val server = EmbeddedServer(props, DummyEngineFactory)
+
+        val exception = assertFailsWith<IllegalArgumentException> { server.start() }
+        assertContains(exception.message!!, "Failed to inject parameter `settings: ")
+    }
+
+    @Test
     fun `companion object extension function as module function`() {
         val environment = applicationEnvironment {
             config = HoconApplicationConfig(
@@ -883,6 +899,11 @@ class EmbeddedServerReloadingTests {
 
 // some weirdness with the compiler ignores default in expect
 fun EmbeddedServer<*, *>.start() = start(wait = false)
+
+class ApplicationSettings
+
+fun Application.moduleWithApplicationSettings(settings: ApplicationSettings) {
+}
 
 fun Application.topLevelExtensionFunction() {
     attributes.put(EmbeddedServerReloadingTests.TestKey, "topLevelExtensionFunction")
