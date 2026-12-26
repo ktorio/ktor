@@ -218,7 +218,7 @@ internal class NettyHttp1Handler(
                         "Request read timed out, closing connection to {}",
                         context.channel().remoteAddress()
                     )
-                    context.close()
+                    responseWriter.closeAfterPendingResponses()
                     return
                 }
                 context.respond408RequestTimeoutHttp1(activeCalls)

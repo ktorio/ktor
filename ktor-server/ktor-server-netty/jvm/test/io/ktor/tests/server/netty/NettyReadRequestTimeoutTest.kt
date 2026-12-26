@@ -31,6 +31,7 @@ class NettyReadRequestTimeoutTest :
         private const val SUCCESS_RESPONSE = "HTTP/1.1 200 OK"
         private const val REQUEST_TIMEOUT_RESPONSE = "HTTP/1.1 408 Request Timeout"
         private const val BODY = "Hello world"
+        private const val LARGE_BODY_SIZE = 32 * 1024 * 1024
     }
 
     private fun getServer(timeout: Int?) = embeddedServer(
@@ -39,6 +40,9 @@ class NettyReadRequestTimeoutTest :
             routing {
                 get("/echo") {
                     call.respondText(call.receiveText())
+                }
+                get("/large") {
+                    call.respondBytes(ByteArray(LARGE_BODY_SIZE))
                 }
             }
         },
@@ -137,6 +141,18 @@ class NettyReadRequestTimeoutTest :
             writer.flush()
 
             assertClosedWithoutResponse(reader)
+        }
+
+    @Test
+    fun `pending response is fully written before connection is closed`() =
+        requestTimeoutTest(timeout = 1) { writer, reader ->
+            writer.writeStringUtf8("GET /large HTTP/1.1\r\nHost: $TEST_SERVER_HOST\r\n\r\n")
+            writer.flush()
+
+            // Let the read timeout expire while the response is still being sent
+            delay(2000.milliseconds)
+            val received = withTimeout(10_000.milliseconds) { reader.discard() }
+            assertTrue(received > LARGE_BODY_SIZE, "Response is truncated: received $received bytes")
         }
 
     private suspend fun assertClosedWithoutResponse(reader: ByteReadChannel) {
