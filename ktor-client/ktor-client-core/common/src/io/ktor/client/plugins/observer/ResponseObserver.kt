@@ -9,12 +9,12 @@ import io.ktor.client.call.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.api.*
 import io.ktor.client.statement.*
+import io.ktor.client.utils.*
 import io.ktor.util.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.CoroutineContext
 
 /**
  * [ResponseObserver] callback.
@@ -66,7 +66,7 @@ public val ResponseObserver: ClientPlugin<ResponseObserverConfig> = createClient
         if (filter?.invoke(response.call) == false) return@on
 
         if (response.isSaved) {
-            withContext(getResponseObserverContext()) {
+            withContext(currentMDCContext()) {
                 runCatching { responseHandler(response) }
             }
             proceedWith(response)
@@ -79,7 +79,7 @@ public val ResponseObserver: ClientPlugin<ResponseObserverConfig> = createClient
         val sideResponse = response.call.replaceResponse { loggingContent }.response
 
         // Launch responseHandler in parallel as we don't want to wait for its finish for streaming responses
-        client.launch(getResponseObserverContext()) {
+        client.launch(currentMDCContext()) {
             runCatching { responseHandler(sideResponse) }
             runCatching { sideResponse.rawContent.discard() }
         }
@@ -100,8 +100,6 @@ private object AfterReceiveHook : ClientHook<suspend AfterReceiveHook.Context.(H
         }
     }
 }
-
-internal expect suspend fun getResponseObserverContext(): CoroutineContext
 
 /**
  * Install [ResponseObserver] plugin in client.
