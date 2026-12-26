@@ -168,6 +168,54 @@ class CIORequestTest : TestWithKtor() {
     }
 
     @Test
+    fun `connect timeout doesn't include waiting for a connection permit`() = testWithEngine(CIO) {
+        config {
+            defaultRequest { port = serverPort }
+            engine {
+                maxConnectionsCount = 1
+                endpoint {
+                    connectTimeout = 500
+                }
+            }
+        }
+
+        test { client ->
+            val responses = coroutineScope {
+                List(2) { async { client.get("/delay").bodyAsText() } }.awaitAll()
+            }
+            assertEquals(listOf("OK", "OK"), responses)
+        }
+    }
+
+    @Test
+    fun `engine request timeout includes waiting for a connection permit`() = testWithEngine(CIO) {
+        config {
+            defaultRequest { port = serverPort }
+            install(HttpTimeout)
+            engine {
+                maxConnectionsCount = 1
+                requestTimeout = 500
+            }
+        }
+
+        test { client ->
+            coroutineScope {
+                val firstRequest = async {
+                    client.get("/pipeline?request=first") {
+                        timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+                    }.bodyAsText()
+                }
+                firstPipelineRequestReceived.await()
+
+                assertFailsWith<HttpRequestTimeoutException> { client.get("/echo") }
+
+                secondPipelineRequestReceived.complete(Unit)
+                assertEquals("OK", firstRequest.await())
+            }
+        }
+    }
+
+    @Test
     @Ignore
     fun testTimeoutPriority() {
         testWithEngine(CIO) {
