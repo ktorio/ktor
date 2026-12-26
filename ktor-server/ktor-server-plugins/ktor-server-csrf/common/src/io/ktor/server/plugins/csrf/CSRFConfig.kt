@@ -65,17 +65,14 @@ public class CSRFConfig {
     }
 
     /**
-     * Skips the CSRF checks for a call if the given [predicate] returns `true`.
-     * If there are several predicates, it is enough for one of them to return `true`.
+     * Skips the checks for calls that match the [predicate], or any of them if there are several.
      *
-     * Only skip calls that the browser can't authenticate automatically, for example, calls without a session cookie:
+     * The predicate runs before authentication. Prefer checking that there is no session cookie to checking for
+     * an `Authorization` header, because a call with the header may still be authenticated by the cookie:
      *
      * ```kotlin
      * skipWhen { call -> call.request.cookies["SESSION"] == null }
      * ```
-     *
-     * The predicate runs before route authentication, so the principal is not available yet. Don't rely only on
-     * the presence of an `Authorization` header, because the call may still be authenticated by a cookie.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.csrf.CSRFConfig.skipWhen)
      *
