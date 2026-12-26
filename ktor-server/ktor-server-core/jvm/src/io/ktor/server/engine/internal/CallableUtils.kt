@@ -15,6 +15,8 @@ import kotlin.reflect.full.functions
 import kotlin.reflect.jvm.javaType
 import kotlin.reflect.jvm.kotlinFunction
 
+private val ApplicationTypeNames = setOf(ApplicationClassInstance.name, ApplicationEnvironmentClassInstance.name)
+
 internal suspend fun executeModuleFunction(
     classLoader: ClassLoader,
     fqName: String,
@@ -122,7 +124,7 @@ private suspend fun <R> callFunctionWithInjection(
                     parameter.type.isMarkedNullable -> null
 
                     // This check should go last
-                    parameter.type.toString().contains("Application") -> {
+                    parameter.type.javaType.typeName in ApplicationTypeNames -> {
                         // It is possible that type is okay, but classloader is not
                         val classLoader = (parameter.type.javaType as? Class<*>)?.classLoader
                         throw IllegalArgumentException(
