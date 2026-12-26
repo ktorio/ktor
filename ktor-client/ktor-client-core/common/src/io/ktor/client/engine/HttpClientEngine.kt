@@ -210,11 +210,11 @@ public fun <T : HttpClientEngineConfig> HttpClientEngineFactory<T>.config(
 /**
  * Creates a call context with the specified [parentJob] to be used during call execution in the engine. Call context
  * inherits [coroutineContext], but overrides job and coroutine name so that call job's parent is [parentJob] and
- * call coroutine's name is "call-context".
+ * call coroutine's name is "call-context". The MDC context of the caller is preserved.
  */
 internal suspend fun HttpClientEngine.createCallContext(parentJob: Job): CoroutineContext {
     val callJob = Job(parentJob)
-    val callContext = coroutineContext + callJob + CALL_COROUTINE
+    val callContext = coroutineContext + callJob + CALL_COROUTINE + currentMDCContext()
 
     attachToUserJob(callJob)
 
