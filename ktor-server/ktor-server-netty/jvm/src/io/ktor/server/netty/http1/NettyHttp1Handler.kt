@@ -214,7 +214,11 @@ internal class NettyHttp1Handler(
 
             is ReadTimeoutException -> {
                 if (activeCalls.isEmpty()) {
-                    context.fireExceptionCaught(cause)
+                    environment.log.debug(
+                        "Request read timed out, closing connection to {}",
+                        context.channel().remoteAddress()
+                    )
+                    responseWriter.closeAfterPendingResponses()
                     return
                 }
                 context.respond408RequestTimeoutHttp1(activeCalls)
