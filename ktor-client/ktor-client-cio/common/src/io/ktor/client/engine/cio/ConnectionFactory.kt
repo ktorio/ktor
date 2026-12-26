@@ -13,8 +13,8 @@ import kotlinx.coroutines.sync.*
  * Opens client sockets while limiting how many are open at once.
  *
  * [connectionsLimit] caps the total number of open sockets and [addressConnectionsLimit] the number of sockets
- * open to the same address. A socket returned from [connect] holds one permit of each limit until [release] is
- * called with its address.
+ * open to the same address. Call [acquire] before [connect] to take one permit of each limit, and [release] with the
+ * same address once the socket is closed or failed to open.
  *
  * [openSocket] opens a socket on [selector]. The default connects a TCP socket; the parameter exists only so
  * tests can intercept a socket right after it has connected.
@@ -34,27 +34,21 @@ internal class ConnectionFactory(
     private val limit = Semaphore(connectionsLimit)
     private val addressLimit = ConcurrentMap<SocketAddress, Semaphore>()
 
-    suspend fun connect(
-        address: SocketAddress,
-        configuration: SocketOptions.TCPClientSocketOptions.() -> Unit = {}
-    ): Socket {
+    suspend fun acquire(address: SocketAddress) {
         limit.acquire()
-        return try {
+        try {
             val addressSemaphore = addressLimit.computeIfAbsent(address) { Semaphore(addressConnectionsLimit) }
             addressSemaphore.acquire()
-
-            try {
-                openSocket(selector, address, configuration)
-            } catch (cause: Throwable) {
-                // a failure or cancellation
-                addressSemaphore.release()
-                throw cause
-            }
         } catch (cause: Throwable) {
             limit.release()
             throw cause
         }
     }
+
+    suspend fun connect(
+        address: SocketAddress,
+        configuration: SocketOptions.TCPClientSocketOptions.() -> Unit = {}
+    ): Socket = openSocket(selector, address, configuration)
 
     fun release(address: SocketAddress) {
         addressLimit[address]?.release()
