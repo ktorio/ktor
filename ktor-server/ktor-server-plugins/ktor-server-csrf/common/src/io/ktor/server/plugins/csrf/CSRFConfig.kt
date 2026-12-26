@@ -19,6 +19,7 @@ public class CSRFConfig {
     internal var originMatchesHost = false
     internal val allowedOrigins = mutableListOf<Url>()
     internal val headerChecks = mutableMapOf<String, HeaderPredicate>()
+    internal val skipPredicates = mutableListOf<(ApplicationCall) -> Boolean>()
     internal var handleFailure = respondBadRequestIfNotCommitted
 
     /**
@@ -61,6 +62,27 @@ public class CSRFConfig {
      */
     public fun checkHeader(header: String, predicate: ApplicationCall.(String) -> Boolean = { true }) {
         headerChecks[header] = headerChecks[header]?.let { it and predicate } ?: predicate
+    }
+
+    /**
+     * Skips the CSRF checks for a call if the given [predicate] returns `true`.
+     * If there are several predicates, it is enough for one of them to return `true`.
+     *
+     * Only skip calls that the browser can't authenticate automatically, for example, calls without a session cookie:
+     *
+     * ```kotlin
+     * skipWhen { call -> call.request.cookies["SESSION"] == null }
+     * ```
+     *
+     * The predicate runs before route authentication, so the principal is not available yet. Don't rely only on
+     * the presence of an `Authorization` header, because the call may still be authenticated by a cookie.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.csrf.CSRFConfig.skipWhen)
+     *
+     * @param predicate the condition for skipping the checks
+     */
+    public fun skipWhen(predicate: (ApplicationCall) -> Boolean) {
+        skipPredicates += predicate
     }
 
     /**

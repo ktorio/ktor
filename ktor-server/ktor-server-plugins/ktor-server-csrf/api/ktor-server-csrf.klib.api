@@ -13,6 +13,7 @@ final class io.ktor.server.plugins.csrf/CSRFConfig { // io.ktor.server.plugins.c
     final fun checkHeader(kotlin/String, kotlin/Function2<io.ktor.server.application/ApplicationCall, kotlin/String, kotlin/Boolean> = ...) // io.ktor.server.plugins.csrf/CSRFConfig.checkHeader|checkHeader(kotlin.String;kotlin.Function2<io.ktor.server.application.ApplicationCall,kotlin.String,kotlin.Boolean>){}[0]
     final fun onFailure(kotlin.coroutines/SuspendFunction2<io.ktor.server.application/ApplicationCall, kotlin/String, kotlin/Unit>) // io.ktor.server.plugins.csrf/CSRFConfig.onFailure|onFailure(kotlin.coroutines.SuspendFunction2<io.ktor.server.application.ApplicationCall,kotlin.String,kotlin.Unit>){}[0]
     final fun originMatchesHost() // io.ktor.server.plugins.csrf/CSRFConfig.originMatchesHost|originMatchesHost(){}[0]
+    final fun skipWhen(kotlin/Function1<io.ktor.server.application/ApplicationCall, kotlin/Boolean>) // io.ktor.server.plugins.csrf/CSRFConfig.skipWhen|skipWhen(kotlin.Function1<io.ktor.server.application.ApplicationCall,kotlin.Boolean>){}[0]
 }
 
 final val io.ktor.server.plugins.csrf/CSRF // io.ktor.server.plugins.csrf/CSRF|{}CSRF[0]
