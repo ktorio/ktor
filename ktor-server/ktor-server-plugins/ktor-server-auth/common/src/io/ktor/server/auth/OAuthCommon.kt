@@ -59,29 +59,38 @@ public sealed class OAuthServerSettings(public val name: String, public val vers
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthServerSettings.OAuth2ServerSettings)
      *
      * @property authorizeUrl OAuth server authorization page URL
-     * @property accessTokenUrl OAuth server access token request URL
+     * @property accessTokenUrl OAuth server access token request URL. PAR requires an absolute HTTPS URL.
      * @property refreshUrl OAuth server refresh token request URL (optional, only used for API Docs)
-     * @property requestMethod HTTP request method to be used to acquire access token (see vendors documentation)
+     * @property requestMethod HTTP request method for the token exchange. PAR requires and defaults to POST.
      * @property clientId client id parameter (provided by OAuth server vendor)
      * @property clientSecret client secret parameter (provided by OAuth server vendor)
      * @property defaultScopes OAuth scopes used by default
-     * @property accessTokenRequiresBasicAuth to send BASIC auth header when an access token is requested
-     * @property passParamsInURL whether to pass request parameters in POST requests in URL instead of body.
+     * @property accessTokenRequiresBasicAuth whether to use HTTP Basic authentication for token and PAR requests.
+     * With PAR, both requests form-encode the client ID and secret before constructing the Basic header.
+     * @property passParamsInURL whether to send token request parameters in the URL instead of the POST body.
+     * PAR requires this to be false.
      * @property nonceManager to be used to produce and verify nonce values
      * @property authorizeUrlInterceptor an interceptor function to customize authorization URL
      * @property extraAuthParameters extra parameters to send during authentication
      * @property extraTokenParameters extra parameters to send with getting access token call
      * @property accessTokenInterceptor an interceptor function to customize the access token request
      * @property onStateCreated a callback invoked when a new state is generated
-     * @property verifyState verifies the callback state before the access token request
+     * @property verifyState verifies the callback state before the access token request. For PAR, supply a verifier
+     * that checks the state against the initiating browser's login transaction.
      * @property extraTokenParametersProvider produces extra parameters to send with the access token request
+     * @property pushedAuthorizationRequestUrl absolute HTTPS endpoint for pushed authorization requests (PAR, RFC 9126).
+     * When set, Ktor posts the authorization parameters, including [extraAuthParameters] and parameters set by
+     * [authorizeUrlInterceptor], before redirecting the browser. The query in [authorizeUrl] is reserved for endpoint
+     * routing and stays on the browser URL. The HTTP client must have redirects disabled. `null` disables PAR.
      */
     public class OAuth2ServerSettings(
         name: String,
         public val authorizeUrl: String,
         public val accessTokenUrl: String,
         public val refreshUrl: String? = null,
-        public val requestMethod: HttpMethod = HttpMethod.Get,
+        public val pushedAuthorizationRequestUrl: String?,
+        public val requestMethod: HttpMethod =
+            if (pushedAuthorizationRequestUrl == null) HttpMethod.Get else HttpMethod.Post,
         public val clientId: String,
         public val clientSecret: String,
         public val defaultScopes: List<String> = emptyList(),
@@ -95,14 +104,81 @@ public sealed class OAuthServerSettings(public val name: String, public val vers
         public val extraTokenParameters: List<Pair<String, String>> = emptyList(),
         public val accessTokenInterceptor: HttpRequestBuilder.() -> Unit = {},
         public val onStateCreated: suspend (call: ApplicationCall, state: String) -> Unit = { _, _ -> },
-        public val verifyState: suspend (call: ApplicationCall, state: String?) -> Boolean = { _, state ->
-            nonceManager.verifyNonce(state.orEmpty())
-        },
+        public val verifyState: suspend (call: ApplicationCall, state: String?) -> Boolean,
         public val extraTokenParametersProvider: suspend (
             call: ApplicationCall,
             callback: OAuthCallback.TokenSingle
         ) -> List<Pair<String, String>> = { _, _ -> emptyList() }
     ) : OAuthServerSettings(name, OAuthVersion.V20) {
+
+        init {
+            if (pushedAuthorizationRequestUrl != null) {
+                val parUrl = URLBuilder(pushedAuthorizationRequestUrl)
+                require(parUrl.protocol == URLProtocol.HTTPS && parUrl.host.isNotBlank()) {
+                    "Pushed authorization requests require an absolute HTTPS PAR endpoint URL"
+                }
+                require(requestMethod == HttpMethod.Post && !passParamsInURL) {
+                    "Pushed authorization requests require a token exchange with a form POST"
+                }
+                val tokenUrl = URLBuilder(accessTokenUrl)
+                require(tokenUrl.protocol == URLProtocol.HTTPS && tokenUrl.host.isNotBlank()) {
+                    "Pushed authorization requests require an absolute HTTPS token endpoint URL"
+                }
+            }
+        }
+
+        /**
+         * Keeps the existing constructor signature and trailing [extraTokenParametersProvider] lambda.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthServerSettings.OAuth2ServerSettings.OAuth2ServerSettings)
+         */
+        public constructor(
+            name: String,
+            authorizeUrl: String,
+            accessTokenUrl: String,
+            refreshUrl: String? = null,
+            requestMethod: HttpMethod = HttpMethod.Get,
+            clientId: String,
+            clientSecret: String,
+            defaultScopes: List<String> = emptyList(),
+            defaultScopeDescriptions: Map<String, String> = emptyMap(),
+            accessTokenRequiresBasicAuth: Boolean = false,
+            nonceManager: NonceManager = GenerateOnlyNonceManager,
+            authorizeUrlInterceptor: URLBuilder.(ApplicationRequest) -> Unit = {},
+            passParamsInURL: Boolean = false,
+            extraAuthParameters: List<Pair<String, String>> = emptyList(),
+            extraTokenParameters: List<Pair<String, String>> = emptyList(),
+            accessTokenInterceptor: HttpRequestBuilder.() -> Unit = {},
+            onStateCreated: suspend (call: ApplicationCall, state: String) -> Unit = { _, _ -> },
+            verifyState: suspend (call: ApplicationCall, state: String?) -> Boolean = { _, state ->
+                nonceManager.verifyNonce(state.orEmpty())
+            },
+            extraTokenParametersProvider: suspend (
+                call: ApplicationCall,
+                callback: OAuthCallback.TokenSingle
+            ) -> List<Pair<String, String>> = { _, _ -> emptyList() }
+        ) : this(
+            name,
+            authorizeUrl,
+            accessTokenUrl,
+            refreshUrl,
+            pushedAuthorizationRequestUrl = null,
+            requestMethod,
+            clientId,
+            clientSecret,
+            defaultScopes,
+            defaultScopeDescriptions,
+            accessTokenRequiresBasicAuth,
+            nonceManager,
+            authorizeUrlInterceptor,
+            passParamsInURL,
+            extraAuthParameters,
+            extraTokenParameters,
+            accessTokenInterceptor,
+            onStateCreated,
+            verifyState,
+            extraTokenParametersProvider
+        )
 
         /**
          * Constructor kept for binary compatibility.
