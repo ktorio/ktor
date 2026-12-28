@@ -294,7 +294,6 @@ class AuthBuildersTest {
             form { validate { UserIdPrincipal(it.name) } }
         }
 
-        @OptIn(InternalAPI::class)
         install(AuthenticationInterceptors)
 
         application {

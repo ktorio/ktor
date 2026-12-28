@@ -17,7 +17,6 @@ import io.ktor.utils.io.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-@OptIn(ExperimentalKtorApi::class)
 class DigestSchemeTest {
 
     private fun digest(algorithm: DigestAlgorithm, data: String): ByteArray =

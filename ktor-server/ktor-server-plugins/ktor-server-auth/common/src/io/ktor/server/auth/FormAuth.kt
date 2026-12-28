@@ -29,7 +29,6 @@ public class FormAuthenticationProvider internal constructor(config: Config) : A
     private val authenticationFunction: AuthenticationFunction<UserPasswordCredential> =
         config.authenticationFunction
 
-    @OptIn(InternalAPI::class)
     override suspend fun onAuthenticate(context: AuthenticationContext) {
         val call = context.call
         val postParameters = runCatching { call.receive<Parameters?>() }.getOrNull()
