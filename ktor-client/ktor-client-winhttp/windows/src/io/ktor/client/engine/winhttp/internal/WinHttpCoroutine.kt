@@ -12,9 +12,9 @@ import kotlin.coroutines.*
 
 @OptIn(ExperimentalForeignApi::class)
 internal suspend inline fun <T> Closeable.closeableCoroutine(
-    state: WinHttpConnect,
+    state: WinHttpCallbackContext,
     errorMessage: String,
-    crossinline block: (CancellableContinuation<T>) -> Unit
+    crossinline block: (WinHttpContinuation<T>) -> Unit
 ): T = suspendCancellableCoroutine { continuation ->
     if (!continuation.isActive) {
         close()
@@ -25,31 +25,21 @@ internal suspend inline fun <T> Closeable.closeableCoroutine(
         close()
     }
 
-    state.handlers[WinHttpCallbackStatus.RequestError.value] = { statusInfo, _ ->
-        if (continuation.isActive) {
-            val result = statusInfo!!.reinterpret<WINHTTP_ASYNC_RESULT>().pointed
-            continuation.resumeWithException(getWinHttpException(errorMessage, result.dwError))
-        } else {
-            close()
-        }
+    val callback = WinHttpContinuation(continuation)
+
+    state.on(WinHttpCallbackStatus.RequestError) { statusInfo, _ ->
+        val result = statusInfo!!.reinterpret<WINHTTP_ASYNC_RESULT>().pointed
+        callback.resumeWithException(getWinHttpException(errorMessage, result.dwError))
     }
 
-    state.handlers[WinHttpCallbackStatus.SecureFailure.value] = { statusInfo, _ ->
-        if (continuation.isActive) {
-            val securityCode = statusInfo!!.reinterpret<UIntVar>().pointed.value
-            continuation.resumeWithException(getWinHttpException(errorMessage, securityCode))
-        } else {
-            close()
-        }
+    state.on(WinHttpCallbackStatus.SecureFailure) { statusInfo, _ ->
+        val securityCode = statusInfo!!.reinterpret<UIntVar>().pointed.value
+        callback.resumeWithException(getWinHttpException(errorMessage, securityCode))
     }
 
     try {
-        block(continuation)
+        if (continuation.isActive) block(callback)
     } catch (cause: Throwable) {
-        if (continuation.isActive) {
-            continuation.resumeWithException(cause)
-        } else {
-            close()
-        }
+        callback.resumeWithException(cause)
     }
 }

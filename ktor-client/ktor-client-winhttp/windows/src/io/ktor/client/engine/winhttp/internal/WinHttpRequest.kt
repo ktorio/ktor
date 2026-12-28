@@ -32,13 +32,12 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
     private val requestClosed = atomic(false)
 
     @OptIn(ExperimentalForeignApi::class)
-    private val connectReference: StableRef<WinHttpConnect>
+    private val callbackContext: WinHttpCallbackContext
 
     init {
         val hConnect = WinHttpConnect(hSession, data.url.host, data.url.port.convert(), 0.convert())
             ?: throw getWinHttpException("Unable to create connection")
         connect = WinHttpConnect(hConnect)
-        connectReference = StableRef.create(connect)
 
         // Try using explicitly specified HTTP protocol version
         val protocolVersion = config.protocolVersion
@@ -48,18 +47,27 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
             else -> null
         }
 
-        hRequest = connect.openRequest(data.method, data.url, httpVersion)
-            ?: throw getWinHttpException("Unable to open request")
-
-        configureFeatures()
-
-        enableHttpProtocols(protocolVersion)
-
-        if (!config.sslVerify) {
-            disableTlsVerification()
+        hRequest = connect.openRequest(data.method, data.url, httpVersion) ?: run {
+            val cause = getWinHttpException("Unable to open request")
+            connect.close()
+            throw cause
         }
+        callbackContext = WinHttpCallbackContext()
 
-        configureStatusCallback(enable = true)
+        try {
+            configureFeatures()
+            enableHttpProtocols(protocolVersion)
+            if (!config.sslVerify) {
+                disableTlsVerification()
+            }
+            // Keep this last: a successful install transfers disposal to HANDLE_CLOSING.
+            callbackContext.install(hRequest)
+        } catch (cause: Throwable) {
+            WinHttpCloseHandle(hRequest)
+            callbackContext.dispose()
+            connect.close()
+            throw cause
+        }
     }
 
     fun upgradeToWebSocket() {
@@ -75,17 +83,17 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
      * @param headers is request headers.
      */
     suspend fun sendRequest(headers: Map<String, String>) {
-        return closeableCoroutine(connect, ERROR_FAILED_TO_SEND_REQUEST) { continuation ->
+        return closeableCoroutine(callbackContext, ERROR_FAILED_TO_SEND_REQUEST) { continuation ->
             val headersString = headers.map {
                 "${it.key}: ${it.value}"
             }.joinToString("\r\n")
 
-            connect.on(WinHttpCallbackStatus.SendRequestComplete) { _, _ ->
+            callbackContext.on(WinHttpCallbackStatus.SendRequestComplete) { _, _ ->
                 continuation.resume(Unit)
             }
 
             // Send request
-            val statePtr = connectReference.asCPointer().rawValue.toLong()
+            val statePtr = callbackContext.contextValue
             if (WinHttpSendRequest(
                     hRequest,
                     headersString,
@@ -108,8 +116,8 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
      * @param length is a number of bytes to write.
      */
     suspend fun writeData(buffer: Pinned<ByteArray>, length: Int = buffer.get().size) {
-        return closeableCoroutine(connect, ERROR_FAILED_TO_WRITE_REQUEST) { continuation ->
-            connect.on(WinHttpCallbackStatus.WriteComplete) { _, _ ->
+        return closeableCoroutine(callbackContext, ERROR_FAILED_TO_WRITE_REQUEST) { continuation ->
+            callbackContext.on(WinHttpCallbackStatus.WriteComplete) { _, _ ->
                 continuation.resume(Unit)
             }
 
@@ -123,8 +131,8 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
      * Request server to send a response.
      */
     suspend fun getResponse(): WinHttpResponseData {
-        return closeableCoroutine(connect, ERROR_FAILED_TO_RECEIVE_RESPONSE) { continuation ->
-            connect.on(WinHttpCallbackStatus.HeadersAvailable) { _, _ ->
+        return closeableCoroutine(callbackContext, ERROR_FAILED_TO_RECEIVE_RESPONSE) { continuation ->
+            callbackContext.on(WinHttpCallbackStatus.HeadersAvailable) { _, _ ->
                 try {
                     val responseData = getResponseData()
                     continuation.resume(responseData)
@@ -171,8 +179,8 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
      * Requests a number of available bytes of response body.
      */
     suspend fun queryDataAvailable(): Int {
-        return closeableCoroutine(connect, ERROR_FAILED_TO_QUERY_DATA) { continuation ->
-            connect.on(WinHttpCallbackStatus.DataAvailable) { statusInfo, _ ->
+        return closeableCoroutine(callbackContext, ERROR_FAILED_TO_QUERY_DATA) { continuation ->
+            callbackContext.on(WinHttpCallbackStatus.DataAvailable) { statusInfo, _ ->
                 val dataSize = statusInfo!!.reinterpret<ULongVar>().pointed.value
                 continuation.resume(dataSize.convert())
             }
@@ -190,8 +198,8 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
      * @param length is number of bytes to read.
      */
     suspend fun readData(buffer: Pinned<ByteArray>, length: Int): Int {
-        return closeableCoroutine(connect, ERROR_FAILED_TO_READ_RESPONSE) { continuation ->
-            connect.on(WinHttpCallbackStatus.ReadComplete) { _, statusInfoLength ->
+        return closeableCoroutine(callbackContext, ERROR_FAILED_TO_READ_RESPONSE) { continuation ->
+            callbackContext.on(WinHttpCallbackStatus.ReadComplete) { _, statusInfoLength ->
                 continuation.resume(statusInfoLength.convert())
             }
 
@@ -207,12 +215,21 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
      * @param callContext is call context.
      */
     fun createWebSocket(callContext: CoroutineContext): WinHttpWebSocket {
-        val statePtr = connectReference.asCPointer().rawValue.toLong()
-        val hWebsocket = WinHttpWebSocketCompleteUpgrade(hRequest, statePtr.convert())
-            ?: throw getWinHttpException("Unable to upgrade websocket")
+        val webSocketContext = WinHttpCallbackContext()
+        val hWebsocket = WinHttpWebSocketCompleteUpgrade(hRequest, webSocketContext.contextValue) ?: run {
+            val cause = getWinHttpException("Unable to upgrade websocket")
+            webSocketContext.dispose()
+            throw cause
+        }
 
-        return WinHttpWebSocket(hWebsocket, connect, callContext).also {
-            closeRequest()
+        // The WebSocket inherits the status callback, but has its own context and handlers.
+        closeRequest()
+        return try {
+            WinHttpWebSocket(hWebsocket, webSocketContext, connect, callContext)
+        } catch (cause: Throwable) {
+            webSocketContext.close()
+            WinHttpCloseHandle(hWebsocket)
+            throw cause
         }
     }
 
@@ -232,26 +249,6 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
             ) == 0
         ) {
             throw getWinHttpException("Unable to configure request options")
-        }
-    }
-
-    /**
-     * Receive status callbacks about all operations.
-     */
-    private fun configureStatusCallback(enable: Boolean) = memScoped {
-        val notifications = WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS.convert<UInt>()
-        val callback = if (enable) {
-            staticCFunction(::winHttpCallback)
-        } else {
-            null
-        }
-
-        val oldStatusCallback = WinHttpSetStatusCallback(hRequest, callback, notifications, 0.convert())
-        if (oldStatusCallback?.rawValue?.toLong() == WINHTTP_INVALID_STATUS_CALLBACK) {
-            val errorCode = GetLastError()
-            if (errorCode != ERROR_INVALID_HANDLE) {
-                throw getWinHttpException("Unable to set request callback", errorCode)
-            }
         }
     }
 
@@ -342,7 +339,7 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
     private fun closeRequest() {
         if (!requestClosed.compareAndSet(expect = false, update = true)) return
 
-        configureStatusCallback(enable = false)
+        callbackContext.close()
         WinHttpCloseHandle(hRequest)
     }
 
@@ -351,16 +348,12 @@ internal class WinHttpRequest @OptIn(ExperimentalForeignApi::class) constructor(
 
         closeRequest()
         connect.close()
-
-        connectReference.dispose()
     }
 
     companion object {
         private const val WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL = 133u
         private const val WINHTTP_OPTION_HTTP_PROTOCOL_USED = 134u
         private const val WINHTTP_PROTOCOL_FLAG_HTTP2 = 0x1
-        private const val WINHTTP_INVALID_STATUS_CALLBACK: Long = -1
-        private const val ERROR_INVALID_HANDLE = 0x6u
         private val WINHTTP_NO_REQUEST_DATA = null
 
         private val UINT_SIZE: UInt = sizeOf<UIntVar>().convert()

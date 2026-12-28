@@ -26,6 +26,7 @@ private object WinHttpWebSocketBuffer {
 @OptIn(ExperimentalForeignApi::class)
 internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructor(
     private val hWebSocket: COpaquePointer,
+    private val callbackContext: WinHttpCallbackContext,
     private val connect: WinHttpConnect,
     callContext: CoroutineContext
 ) : WebSocketSession, Closeable {
@@ -59,7 +60,7 @@ internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructo
             close(it)
         }
 
-        connect.on(WinHttpCallbackStatus.CloseComplete) { _, _ ->
+        callbackContext.on(WinHttpCallbackStatus.CloseComplete) { _, _ ->
             onDisconnect()
         }
 
@@ -88,8 +89,8 @@ internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructo
     }
 
     private suspend fun receiveNextFrame(buffer: Pinned<ByteArray>): WinHttpWebSocketStatus? {
-        return closeableCoroutine(connect, ERROR_FAILED_TO_RECEIVE_FRAME) { continuation ->
-            connect.on(WinHttpCallbackStatus.ReadComplete) { statusInfo, _ ->
+        return closeableCoroutine(callbackContext, ERROR_FAILED_TO_RECEIVE_FRAME) { continuation ->
+            callbackContext.on(WinHttpCallbackStatus.ReadComplete) { statusInfo, _ ->
                 if (statusInfo == null) {
                     val exception = IllegalStateException(ERROR_FAILED_TO_RECEIVE_FRAME)
                     continuation.resumeWithException(exception)
@@ -192,8 +193,8 @@ internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructo
         type: WINHTTP_WEB_SOCKET_BUFFER_TYPE,
         buffer: Pinned<ByteArray>
     ) {
-        return closeableCoroutine(connect, "") { continuation ->
-            connect.on(WinHttpCallbackStatus.WriteComplete) { _, _ ->
+        return closeableCoroutine(callbackContext, "") { continuation ->
+            callbackContext.on(WinHttpCallbackStatus.WriteComplete) { _, _ ->
                 continuation.resume(Unit)
             }
 
@@ -281,6 +282,7 @@ internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructo
 
         _incoming.close()
         _outgoing.cancel()
+        callbackContext.close()
 
         WinHttpWebSocketClose(
             hWebSocket,

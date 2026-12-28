@@ -32,10 +32,7 @@ internal fun winHttpCallback(
 ) {
     val contextPtr = dwContext.toLong().toCPointer<COpaque>() ?: return
 
-    val connect = contextPtr.asStableRef<WinHttpConnect>().get()
-    if (connect.isClosed) {
-        return
-    }
-
-    connect.handlers[dwStatus]?.invoke(statusInfo, statusInfoLength)
+    // HANDLE_CLOSING is the final notification and releases this handle's StableRef.
+    val context = contextPtr.asStableRef<WinHttpCallbackContext>().get()
+    context.dispatch(dwStatus, statusInfo, statusInfoLength)
 }

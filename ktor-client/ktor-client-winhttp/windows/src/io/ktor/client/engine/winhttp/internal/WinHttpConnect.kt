@@ -20,12 +20,6 @@ internal class WinHttpConnect @OptIn(ExperimentalForeignApi::class) constructor(
 
     private val closed = atomic(false)
 
-    @OptIn(ExperimentalForeignApi::class)
-    val handlers = mutableMapOf<UInt, WinHttpStatusHandler>()
-
-    val isClosed: Boolean
-        get() = closed.value
-
     /**
      * Opens an HTTP request to the target server.
      * @param method is request method.
@@ -58,15 +52,9 @@ internal class WinHttpConnect @OptIn(ExperimentalForeignApi::class) constructor(
     }
 
     @OptIn(ExperimentalForeignApi::class)
-    fun on(status: WinHttpCallbackStatus, handler: WinHttpStatusHandler) {
-        handlers[status.value] = handler
-    }
-
-    @OptIn(ExperimentalForeignApi::class)
     override fun close() {
         if (!closed.compareAndSet(expect = false, update = true)) return
 
-        handlers.clear()
         WinHttpCloseHandle(hConnect)
     }
 
