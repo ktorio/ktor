@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.testing.suites
@@ -17,14 +17,19 @@ import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import io.ktor.utils.io.streams.*
 import kotlinx.coroutines.*
-import java.net.*
-import java.nio.*
-import java.time.*
-import java.util.concurrent.atomic.*
-import kotlin.coroutines.*
-import kotlin.test.*
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.nio.ByteBuffer
+import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.CoroutineContext
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.text.toByteArray
 import kotlin.time.Duration.Companion.seconds
+import kotlin.use
 
 abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguration : ApplicationEngine.Configuration>(
     hostFactory: ApplicationEngineFactory<TEngine, TConfiguration>
@@ -59,12 +64,19 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
                 flush()
             }
 
+            // Pipelined responses may arrive as several separate TCP segments rather than a single one,
+            // so read until all expected bytes have been received instead of relying on one socket read.
             val bb = ByteBuffer.allocate(1911)
-            s.getInputStream().readPacketAtLeast(1).readFully(bb)
+            val input = s.getInputStream()
+            while (bb.hasRemaining()) {
+                val read = input.read(bb.array(), bb.position(), bb.remaining())
+                if (read == -1) break
+                bb.position(bb.position() + read)
+            }
             val bytes = bb.array()
             assertEquals(
                 pipelinedResponses,
-                clearSocketResponses(bytes.decodeToString(0, 0 + bytes.size).lineSequence())
+                clearSocketResponses(bytes.decodeToString(0, bb.position()).lineSequence())
             )
         }
     }
@@ -83,7 +95,7 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
                     if (id < 16 && processedRequests.incrementAndGet() == 15L) {
                         lastHandler.complete(Unit)
                     }
-                    byteStream.writePacket(call.receiveChannel().readRemaining())
+                    byteStream.writePacket(call.receiveChannel().readBuffer())
                     byteStream.writeStringUtf8("\n")
                     byteStream.close(null)
                 }
@@ -106,7 +118,6 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
             builder.append("POST /?d=$id HTTP/1.1\r\n")
             builder.append("Host: localhost\r\n")
             builder.append("Connection: keep-alive\r\n")
-            builder.append("Accept-Charset: UTF-8\r\n")
             builder.append("Accept: */*\r\n")
             builder.append("Content-Type: text/plain; charset=UTF-8\r\n")
             builder.append("content-length: ${13 + id.toString().length}\r\n")
@@ -117,7 +128,6 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
         builder.append("POST /?d=16 HTTP/1.1\r\n")
         builder.append("Host: localhost\r\n")
         builder.append("Connection: close\r\n")
-        builder.append("Accept-Charset: UTF-8\r\n")
         builder.append("Accept: */*\r\n")
         builder.append("Content-Type: text/plain; charset=UTF-8\r\n")
         builder.append("content-length: 15\r\n")
@@ -314,7 +324,6 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
         }
     }
 
-    @OptIn(InternalAPI::class)
     @Test
     open fun testUpgrade() = runTest {
         val completed = CompletableDeferred<Unit>()
@@ -342,7 +351,7 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
                                     bb.flip()
                                     output.writeFully(bb)
                                     output.flushAndClose()
-                                    input.readRemaining().use {
+                                    input.readBuffer().use {
                                         assertEquals(0, it.remaining)
                                     }
                                     completed.complete(Unit)
@@ -399,14 +408,13 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
             val response = parseResponse(ch)!!
 
             assertEquals(HttpStatusCode.SwitchingProtocols.value, response.status)
-            assertEquals("Upgrade", response.headers[HttpHeaders.Connection]?.toString())
-            assertEquals("up", response.headers[HttpHeaders.Upgrade]?.toString())
+            assertEquals("Upgrade", response.headers[HttpHeaders.Connection].toString())
+            assertEquals("up", response.headers[HttpHeaders.Upgrade].toString())
 
-            (0 until response.headers.size)
-                .map { response.headers.nameAt(it).toString() }
-                .groupBy { it }.forEach { (name, values) ->
-                    assertEquals(1, values.size, "Duplicate header $name")
-                }
+            response.headers.offsets()
+                .map { response.headers.nameAtOffset(it).toString() }
+                .groupBy { it }
+                .forEach { (name, values) -> assertEquals(1, values.size, "Duplicate header $name") }
 
             outputStream.apply {
                 writePacket {
@@ -459,6 +467,35 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
         }
     }
 
+    @Test
+    fun testMalformedQueryParameterEncodingReturnsBadRequest() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respond(HttpStatusCode.OK)
+            }
+        }
+
+        val request = buildString {
+            append("GET /?foo=%nope HTTP/1.1\r\n")
+            append("Host: localhost\r\n")
+            append("Connection: close\r\n")
+            append("\r\n")
+        }.toByteArray()
+
+        socket {
+            outputStream.apply {
+                write(request)
+                flush()
+            }
+
+            val statusLine = inputStream.bufferedReader().readLine()
+            assertTrue(
+                statusLine != null && "400" in statusLine,
+                "Expected 400 Bad Request but got: $statusLine"
+            )
+        }
+    }
+
     private val pipelinedResponses = """
                     HTTP/1.1 200
                     Response for 1
@@ -497,9 +534,13 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
 
     protected fun clearSocketResponses(responses: Sequence<String>) =
         responses.filterNot { line ->
-            line.startsWith("Date") || line.startsWith("Server") ||
-                line.startsWith("Content-") || line.toIntOrNull() != null ||
-                line.isBlank() || line.startsWith("Connection") || line.startsWith("Keep-Alive")
+            line.startsWith("Date") ||
+                line.startsWith("Server") ||
+                line.startsWith("Content-") ||
+                line.toIntOrNull() != null ||
+                line.isBlank() ||
+                line.startsWith("Connection") ||
+                line.startsWith("Keep-Alive")
         }
             .map { it.trim() }
             .joinToString(separator = "\n")

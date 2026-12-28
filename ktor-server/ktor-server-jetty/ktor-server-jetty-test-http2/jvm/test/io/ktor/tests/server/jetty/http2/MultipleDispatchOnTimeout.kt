@@ -9,11 +9,13 @@ import io.ktor.server.engine.*
 import io.ktor.server.jetty.*
 import io.ktor.server.response.*
 import io.ktor.server.servlet.*
-import org.slf4j.*
-import java.net.*
-import java.util.concurrent.*
-import java.util.concurrent.atomic.*
-import kotlin.test.*
+import org.slf4j.LoggerFactory
+import java.net.ServerSocket
+import java.net.URL
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 @Suppress("BlockingMethodInNonBlockingContext")
 class MultipleDispatchOnTimeout {
@@ -35,7 +37,7 @@ class MultipleDispatchOnTimeout {
 
         val jetty = embeddedServer(
             Jetty,
-            applicationProperties(environment) {
+            serverConfig(environment) {
                 module {
                     intercept(ApplicationCallPipeline.Call) {
                         callCount.incrementAndGet()

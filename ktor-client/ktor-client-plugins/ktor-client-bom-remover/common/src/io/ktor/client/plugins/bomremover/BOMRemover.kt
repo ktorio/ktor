@@ -22,6 +22,8 @@ import kotlinx.coroutines.*
  *     install(BOMRemover)
  * }
  * ```
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.bomremover.BOMRemover)
  */
 public val BOMRemover: ClientPlugin<Unit> = createClientPlugin(
     name = "BOMRemover",
@@ -39,6 +41,7 @@ public val BOMRemover: ClientPlugin<Unit> = createClientPlugin(
         }
 
         var offset = 0
+        @OptIn(DelicateCoroutinesApi::class)
         GlobalScope.writer {
             for (bom in BOMs) {
                 if (length >= bom.size && bom.indices.all { beginning[it] == bom[it] }) {

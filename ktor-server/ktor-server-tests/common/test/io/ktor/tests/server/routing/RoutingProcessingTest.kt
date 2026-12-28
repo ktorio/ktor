@@ -192,6 +192,75 @@ class RoutingProcessingTest {
     }
 
     @Test
+    fun testRoutingAcceptContentSubtypeWildcard() = testApplication {
+        routing {
+            route("image") {
+                accept(ContentType.Image.Any) {
+                    get { call.respondText { "Image" } }
+                }
+            }
+            route("any") {
+                accept(ContentType.Any) {
+                    get { call.respondText { "Any" } }
+                }
+            }
+        }
+
+        on("making request to /image with Accept image/png") {
+            client.get("/image") {
+                header(HttpHeaders.Accept, ContentType.Image.PNG)
+            }.let {
+                assertEquals(HttpStatusCode.OK, it.status)
+                assertEquals("Image", it.bodyAsText())
+            }
+        }
+
+        on("making request to /image with Accept */*") {
+            client.get("/image") {
+                header(HttpHeaders.Accept, ContentType.Any)
+            }.let {
+                assertEquals(HttpStatusCode.OK, it.status)
+                assertEquals("Image", it.bodyAsText())
+            }
+        }
+
+        on("making request to /any with Accept image/png") {
+            client.get("/any") {
+                header(HttpHeaders.Accept, ContentType.Image.PNG)
+            }.let {
+                assertEquals(HttpStatusCode.OK, it.status)
+                assertEquals("Any", it.bodyAsText())
+            }
+        }
+
+        on("making request to /any with Accept image/*") {
+            client.get("/any") {
+                header(HttpHeaders.Accept, ContentType.Image.Any)
+            }.let {
+                assertEquals(HttpStatusCode.OK, it.status)
+                assertEquals("Any", it.bodyAsText())
+            }
+        }
+
+        on("making request to /any with Accept */*") {
+            client.get("/any") {
+                header(HttpHeaders.Accept, ContentType.Any)
+            }.let {
+                assertEquals(HttpStatusCode.OK, it.status)
+                assertEquals("Any", it.bodyAsText())
+            }
+        }
+
+        on("making request to /image with Accept text/plain") {
+            client.get("/image") {
+                header(HttpHeaders.Accept, ContentType.Text.Plain)
+            }.let {
+                assertEquals(HttpStatusCode.NotAcceptable, it.status)
+            }
+        }
+    }
+
+    @Test
     fun testMostSpecificSelected() = testApplication {
         var path = ""
         routing {
@@ -475,15 +544,53 @@ class RoutingProcessingTest {
         }
 
         client.get("/") {
+            header(HttpHeaders.Accept, "text/plain; Q=0.1, application/json; q=0.9")
+        }.let {
+            assertEquals("{\"status\": \"OK\"}", it.bodyAsText())
+        }
+
+        client.get("/") {
             header(HttpHeaders.Accept, "text/html")
         }.let {
-            assertEquals(HttpStatusCode.BadRequest, it.status)
+            assertEquals(HttpStatusCode.NotAcceptable, it.status)
         }
 
         client.get("/") {
             header(HttpHeaders.Accept, "...lla..laa..la")
         }.let {
             assertEquals(HttpStatusCode.BadRequest, it.status)
+        }
+    }
+
+    @Test
+    fun `accept route is not matched when the Accept entry has zero quality`() = testApplication {
+        routing {
+            route("/") {
+                accept(ContentType.Application.Json) {
+                    handle {
+                        call.respondText("JSON")
+                    }
+                }
+            }
+        }
+
+        // RFC 9110 12.5.1: a qvalue of 0 means "not acceptable"
+        client.get("/") {
+            header(HttpHeaders.Accept, "application/json;q=0")
+        }.let {
+            assertEquals(HttpStatusCode.NotAcceptable, it.status)
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "*/*;q=0")
+        }.let {
+            assertEquals(HttpStatusCode.NotAcceptable, it.status)
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "application/json;q=0.5")
+        }.let {
+            assertEquals("JSON", it.bodyAsText())
         }
     }
 
@@ -511,6 +618,13 @@ class RoutingProcessingTest {
             }
             route("/nested", HttpMethod.Get) {
                 contentType(ContentType.Application.Json) {
+                    handle {
+                        call.respond("ok")
+                    }
+                }
+            }
+            route("/multiple") {
+                contentType(ContentType.Text.Plain, ContentType.Application.Json) {
                     handle {
                         call.respond("ok")
                     }
@@ -546,6 +660,99 @@ class RoutingProcessingTest {
             header(HttpHeaders.ContentType, "text/html")
         }.let {
             assertEquals(HttpStatusCode.UnsupportedMediaType, it.status)
+        }
+
+        client.post("/multiple") {
+            header(HttpHeaders.ContentType, "application/json")
+        }.let {
+            assertEquals("ok", it.bodyAsText())
+        }
+
+        client.get("/multiple") {
+            header(HttpHeaders.ContentType, "text/plain")
+        }.let {
+            assertEquals("ok", it.bodyAsText())
+        }
+
+        client.get("/multiple") {
+            header(HttpHeaders.ContentType, "text/html")
+        }.let {
+            assertEquals(HttpStatusCode.UnsupportedMediaType, it.status)
+        }
+    }
+
+    @Test
+    fun testContentTypeHeaderWithParameters() = testApplication {
+        val soapWithAction = ContentType.parse("application/soap+xml; action=foo")
+        routing {
+            route("/") {
+                contentType(soapWithAction) {
+                    handle {
+                        call.respond("matched")
+                    }
+                }
+                contentType(ContentType.Application.Any) {
+                    handle {
+                        call.respond("fallback")
+                    }
+                }
+            }
+        }
+
+        client.get("/") {
+            header(HttpHeaders.ContentType, "application/soap+xml; action=foo")
+        }.let {
+            assertEquals("matched", it.bodyAsText())
+        }
+
+        client.get("/") {
+            header(HttpHeaders.ContentType, "application/soap+xml; action=bar")
+        }.let {
+            assertEquals("fallback", it.bodyAsText())
+        }
+
+        client.get("/") {
+            header(HttpHeaders.ContentType, "application/soap+xml")
+        }.let {
+            assertEquals("fallback", it.bodyAsText())
+        }
+    }
+
+    @Test
+    fun testAcceptHeaderWithParameters() = testApplication {
+        val soapWithAction = ContentType.parse("application/soap+xml; action=foo")
+        routing {
+            route("/") {
+                accept(soapWithAction) {
+                    handle {
+                        call.respond("matched")
+                    }
+                }
+            }
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "application/soap+xml; action=foo")
+        }.let {
+            assertEquals("matched", it.bodyAsText())
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "application/soap+xml; action=bar")
+        }.let {
+            assertEquals(HttpStatusCode.NotAcceptable, it.status)
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "application/soap+xml; action=foo; q=0.5")
+        }.let {
+            assertEquals("matched", it.bodyAsText())
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "application/soap+xml; action=foo; Q=0.5")
+        }.let {
+            assertEquals("matched", it.bodyAsText())
         }
     }
 
@@ -966,10 +1173,32 @@ class RoutingProcessingTest {
         }
     }
 
+    @Test
+    fun testRoutingAcceptContentUnknownValue() = testApplication {
+        routing {
+            accept(ContentType.Text.Html) {
+                get {
+                    call.respondText("Hello World!")
+                }
+            }
+        }
+        on("making request with accept header text/plain") {
+            val result = client.get("/") {
+                header(HttpHeaders.Accept, "text/plain")
+            }
+            it("should return 406 Not Acceptable") {
+                assertEquals(HttpStatusCode.NotAcceptable, result.status)
+            }
+        }
+    }
+
     private fun Route.transparent(build: Route.() -> Unit): Route {
         val route = createChild(
             object : RouteSelector() {
-                override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+                override suspend fun evaluate(
+                    context: RoutingResolveContext,
+                    segmentIndex: Int,
+                ): RouteSelectorEvaluation {
                     return RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityTransparent)
                 }
             }

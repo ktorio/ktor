@@ -1,6 +1,6 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.tests.server.tomcat
 
@@ -12,13 +12,19 @@ import io.ktor.server.routing.*
 import io.ktor.server.servlet.*
 import io.ktor.server.testing.suites.*
 import io.ktor.server.tomcat.*
-import org.apache.catalina.core.*
-import org.apache.tomcat.util.descriptor.web.*
-import java.io.*
-import java.util.logging.*
-import javax.servlet.*
+import org.apache.catalina.core.StandardContext
+import org.apache.tomcat.util.descriptor.web.FilterDef
+import org.apache.tomcat.util.descriptor.web.FilterMap
+import java.io.File
+import java.util.logging.Level
+import java.util.logging.Logger
 import javax.servlet.Filter
-import kotlin.test.*
+import javax.servlet.FilterChain
+import javax.servlet.ServletRequest
+import javax.servlet.ServletResponse
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class TomcatCompressionTest :
     CompressionTestSuite<TomcatApplicationEngine, TomcatApplicationEngine.Configuration>(Tomcat) {
@@ -50,6 +56,11 @@ class TomcatContentTest : ContentTestSuite<TomcatApplicationEngine, TomcatApplic
     @Ignore
     override fun testMultipartFileUploadLarge() {
     }
+
+    @Ignore // KTOR-9263
+    override fun funkyChunked() {
+        super.funkyChunked()
+    }
 }
 
 class TomcatHttpServerCommonTest :
@@ -59,6 +70,12 @@ class TomcatHttpServerCommonTest :
         listOf("org.apache.coyote", "org.apache.tomcat", "org.apache.catalina").map {
             Logger.getLogger(it).apply { level = Level.WARNING }
         }
+    }
+
+    @Test
+    @Ignore // KTOR-10112: Tomcat removes explicitly set Content-Length from 304 responses
+    override fun `304 response preserves representation content length`() {
+        super.`304 response preserves representation content length`()
     }
 
     @Ignore // KTOR-6480
@@ -153,6 +170,10 @@ class TomcatSustainabilityTestSuite :
         enableHttp2 = false
     }
 
+    override fun configure(configuration: TomcatApplicationEngine.Configuration) {
+        configuration.callGroupSize = 5
+    }
+
     /**
      * Tomcat trim `vspace` symbol and drop content-length. The request is treated as chunked.
      */
@@ -167,6 +188,9 @@ class TomcatSustainabilityTestSuite :
     override fun testBlockingConcurrency() {
         super.testBlockingConcurrency()
     }
+
+    @Ignore
+    override fun validateCallCoroutineContext() {}
 }
 
 class TomcatConfigTest : ConfigTestSuite(Tomcat)

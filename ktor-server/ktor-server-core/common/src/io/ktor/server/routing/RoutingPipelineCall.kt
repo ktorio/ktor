@@ -14,7 +14,10 @@ import kotlin.coroutines.*
 
 /**
  * An application call handled by [RoutingRoot].
- * @property call original call from [io.ktor.server.engine.ApplicationEngine]
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingPipelineCall)
+ *
+ * @property engineCall original call from [io.ktor.server.engine.ApplicationEngine]
  * @property route is the selected route
  */
 public class RoutingPipelineCall(
@@ -25,6 +28,21 @@ public class RoutingPipelineCall(
     responsePipeline: ApplicationSendPipeline,
     public val pathParameters: Parameters
 ) : PipelineCall, CoroutineScope {
+    @Deprecated(level = DeprecationLevel.WARNING, message = "Use explicit coroutineContext instead.")
+    public constructor(
+        engineCall: PipelineCall,
+        route: RoutingNode,
+        receivePipeline: ApplicationReceivePipeline,
+        responsePipeline: ApplicationSendPipeline,
+        pathParameters: Parameters
+    ) : this(
+        engineCall,
+        route,
+        engineCall.coroutineContext,
+        receivePipeline,
+        responsePipeline,
+        pathParameters
+    )
 
     override val application: Application get() = engineCall.application
     override val attributes: Attributes get() = engineCall.attributes
@@ -37,8 +55,8 @@ public class RoutingPipelineCall(
 
     override val parameters: Parameters by lazy(LazyThreadSafetyMode.NONE) {
         Parameters.build {
-            appendAll(engineCall.parameters)
-            appendMissing(pathParameters)
+            appendAll(pathParameters)
+            appendMissing(engineCall.parameters)
         }
     }
 
@@ -47,6 +65,8 @@ public class RoutingPipelineCall(
 
 /**
  * An application request handled by [RoutingRoot].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingPipelineRequest)
  */
 public class RoutingPipelineRequest(
     override val call: RoutingPipelineCall,
@@ -56,6 +76,8 @@ public class RoutingPipelineRequest(
 
 /**
  * An application response handled by [RoutingRoot].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingPipelineResponse)
  */
 public class RoutingPipelineResponse(
     override val call: RoutingPipelineCall,

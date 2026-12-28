@@ -1,16 +1,23 @@
-kotlin.sourceSets {
-    jvmAndPosixMain {
-        dependencies {
-            api(project(":ktor-http"))
-            api(project(":ktor-network"))
-            api(project(":ktor-utils"))
+/*
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
+
+plugins {
+    id("ktorbuild.project.library")
+}
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            api(projects.ktorHttp)
+            api(projects.ktorNetwork)
+            api(projects.ktorUtils)
         }
-    }
-    jvmTest {
-        dependencies {
-            api(project(":ktor-network:ktor-network-tls:ktor-network-tls-certificates"))
-            api(libs.netty.handler)
-            api(libs.mockk)
+        jvmTest.dependencies {
+            implementation(projects.ktorTestBase)
+            implementation(projects.ktorNetworkTlsCertificates)
+            implementation(libs.netty.handler)
+            implementation(libs.mockk)
         }
     }
 }

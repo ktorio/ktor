@@ -13,6 +13,8 @@ import kotlinx.coroutines.*
 
 /**
  * A configuration for [RequestBodyLimit] plugin.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.bodylimit.RequestBodyLimitConfig)
  */
 public class RequestBodyLimitConfig {
     internal var bodyLimit: (ApplicationCall) -> Long = { Long.MAX_VALUE }
@@ -20,6 +22,8 @@ public class RequestBodyLimitConfig {
     /**
      * Sets a limit for the maximum allowed size for incoming request bodies.
      * The block should return [Long.MAX_VALUE] if the body size is unlimited.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.bodylimit.RequestBodyLimitConfig.bodyLimit)
      */
     public fun bodyLimit(block: (ApplicationCall) -> Long) {
         bodyLimit = block
@@ -28,7 +32,10 @@ public class RequestBodyLimitConfig {
 
 /**
  * A plugin that limits the maximum allowed size for incoming request bodies.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.bodylimit.RequestBodyLimit)
  */
+@OptIn(InternalAPI::class)
 public val RequestBodyLimit: RouteScopedPlugin<RequestBodyLimitConfig> = createRouteScopedPlugin(
     "RequestBodyLimit",
     ::RequestBodyLimitConfig
@@ -36,7 +43,7 @@ public val RequestBodyLimit: RouteScopedPlugin<RequestBodyLimitConfig> = createR
 
     val bodyLimit = pluginConfig.bodyLimit
 
-    onCall { call ->
+    onCallValidators { call ->
         val limit = bodyLimit(call)
         val contentLength = call.request.contentLength()
         if (contentLength != null && contentLength > limit) {
@@ -53,8 +60,9 @@ public val RequestBodyLimit: RouteScopedPlugin<RequestBodyLimitConfig> = createR
 }
 
 @OptIn(DelicateCoroutinesApi::class)
-internal fun ByteReadChannel.applyLimit(limit: Long): ByteReadChannel =
-    GlobalScope.writer {
+internal fun ByteReadChannel.applyLimit(limit: Long): ByteReadChannel {
+    if (isClosedForRead) return this
+    return GlobalScope.writer {
         var total = 0L
         ByteArrayPool.useInstance { array ->
             while (!isClosedForRead) {
@@ -71,6 +79,7 @@ internal fun ByteReadChannel.applyLimit(limit: Long): ByteReadChannel =
             closedCause?.let { throw it }
         }
     }.channel
+}
 
 private object BeforeReceive : Hook<(PipelineCall, ByteReadChannel) -> ByteReadChannel?> {
 

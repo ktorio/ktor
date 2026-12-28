@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.servlet.jakarta
@@ -10,32 +10,43 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.util.*
 import io.ktor.utils.io.*
-import java.net.*
-import kotlin.random.*
+import java.net.URL
+import kotlin.random.Random
 
 /**
  * Web resources serve configuration
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.WebResourcesConfig)
  */
 public class WebResourcesConfig internal constructor() {
     /**
      * Path predicates to be included. All files will be served if no include rules specified.
      * A path provided to a predicate is always slash-separated (`/`).
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.WebResourcesConfig.includes)
      */
     public val includes: MutableList<(String) -> Boolean> = mutableListOf()
 
     /**
      * Path predicates to be excluded. By default WEB-INF directory is excluded.
      * A path provided to a predicate is always slash-separated (`/`).
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.WebResourcesConfig.excludes)
      */
     public val excludes: MutableList<(String) -> Boolean> = mutableListOf()
 
     /**
      * Content-type resolution, uses [defaultForFileExtension] by default
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.WebResourcesConfig.mimeResolve)
      */
     public var mimeResolve: (URL) -> ContentType = { ContentType.defaultForFilePath(it.path) }
 
     /**
      * Add [predicate] to [includes]
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.WebResourcesConfig.include)
+     *
      * @see includes
      */
     public fun include(predicate: (path: String) -> Boolean) {
@@ -44,6 +55,9 @@ public class WebResourcesConfig internal constructor() {
 
     /**
      * Add [predicate] exclusion rule to [excludes]
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.WebResourcesConfig.exclude)
+     *
      * @see excludes
      */
     public fun exclude(predicate: (path: String) -> Boolean) {
@@ -51,13 +65,20 @@ public class WebResourcesConfig internal constructor() {
     }
 
     init {
-        excludes.add { path -> path == "WEB-INF" || path.startsWith("WEB-INF/") }
+        excludes.add { path ->
+            val trimmed = path.trimStart('/').uppercase()
+            trimmed == "WEB-INF" || trimmed.startsWith("WEB-INF/") ||
+                trimmed == "META-INF" || trimmed.startsWith("META-INF/")
+        }
     }
 }
 
 /**
  * Serve web resources (usually a directory named webapp containing WEB-INF/web.xml). Note that WEB-INF directory
  * itself is not served by default.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.webResources)
+ *
  * @param subPath slash-delimited web resources root path (relative to webapp directory)
  */
 @OptIn(InternalAPI::class)

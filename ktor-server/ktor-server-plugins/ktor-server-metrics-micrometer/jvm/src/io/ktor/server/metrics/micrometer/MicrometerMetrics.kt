@@ -4,25 +4,34 @@
 
 package io.ktor.server.metrics.micrometer
 
+import io.ktor.http.HttpMethod.Companion.DefaultMethods
 import io.ktor.server.application.*
 import io.ktor.server.application.hooks.*
-import io.ktor.server.application.hooks.Metrics
 import io.ktor.server.request.*
 import io.ktor.server.routing.*
 import io.ktor.util.*
 import io.ktor.utils.io.*
-import io.micrometer.core.instrument.*
-import io.micrometer.core.instrument.Tag.*
-import io.micrometer.core.instrument.binder.*
-import io.micrometer.core.instrument.binder.jvm.*
-import io.micrometer.core.instrument.binder.system.*
-import io.micrometer.core.instrument.config.*
-import io.micrometer.core.instrument.distribution.*
-import io.micrometer.core.instrument.logging.*
-import java.util.concurrent.atomic.*
+import io.micrometer.core.instrument.Meter
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Tag.of
+import io.micrometer.core.instrument.Timer
+import io.micrometer.core.instrument.binder.MeterBinder
+import io.micrometer.core.instrument.binder.jvm.ClassLoaderMetrics
+import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics
+import io.micrometer.core.instrument.binder.jvm.JvmMemoryMetrics
+import io.micrometer.core.instrument.binder.jvm.JvmThreadMetrics
+import io.micrometer.core.instrument.binder.system.FileDescriptorMetrics
+import io.micrometer.core.instrument.binder.system.ProcessorMetrics
+import io.micrometer.core.instrument.binder.system.UptimeMetrics
+import io.micrometer.core.instrument.config.MeterFilter
+import io.micrometer.core.instrument.distribution.DistributionStatisticConfig
+import io.micrometer.core.instrument.logging.LoggingMeterRegistry
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A configuration for the [MicrometerMetrics] plugin.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig)
  */
 @KtorDsl
 public class MicrometerMetricsConfig {
@@ -35,6 +44,9 @@ public class MicrometerMetricsConfig {
      * If you change it to "custom.metric.name", the mentioned metrics will look as follows:
      * - "custom.metric.name.active"
      * - "custom.metric.name.seconds.max"
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.metricName)
+     *
      * @see [MicrometerMetrics]
      */
     public var metricName: String = "ktor.http.server.requests"
@@ -47,6 +59,9 @@ public class MicrometerMetricsConfig {
      *     registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
      * }
      * ```
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.registry)
+     *
      * @see [MicrometerMetrics]
      */
     public var registry: MeterRegistry = LoggingMeterRegistry()
@@ -57,10 +72,13 @@ public class MicrometerMetricsConfig {
 
     /**
      * Specifies if requests for non-existent routes should
-     * contain a request path or fallback to common `n/a` value. `true` by default.
+     * contain a request path or fallback to common `n/a` value. `false` by default.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.distinctNotRegisteredRoutes)
+     *
      * @see [MicrometerMetrics]
      */
-    public var distinctNotRegisteredRoutes: Boolean = true
+    public var distinctNotRegisteredRoutes: Boolean = false
 
     /**
      * Allows you to configure a set of metrics for monitoring the JVM.
@@ -68,35 +86,120 @@ public class MicrometerMetricsConfig {
      * ```kotlin
      * meterBinders = emptyList()
      * ```
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.meterBinders)
+     *
      * @see [MicrometerMetrics]
      */
-    public var meterBinders: List<MeterBinder> = listOf(
-        ClassLoaderMetrics(),
-        JvmMemoryMetrics(),
-        JvmGcMetrics(),
-        ProcessorMetrics(),
-        JvmThreadMetrics(),
-        FileDescriptorMetrics()
-    )
+    public var meterBinders: List<MeterBinder>
+        get() = _meterBinders ?: defaultMeterBinders
+        set(value) {
+            _meterBinders = value
+        }
+
+    private var _meterBinders: List<MeterBinder>? = null
+    private val defaultMeterBinders: List<MeterBinder> by lazy {
+        if (isManagementFactoryAvailable) {
+            listOf(
+                ClassLoaderMetrics(),
+                JvmMemoryMetrics(),
+                JvmGcMetrics(),
+                ProcessorMetrics(),
+                JvmThreadMetrics(),
+                FileDescriptorMetrics(),
+                UptimeMetrics(),
+            )
+        } else {
+            emptyList()
+        }
+    }
 
     /**
      * Configures the histogram and/or percentiles for all request timers.
      * By default, 50%, 90% , 95% and 99% percentiles are configured.
      * If your backend supports server side histograms, you should enable these instead
      * with [DistributionStatisticConfig.Builder.percentilesHistogram] as client side percentiles cannot be aggregated.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.distributionStatisticConfig)
+     *
      * @see [MicrometerMetrics]
      */
     public var distributionStatisticConfig: DistributionStatisticConfig =
         DistributionStatisticConfig.Builder().percentiles(0.5, 0.9, 0.95, 0.99).build()
 
+    /**
+     * Controls whether the plugin registers a [MeterFilter] that applies [distributionStatisticConfig]
+     * to its request timers.
+     *
+     * Set to `false` if you register meters with [registry] before installing this plugin: Micrometer
+     * emits a warning when a [MeterFilter] is configured after a [Meter] has already been registered.
+     * When disabled, configure distribution statistics on the [registry] yourself before installing
+     * the plugin, otherwise [distributionStatisticConfig] has no effect.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.registerDistributionStatisticConfig)
+     *
+     * @see [MicrometerMetrics]
+     */
+    public var registerDistributionStatisticConfig: Boolean = true
+
     internal var timerBuilder: Timer.Builder.(ApplicationCall, Throwable?) -> Unit = { _, _ -> }
+    internal val filters = mutableListOf<(ApplicationCall) -> Boolean>()
 
     /**
      * Configures micrometer timers.
      * Can be used to customize tags for each timer, configure individual SLAs, and so on.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.timers)
      */
     public fun timers(block: Timer.Builder.(ApplicationCall, Throwable?) -> Unit) {
         timerBuilder = block
+    }
+
+    /**
+     * Adds a filter to exclude certain calls from metrics collection.
+     * When filters are configured, a call must match at least one filter to be recorded.
+     * If no filters are configured, all calls are recorded.
+     *
+     * Example:
+     * ```kotlin
+     * install(MicrometerMetrics) {
+     *     registry = prometheusMeterRegistry
+     *     filter { call -> call.request.uri !in setOf("/health", "/metrics") }
+     * }
+     * ```
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.filter)
+     */
+    public fun filter(predicate: (ApplicationCall) -> Boolean) {
+        filters.add(predicate)
+    }
+
+    internal var transformRoute: (RoutingNode) -> String = { it.path }
+
+    /**
+     * Configures mapping function for the route label string of the [CallMeasure].
+     * Defaults to [RoutingNode.path].
+     *
+     * **Examples:**
+     *
+     * Use the toString() function of the RoutingNode:
+     * ```kotlin
+     * transformRoute {
+     *    it.toString()
+     * }
+     * ```
+     *
+     * Remove a prefix from the path:
+     * ```kotlin
+     * transformRoute {
+     *     it.path.removePrefix("/path/prefix")
+     * }
+     * ```
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetricsConfig.transformRoute)
+     */
+    public fun transformRoute(block: (RoutingNode) -> String) {
+        transformRoute = block
     }
 }
 
@@ -107,6 +210,8 @@ public class MicrometerMetricsConfig {
  * You can customize these metrics or create new ones.
  *
  * You can learn more from [Micrometer metrics](https://ktor.io/docs/micrometer-metrics.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.metrics.micrometer.MicrometerMetrics)
  */
 public val MicrometerMetrics: ApplicationPlugin<MicrometerMetricsConfig> =
     createApplicationPlugin("MicrometerMetrics", ::MicrometerMetricsConfig) {
@@ -118,6 +223,15 @@ public val MicrometerMetrics: ApplicationPlugin<MicrometerMetricsConfig> =
         val metricName = pluginConfig.metricName
         val activeRequestsGaugeName = "$metricName.active"
         val registry = pluginConfig.registry
+        val filters = pluginConfig.filters
+
+        if (pluginConfig.registerDistributionStatisticConfig) {
+            registry.config().meterFilter(object : MeterFilter {
+                override fun configure(id: Meter.Id, config: DistributionStatisticConfig): DistributionStatisticConfig =
+                    if (id.name == metricName) pluginConfig.distributionStatisticConfig.merge(config) else config
+            })
+        }
+
         val active = registry.gauge(activeRequestsGaugeName, AtomicInteger(0))
         val measureKey = AttributeKey<CallMeasure>("micrometerMetrics")
 
@@ -136,27 +250,26 @@ public val MicrometerMetrics: ApplicationPlugin<MicrometerMetricsConfig> =
             return this
         }
 
-        registry.config().meterFilter(object : MeterFilter {
-            override fun configure(id: Meter.Id, config: DistributionStatisticConfig): DistributionStatisticConfig =
-                if (id.name == metricName) pluginConfig.distributionStatisticConfig.merge(config) else config
-        })
         pluginConfig.meterBinders.forEach { it.bindTo(pluginConfig.registry) }
 
         @OptIn(InternalAPI::class)
         on(Metrics) { call ->
-            active?.incrementAndGet()
-            call.attributes.put(measureKey, CallMeasure(Timer.start(registry)))
+            if (call.request.httpMethod in DefaultMethods && (filters.isEmpty() || filters.any { it(call) })) {
+                active.incrementAndGet()
+                call.attributes.put(measureKey, CallMeasure(Timer.start(registry)))
+            }
         }
 
         on(ResponseSent) { call ->
-            active?.decrementAndGet()
-            val measure = call.attributes[measureKey]
-            measure.timer.stop(
-                Timer.builder(metricName)
-                    .addDefaultTags(call, measure.throwable)
-                    .apply { pluginConfig.timerBuilder(this, call, measure.throwable) }
-                    .register(registry)
-            )
+            call.attributes.getOrNull(measureKey)?.let { measure ->
+                active.decrementAndGet()
+                measure.timer.stop(
+                    Timer.builder(metricName)
+                        .addDefaultTags(call, measure.throwable)
+                        .apply { pluginConfig.timerBuilder(this, call, measure.throwable) }
+                        .register(registry)
+                )
+            }
         }
 
         on(CallFailed) { call, cause ->
@@ -165,7 +278,9 @@ public val MicrometerMetrics: ApplicationPlugin<MicrometerMetricsConfig> =
         }
 
         application.monitor.subscribe(RoutingRoot.RoutingCallStarted) { call ->
-            call.attributes[measureKey].route = call.route.parent.toString()
+            call.attributes.getOrNull(measureKey)?.let { measure ->
+                measure.route = pluginConfig.transformRoute(call.route)
+            }
         }
     }
 
@@ -174,3 +289,13 @@ private data class CallMeasure(
     var route: String? = null,
     var throwable: Throwable? = null
 )
+
+// ManagementFactory might not be available. For example, on Android
+private val isManagementFactoryAvailable: Boolean by lazy {
+    try {
+        Class.forName("java.lang.management.ManagementFactory")
+        true
+    } catch (_: ClassNotFoundException) {
+        false
+    }
+}

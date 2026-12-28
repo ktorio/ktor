@@ -1,74 +1,76 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
+
 package io.ktor.http
 
 import io.ktor.utils.io.charsets.*
 import io.ktor.utils.io.core.*
-import kotlinx.io.*
+import kotlinx.io.Source
 
-private val URL_ALPHABET = ((('a'..'z') + ('A'..'Z') + ('0'..'9')).map { it.code.toByte() }).toSet()
-private val URL_ALPHABET_CHARS = ((('a'..'z') + ('A'..'Z') + ('0'..'9'))).toSet()
-private val HEX_ALPHABET = (('a'..'f') + ('A'..'F') + ('0'..'9')).toSet()
+private val URL_ALPHABET = AsciiBitSet.of(('a'..'z') + ('A'..'Z') + ('0'..'9'))
+private val HEX_ALPHABET = AsciiBitSet.of(('a'..'f') + ('A'..'F') + ('0'..'9'))
 
 /**
  * https://tools.ietf.org/html/rfc3986#section-2
  */
-private val URL_PROTOCOL_PART = setOf(
-    ':', '/', '?', '#', '[', ']', '@', // general
-    '!', '$', '&', '\'', '(', ')', '*', ',', ';', '=', // sub-components
-    '-', '.', '_', '~', '+' // unreserved
-).map { it.code.toByte() }
+private val URL_PROTOCOL_PART = AsciiBitSet.of(
+    ":/?#[]@" + // general
+        "!$&'()*,;=" + // sub-components
+        "-._~+" // unreserved
+)
 
 /**
  * from `pchar` in https://tools.ietf.org/html/rfc3986#section-2
  */
-private val VALID_PATH_PART = setOf(
-    ':', '@',
-    '!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '=',
-    '-', '.', '_', '~'
-)
+private val VALID_PATH_PART = AsciiBitSet.of(":@!$&'()*+,;=-._~")
 
 /**
  * Characters allowed in attributes according: https://datatracker.ietf.org/doc/html/rfc5987
  * attr-char     = ALPHA / DIGIT / "!" / "#" / "$" / "&" / "+" / "-" / "." / "^" / "_" / "`" / "|" / "~"
  */
-internal val ATTRIBUTE_CHARACTERS: Set<Char> = URL_ALPHABET_CHARS + setOf(
-    '!', '#', '$', '&', '+', '-', '.', '^', '_', '`', '|', '~'
-)
+internal val ATTRIBUTE_CHARACTERS: AsciiBitSet = URL_ALPHABET + AsciiBitSet.of("!#$&+-.^_`|~")
 
 /**
  * Characters allowed in url according to https://tools.ietf.org/html/rfc3986#section-2.3
  */
-private val SPECIAL_SYMBOLS = listOf('-', '.', '_', '~').map { it.code.toByte() }
+private val URL_PARAMETER_CHARS = URL_ALPHABET + AsciiBitSet.of("-._~")
 
 /**
  * Encode url part as specified in
  * https://tools.ietf.org/html/rfc3986#section-2
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.encodeURLQueryComponent)
  */
 public fun String.encodeURLQueryComponent(
     encodeFull: Boolean = false,
     spaceToPlus: Boolean = false,
     charset: Charset = Charsets.UTF_8
-): String = buildString {
-    val content = charset.newEncoder().encode(this@encodeURLQueryComponent)
-    content.forEach {
-        when {
-            it == ' '.code.toByte() -> if (spaceToPlus) append('+') else append("%20")
-            it in URL_ALPHABET || (!encodeFull && it in URL_PROTOCOL_PART) -> append(it.toInt().toChar())
-            else -> append(it.percentEncode())
+): String {
+    val content = toByteArray(charset)
+    return buildString(content.size) {
+        for (byte in content) {
+            when {
+                byte == ' '.code.toByte() -> if (spaceToPlus) append('+') else append("%20")
+                byte in URL_ALPHABET || (!encodeFull && byte in URL_PROTOCOL_PART) -> append(byte.toInt().toChar())
+                else -> appendPercentEncoded(byte)
+            }
         }
     }
 }
 
 /**
  * Encodes URL path segment. It escapes all illegal or ambiguous characters
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.encodeURLPathPart)
  */
 public fun String.encodeURLPathPart(): String = encodeURLPath(encodeSlash = true)
 
 /**
  * Get the URL-encoding of this string, with options to skip / characters or to prevent
  * encoding already-encoded characters (%hh items).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.encodeURLPath)
  *
  * @see [RFC-3986](https://datatracker.ietf.org/doc/html/rfc3986#section-2.1)
  * @param encodeSlash / characters will be encoded as %2F; defaults to false
@@ -83,13 +85,14 @@ public fun String.encodeURLPath(
     var index = 0
     while (index < this@encodeURLPath.length) {
         val current = this@encodeURLPath[index]
-        if ((!encodeSlash && current == '/') || current in URL_ALPHABET_CHARS || current in VALID_PATH_PART) {
+        if ((!encodeSlash && current == '/') || current in URL_ALPHABET || current in VALID_PATH_PART) {
             append(current)
             index++
             continue
         }
 
-        if (!encodeEncoded && current == '%' &&
+        if (!encodeEncoded &&
+            current == '%' &&
             index + 2 < this@encodeURLPath.length &&
             this@encodeURLPath[index + 1] in HEX_ALPHABET &&
             this@encodeURLPath[index + 2] in HEX_ALPHABET
@@ -102,10 +105,17 @@ public fun String.encodeURLPath(
             continue
         }
 
+        if (current.code < 0x80) {
+            // an ASCII character encodes to the single identical UTF-8 byte, no encoder needed
+            appendPercentEncoded(current.code.toByte())
+            index++
+            continue
+        }
+
         val symbolSize = if (current.isSurrogate()) 2 else 1
         // we need to call newEncoder() for every symbol, otherwise it won't work
         charset.newEncoder().encode(this@encodeURLPath, index, index + symbolSize).forEach {
-            append(it.percentEncode())
+            appendPercentEncoded(it)
         }
         index += symbolSize
     }
@@ -114,27 +124,33 @@ public fun String.encodeURLPath(
 /**
  * Encode [this] in percent encoding specified here:
  * https://tools.ietf.org/html/rfc5849#section-3.6
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.encodeOAuth)
  */
 public fun String.encodeOAuth(): String = encodeURLParameter()
 
 /**
  * Encode [this] as query parameter key.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.encodeURLParameter)
  */
 public fun String.encodeURLParameter(
     spaceToPlus: Boolean = false
-): String = buildString {
-    val content = Charsets.UTF_8.newEncoder().encode(this@encodeURLParameter)
-    content.forEach {
-        when {
-            it in URL_ALPHABET || it in SPECIAL_SYMBOLS -> append(it.toInt().toChar())
-            spaceToPlus && it == ' '.code.toByte() -> append('+')
-            else -> append(it.percentEncode())
+): String {
+    val content = toByteArray(Charsets.UTF_8)
+    return buildString(content.size) {
+        for (byte in content) {
+            when {
+                byte in URL_PARAMETER_CHARS -> append(byte.toInt().toChar())
+                spaceToPlus && byte == ' '.code.toByte() -> append('+')
+                else -> appendPercentEncoded(byte)
+            }
         }
     }
 }
 
-internal fun String.percentEncode(allowedSet: Set<Char>): String {
-    val encodedCount = count { it !in allowedSet }
+internal fun String.percentEncode(allowed: AsciiBitSet): String {
+    val encodedCount = count { it !in allowed }
     if (encodedCount == 0) return this
 
     val content = toByteArray(Charsets.UTF_8)
@@ -145,13 +161,11 @@ internal fun String.percentEncode(allowedSet: Set<Char>): String {
 
     var writeIndex = 0
 
-    content.forEach {
-        val char = it.toInt().toChar()
-
-        if (char in allowedSet) {
-            result[writeIndex++] = char
+    for (byte in content) {
+        if (byte in allowed) {
+            result[writeIndex++] = byte.toInt().toChar()
         } else {
-            val code = it.toInt() and 0xff
+            val code = byte.toInt() and 0xff
 
             result[writeIndex++] = '%'
             result[writeIndex++] = hexDigitToChar(code shr 4)
@@ -169,6 +183,8 @@ internal fun String.encodeURLParameterValue(): String = encodeURLParameter(space
 
 /**
  * Decode URL query component
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.decodeURLQueryComponent)
  */
 public fun String.decodeURLQueryComponent(
     start: Int = 0,
@@ -180,6 +196,8 @@ public fun String.decodeURLQueryComponent(
 /**
  * Decode percent encoded URL part within the specified range [[start], [end]).
  * This function is not intended to decode urlencoded forms so it doesn't decode plus character to space.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.decodeURLPart)
  */
 public fun String.decodeURLPart(
     start: Int = 0,
@@ -225,6 +243,7 @@ private fun CharSequence.decodeImpl(
                 sb.append(' ')
                 index++
             }
+
             c == '%' -> {
                 // if ByteArray was not needed before, create it with an estimate of remaining string be all hex
                 if (bytes == null) {
@@ -256,6 +275,7 @@ private fun CharSequence.decodeImpl(
                 // Note: Tried using ByteBuffer and using enc.decode() – it's slower
                 sb.append(bytes.decodeToString(0, 0 + count))
             }
+
             else -> {
                 sb.append(c)
                 index++
@@ -268,16 +288,16 @@ private fun CharSequence.decodeImpl(
 
 /**
  * URL decoder exception
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.http.URLDecodeException)
  */
 public class URLDecodeException(message: String) : Exception(message)
 
-private fun Byte.percentEncode(): String {
-    val code = toInt() and 0xff
-    val array = CharArray(3)
-    array[0] = '%'
-    array[1] = hexDigitToChar(code shr 4)
-    array[2] = hexDigitToChar(code and 0xf)
-    return array.concatToString()
+private fun StringBuilder.appendPercentEncoded(byte: Byte) {
+    val code = byte.toInt() and 0xff
+    append('%')
+    append(hexDigitToChar(code shr 4))
+    append(hexDigitToChar(code and 0xf))
 }
 
 private fun charToHexDigit(c2: Char) = when (c2) {

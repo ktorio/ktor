@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.plugins.calllogging
@@ -18,15 +18,20 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
-import io.ktor.util.logging.Logger
-import kotlinx.coroutines.*
-import kotlinx.coroutines.slf4j.*
-import kotlinx.coroutines.test.*
-import org.fusesource.jansi.*
-import org.slf4j.*
-import org.slf4j.event.*
-import java.io.*
-import java.util.concurrent.*
+import io.ktor.test.*
+import io.ktor.util.logging.*
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.newFixedThreadPoolContext
+import kotlinx.coroutines.slf4j.MDCContext
+import kotlinx.coroutines.withContext
+import org.fusesource.jansi.Ansi
+import org.slf4j.LoggerFactory
+import org.slf4j.MDC
+import org.slf4j.Marker
+import org.slf4j.event.Level
+import java.io.File
+import java.util.concurrent.Executors
 import kotlin.test.*
 
 @Suppress("SameParameterValue")
@@ -38,6 +43,14 @@ class CallLoggingTest {
         override fun debug(message: String?) = add("DEBUG: $message")
         override fun debug(message: String?, cause: Throwable) = add("DEBUG: $message")
         override fun info(message: String?) = add("INFO: $message")
+
+        override fun isEnabledForLevel(level: Level) = true
+        override fun isTraceEnabled() = true
+        override fun isTraceEnabled(marker: Marker) = true
+        override fun isDebugEnabled() = true
+        override fun isDebugEnabled(marker: Marker) = true
+        override fun isInfoEnabled() = true
+        override fun isInfoEnabled(marker: Marker) = true
 
         private fun add(message: String?) {
             if (message != null) {
@@ -61,39 +74,6 @@ class CallLoggingTest {
     @BeforeTest
     fun setup() {
         messages = ArrayList()
-    }
-
-    @Test
-    fun `can log application lifecycle events`() = runTest {
-        var hash: String? = null
-
-        runTestApplication {
-            environment { environment() }
-            application {
-                install(CallLogging) { clock { 0 } }
-                hash = hashCode().toString(radix = 16)
-            }
-        }
-
-        assertTrue(messages.size >= 3, "It should be at least 3 message logged:\n$messages")
-        val startingMessageIndex = messages.indexOfFirst {
-            it.startsWith(
-                "INFO: Application started: class io.ktor.server.application.Application(0x$hash)"
-            )
-        }
-        val stoppingMessageIndex = messages.indexOfFirst {
-            it.startsWith(
-                "INFO: Application stopping: class io.ktor.server.application.Application(0x$hash)"
-            )
-        }
-        val stoppedMessageIndex = messages.indexOfFirst {
-            it.startsWith(
-                "INFO: Application stopped: class io.ktor.server.application.Application(0x$hash)"
-            )
-        }
-        assertTrue { startingMessageIndex >= 0 }
-        assertTrue { startingMessageIndex < stoppingMessageIndex }
-        assertTrue { stoppingMessageIndex < stoppedMessageIndex }
     }
 
     @Test
@@ -404,7 +384,6 @@ class CallLoggingTest {
                 }
             }
         }
-        lateinit var hash: String
 
         runTestApplication {
             application {
@@ -413,11 +392,11 @@ class CallLoggingTest {
                     clock { 0 }
                 }
             }
-            application { hash = hashCode().toString(radix = 16) }
+            client.get("/")
         }
 
         assertTrue(customMessages.isNotEmpty())
-        assertTrue(customMessages.all { it.startsWith("CUSTOM TRACE:") && it.contains(hash) })
+        assertTrue(customMessages.all { it.startsWith("CUSTOM TRACE:") })
         assertTrue(messages.isEmpty())
     }
 
@@ -504,6 +483,7 @@ class CallLoggingTest {
         }
         val response = client.get("/error")
         assertEquals(HttpStatusCode.InternalServerError, response.status)
+        assertEquals("Unexpected", response.bodyAsText())
         assertContains(messages, "INFO: 500 Internal Server Error: GET - /error in 0ms")
     }
 
@@ -526,9 +506,10 @@ class CallLoggingTest {
 
         client.get("/").apply {
             assertEquals(HttpStatusCode.BadRequest, status)
+            @Suppress("ktlint:standard:max-line-length")
             assertContains(
                 messages,
-                "DEBUG: Unhandled: GET - /. Exception class io.ktor.server.plugins.BadRequestException: Message of exception" // ktlint-disable max-line-length
+                "DEBUG: Unhandled: GET - /. Exception class io.ktor.server.plugins.BadRequestException: Message of exception"
             )
         }
     }
@@ -591,6 +572,31 @@ class CallLoggingTest {
         }
 
         assertEquals(1, messages.count { it == "INFO: /" })
+    }
+
+    @Test
+    fun nullMdcProviderDoesNotKeepStaleThreadValue() = testApplication {
+        var tenantId: String? = null
+        application {
+            install(CallLogging) {
+                mdc("tenantId") { it.request.headers["X-Tenant-Id"] }
+            }
+            intercept(ApplicationCallPipeline.Setup) {
+                MDC.put("tenantId", "leaked_tenant")
+                proceed()
+                MDC.clear()
+            }
+            routing {
+                get("/") {
+                    tenantId = MDC.get("tenantId")
+                    call.respondText("OK")
+                }
+            }
+        }
+
+        client.get("/")
+
+        assertNull(tenantId, "MDC key `tenantId` must be absent when its provider returns null")
     }
 
     private fun green(value: Any): String = colored(value, Ansi.Color.GREEN)

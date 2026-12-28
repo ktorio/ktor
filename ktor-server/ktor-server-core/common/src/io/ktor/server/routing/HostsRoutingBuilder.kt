@@ -1,6 +1,6 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.server.routing
 
@@ -14,6 +14,8 @@ import io.ktor.server.plugins.*
  *
  * When passes, it puts a request host and port into
  * call parameters by the [HostRouteSelector.HostNameParameter] and [HostRouteSelector.PortParameter] keys.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.host)
  *
  * @param host exact host name that is treated literally
  * @param port to be tested or `0` to pass all ports
@@ -29,6 +31,8 @@ public fun Route.host(host: String, port: Int = 0, build: Route.() -> Unit): Rou
  * When passes, it puts a request host and port into
  * call parameters by the [HostRouteSelector.HostNameParameter] and [HostRouteSelector.PortParameter] keys.
  *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.host)
+ *
  * @param hostPattern is a  regular expression to match request host
  * @param port to be tested or `0` to pass all ports
  */
@@ -42,6 +46,8 @@ public fun Route.host(hostPattern: Regex, port: Int = 0, build: Route.() -> Unit
  *
  * When passes, it puts request host and port into
  * call parameters by the [HostRouteSelector.HostNameParameter] and [HostRouteSelector.PortParameter] keys.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.host)
  *
  * @param hosts a list of exact host names that are treated literally
  * @param ports a list of ports to be passed or empty to pass all ports
@@ -62,6 +68,8 @@ public fun Route.host(
  *
  * When passes, it puts request host and port into
  * call parameters by the [HostRouteSelector.HostNameParameter] and [HostRouteSelector.PortParameter] keys.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.host)
  *
  * @param hosts a list of exact host names that are treated literally
  * @param hostPatterns a list of regular expressions to match request host
@@ -85,6 +93,8 @@ public fun Route.host(
  * When passes, it puts a request host and port into
  * call parameters by the [HostRouteSelector.HostNameParameter] and [HostRouteSelector.PortParameter] keys.
  *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.port)
+ *
  * @param ports a list of ports to be passed
  *
  * @throws IllegalArgumentException if no ports were specified
@@ -98,6 +108,9 @@ public fun Route.port(vararg ports: Int, build: Route.() -> Unit): Route {
 
 /**
  * Evaluates a route against a request's host and port.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.HostRouteSelector)
+ *
  * @param hostList contains exact host names
  * @param hostPatterns contains host patterns to match
  * @param portsList contains possible ports or empty to match all ports
@@ -111,13 +124,16 @@ public data class HostRouteSelector(
         require(hostList.isNotEmpty() || hostPatterns.isNotEmpty() || portsList.isNotEmpty())
     }
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val requestHost = context.call.request.origin.serverHost
         val requestPort = context.call.request.origin.serverPort
 
         if (hostList.isNotEmpty() || hostPatterns.isNotEmpty()) {
             val matches1 = requestHost in hostList
-            val matches2 = if (!matches1) hostPatterns.any { it.matches(requestHost) } else false
+            val matches2 = !matches1 && hostPatterns.any { it.matches(requestHost) }
 
             if (!matches1 && !matches2) {
                 return RouteSelectorEvaluation.Failed
@@ -141,11 +157,15 @@ public data class HostRouteSelector(
     public companion object {
         /**
          * A parameter name for [ApplicationCall.parameters] for a request host.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.HostRouteSelector.Companion.HostNameParameter)
          */
         public const val HostNameParameter: String = "\$RequestHost"
 
         /**
          * A parameter name for [ApplicationCall.parameters] for a request port.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.HostRouteSelector.Companion.PortParameter)
          */
         public const val PortParameter: String = "\$RequestPort"
     }

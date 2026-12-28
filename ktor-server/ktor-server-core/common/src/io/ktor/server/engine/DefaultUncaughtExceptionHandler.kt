@@ -5,7 +5,6 @@
 package io.ktor.server.engine
 
 import io.ktor.util.logging.*
-import io.ktor.utils.io.errors.*
 import kotlinx.coroutines.*
 import kotlinx.io.IOException
 import kotlin.coroutines.*
@@ -13,6 +12,8 @@ import kotlin.coroutines.*
 /**
  * Handles all uncaught exceptions and logs errors with the specified [logger]
  * ignoring [CancellationException] and [IOException].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.DefaultUncaughtExceptionHandler)
  */
 public class DefaultUncaughtExceptionHandler(
     private val logger: () -> Logger

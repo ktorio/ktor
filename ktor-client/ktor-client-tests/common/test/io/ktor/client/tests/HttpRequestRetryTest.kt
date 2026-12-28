@@ -1,19 +1,25 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.tests
 
+import io.ktor.client.call.*
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.*
+import io.ktor.client.plugins.api.*
+import io.ktor.client.plugins.compression.*
 import io.ktor.client.request.*
-import io.ktor.client.tests.utils.*
+import io.ktor.client.statement.*
+import io.ktor.client.test.base.*
 import io.ktor.http.*
-import io.ktor.utils.io.errors.*
+import io.ktor.util.*
+import io.ktor.utils.io.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.io.IOException
-import kotlin.math.*
 import kotlin.test.*
+import kotlin.time.Duration.Companion.seconds
 
 class HttpRequestRetryTest {
 
@@ -34,13 +40,13 @@ class HttpRequestRetryTest {
 
         test { client ->
             client.get { }
-            assertTrue(
-                delays
-                    .foldIndexed(true) { index, acc, delay ->
-                        val expectedDelay = (2.0.pow(index + 1) * 1000).toLong()
-                        acc && delay in expectedDelay..expectedDelay + 1000
-                    }
-            )
+
+            val expectedDelays = listOf(1000L, 2000L, 4000L)
+            assertEquals(expectedDelays.size, delays.size)
+
+            expectedDelays.zip(delays).forEach { (expected, actual) ->
+                assertTrue { actual in expected..expected + 1000 }
+            }
         }
     }
 
@@ -99,7 +105,7 @@ class HttpRequestRetryTest {
     }
 
     @Test
-    fun testExponentialDelay() = testWithEngine(MockEngine) {
+    fun testExponentialDelayDefaults() = testWithEngine(MockEngine) {
         val delays = mutableListOf<Long>()
         config {
             engine {
@@ -117,7 +123,53 @@ class HttpRequestRetryTest {
 
         test { client ->
             client.get { }
-            assertEquals(listOf(2000L, 4000L, 8000L), delays)
+            assertEquals(listOf(1000L, 2000L, 4000L), delays)
+        }
+    }
+
+    @Test
+    fun testExponentialDelayExplicitBaseDelay() = testWithEngine(MockEngine) {
+        val delays = mutableListOf<Long>()
+        config {
+            engine {
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondOk() }
+            }
+            install(HttpRequestRetry) {
+                retryOnServerErrors(3)
+                exponentialDelay(randomizationMs = 0, baseDelayMs = 200)
+                delay { delays.add(it) }
+            }
+        }
+
+        test { client ->
+            client.get { }
+            assertEquals(listOf(200L, 400L, 800L), delays)
+        }
+    }
+
+    @Test
+    fun testExponentialDelayExplicitBase() = testWithEngine(MockEngine) {
+        val delays = mutableListOf<Long>()
+        config {
+            engine {
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondOk() }
+            }
+            install(HttpRequestRetry) {
+                retryOnServerErrors(3)
+                exponentialDelay(randomizationMs = 0, base = 1.1)
+                delay { delays.add(it) }
+            }
+        }
+
+        test { client ->
+            client.get { }
+            assertEquals(listOf(1000L, 1100L, 1210L), delays)
         }
     }
 
@@ -412,4 +464,275 @@ class HttpRequestRetryTest {
             assertEquals(HttpStatusCode.OK, response.status)
         }
     }
+
+    @Test
+    fun testResponseBodyCheckIgnoresEmpty() = testWithEngine(MockEngine) {
+        config {
+            engine {
+                addHandler { respondError(HttpStatusCode.Unauthorized, "") }
+            }
+            install(HttpRequestRetry) {
+                retryOnExceptionIf(1) { _, e ->
+                    e.printStackTrace()
+                    true
+                }
+            }
+        }
+
+        test { client ->
+            try {
+                val response = client.get { }
+                assertEquals(HttpStatusCode.Unauthorized, response.status)
+                assertEquals("", response.body())
+            } catch (cause: Throwable) {
+                fail("No exception should be thrown", cause)
+            }
+        }
+    }
+
+    // KTOR-8820
+    @Test
+    fun testRetryWithLargeEncodedBody() = testWithEngine(MockEngine, timeout = 10.seconds) {
+        config {
+            engine {
+                addHandler {
+                    // Compressed body size should be larger than DEFAULT_BUFFER_SIZE to reproduce the bug
+                    val bytes = ByteArray(2 * 1024 * 1024) { it.toByte() }
+                    respond(
+                        GZipEncoder.encode(ByteReadChannel(bytes)),
+                        headers = headersOf(HttpHeaders.ContentEncoding, "gzip"),
+                    )
+                }
+            }
+
+            install(HttpRequestRetry) {
+                noRetry()
+            }
+            install(ContentEncoding) {
+                gzip()
+            }
+        }
+
+        test { client ->
+            val response = client.get { }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+    }
+
+    @Test
+    fun testRetryHasPriorityOverHttpSend() = testWithEngine(MockEngine) {
+        val maxRetriesCount = 5
+        var counter = 1
+        config {
+            engine {
+                addHandler {
+                    if (counter < maxRetriesCount) {
+                        counter++
+                        respondError(HttpStatusCode.InternalServerError)
+                    } else {
+                        respondOk()
+                    }
+                }
+            }
+
+            install(HttpRequestRetry) {
+                retryOnServerErrors(maxRetriesCount)
+                delayMillis { 0L }
+            }
+            install(HttpSend) {
+                maxSendCount = 1
+            }
+        }
+
+        test { client ->
+            assertEquals(HttpStatusCode.OK, client.get("/").status)
+            assertEquals(maxRetriesCount, counter)
+        }
+    }
+
+    @Test
+    fun testMaxSendCountGreaterThanMaxRetries() = testWithEngine(MockEngine) {
+        config {
+            engine {
+                addHandler { request ->
+                    if (request.url.toString().endsWith("/ok")) {
+                        respondOk()
+                    } else {
+                        respondRedirect("/ok")
+                    }
+                }
+            }
+
+            install(HttpRequestRetry) {
+                retryOnServerErrors(maxRetries = 0)
+                delayMillis { 0L }
+            }
+        }
+
+        test { client ->
+            assertEquals(HttpStatusCode.OK, client.get("/").status)
+        }
+    }
+
+    @Test
+    fun testMaxSendCountEqualToMaxRetries() = testWithEngine(MockEngine) {
+        var counter = 0
+        config {
+            engine {
+                addHandler {
+                    if (counter < 2) {
+                        counter++
+                        respondError(HttpStatusCode.InternalServerError)
+                    } else {
+                        respondOk()
+                    }
+                }
+            }
+
+            install(HttpRequestRetry) {
+                retryOnServerErrors(maxRetries = 2)
+                delayMillis { 0L }
+            }
+            install(HttpSend) {
+                maxSendCount = 2
+            }
+        }
+
+        test { client ->
+            assertEquals(HttpStatusCode.OK, client.get("/").status)
+            assertEquals(2, counter)
+        }
+    }
+
+    @Test
+    fun testRetryWithMaxValueDoesNotFailAllRequests() = testWithEngine(MockEngine) {
+        val maxRetriesCount = Int.MAX_VALUE
+        config {
+            engine { addHandler { respondOk() } }
+
+            install(HttpRequestRetry) {
+                retryOnExceptionIf(maxRetriesCount) { _, _ ->
+                    // request shouldn't fail and shouldn't retry
+                    false
+                }
+            }
+        }
+
+        /*
+         * This is testing for a bug specific to using Int.MAX_VALUE as the
+         * maxRetriesCount value.
+         * No need to actually test retry behavior, as the bug happens
+         * immediately, without any retries.
+         */
+        test { client ->
+            assertEquals(HttpStatusCode.OK, client.get("/").status)
+        }
+    }
+
+    @Test
+    fun `request job tracks attempt until response body is consumed`() = testWithEngine(MockEngine) {
+        lateinit var requestJob: Job
+        config {
+            engine { addHandler { respond(ByteChannel(), HttpStatusCode.OK) } }
+            install(RequestJobListener) { onRequestJob = { requestJob = it } }
+            install(HttpRequestRetry) { noRetry() }
+        }
+
+        test { client ->
+            client.prepareGet("/").execute { response ->
+                assertTrue(requestJob.isActive, "Request job should wait for the response body")
+
+                requestJob.cancel()
+                assertTrue(response.coroutineContext.job.isCancelled, "Request cancellation should reach the call")
+            }
+        }
+    }
+
+    @Test
+    fun `request job completes after retried request`() = testWithEngine(MockEngine) {
+        lateinit var requestJob: Job
+        config {
+            engine {
+                addHandler { respondError(HttpStatusCode.InternalServerError) }
+                addHandler { respondOk("OK") }
+            }
+            install(RequestJobListener) { onRequestJob = { requestJob = it } }
+            install(HttpRequestRetry) {
+                retryOnServerErrors(maxRetries = 1)
+                delayMillis { 0 }
+            }
+        }
+
+        test { client ->
+            client.prepareGet("/").execute { it.bodyAsText() }
+            withTimeout(1.seconds) { requestJob.join() }
+        }
+    }
+
+    @Test
+    fun `does not retry when request job is cancelled`() = testWithEngine(MockEngine) {
+        val request = HttpRequestBuilder()
+        var retryChecks = 0
+        config {
+            engine {
+                addHandler {
+                    request.executionContext.cancel()
+                    awaitCancellation()
+                }
+            }
+            install(HttpRequestRetry) {
+                retryOnExceptionIf(maxRetries = 3) { _, _ ->
+                    retryChecks++
+                    true
+                }
+                delayMillis { 0 }
+            }
+        }
+
+        test { client ->
+            assertFailsWith<CancellationException> { client.get(request) }
+            assertEquals(0, retryChecks)
+        }
+    }
+
+    @Test
+    fun `does not retry when caller is cancelled`() = testWithEngine(MockEngine) {
+        val requestStarted = CompletableDeferred<Unit>()
+        var retryChecks = 0
+        config {
+            engine {
+                addHandler {
+                    requestStarted.complete(Unit)
+                    awaitCancellation()
+                }
+            }
+            install(HttpRequestRetry) {
+                retryOnExceptionIf(maxRetries = 3) { _, _ ->
+                    retryChecks++
+                    true
+                }
+                delayMillis { 0 }
+            }
+        }
+
+        test { client ->
+            coroutineScope {
+                val requestJob = launch { client.get("/") }
+                requestStarted.await()
+                requestJob.cancelAndJoin()
+            }
+            assertEquals(0, retryChecks)
+        }
+    }
+}
+
+private val RequestJobListener = createClientPlugin("RequestJobListener", { RequestJobListenerConfig() }) {
+    on(Send) { request ->
+        pluginConfig.onRequestJob(request.executionContext)
+        proceed(request)
+    }
+}
+
+private class RequestJobListenerConfig {
+    var onRequestJob: (Job) -> Unit = {}
 }

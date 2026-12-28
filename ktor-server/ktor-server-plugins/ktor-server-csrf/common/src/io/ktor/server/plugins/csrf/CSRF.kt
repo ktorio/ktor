@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.plugins.csrf
@@ -12,7 +12,7 @@ import io.ktor.server.request.*
  * This plugin provides mitigations for cross-site request forgery (CSRF).
  *
  * There are several ways to prevent CSRF attacks, each with different pros / cons depending on how
- * your website is structured.  The [OWASP cheatsheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)
+ * your website is structured.  The [OWASP cheatsheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
  * enumerates the mitigations provided here.
  *
  * Example:
@@ -29,6 +29,8 @@ import io.ktor.server.request.*
  *      checkHeader("X-CSRF-Token")
  *  }
  *  ```
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.csrf.CSRF)
  *
  * @see io.ktor.server.sessions.SameSite for preventing cookies from being used when navigating from external sites
  */
@@ -52,6 +54,9 @@ public val CSRF: RouteScopedPlugin<CSRFConfig> = createRouteScopedPlugin("CSRF",
     }
 
     onCall { call ->
+        if (call.response.isCommitted) {
+            return@onCall
+        }
 
         if (call.request.httpMethod in setOf(HttpMethod.Get, HttpMethod.Head, HttpMethod.Options)) {
             return@onCall

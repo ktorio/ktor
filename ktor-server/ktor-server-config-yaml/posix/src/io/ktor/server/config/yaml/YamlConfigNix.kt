@@ -1,22 +1,24 @@
 /*
- * Copyright 2014-2022 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.config.yaml
 
+import com.charleskorn.kaml.Yaml
+import com.charleskorn.kaml.YamlMap
 import io.ktor.server.config.*
 import io.ktor.utils.io.core.*
 import io.ktor.utils.io.errors.*
 import io.ktor.utils.io.pool.*
 import kotlinx.cinterop.*
-import net.mamoe.yamlkt.*
+import kotlinx.serialization.decodeFromString
 import platform.posix.*
 
 private fun init() {
     addConfigLoader(YamlConfigLoader())
 }
 
-@Suppress("DEPRECATION")
+@Suppress("DEPRECATION", "unused")
 @OptIn(ExperimentalStdlibApi::class)
 @EagerInitialization
 private val initHook = init()
@@ -25,18 +27,20 @@ private val initHook = init()
  * Loads a configuration from the YAML file, if found.
  * On JVM, loads a configuration from application resources, if exist; otherwise, reads a configuration from a file.
  * On Native, always reads a configuration from a file.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.config.yaml.YamlConfig)
  */
+@Suppress("ktlint:standard:function-naming")
 public actual fun YamlConfig(path: String?): YamlConfig? {
     val resolvedPath = when {
-        path != null && path.endsWith(".yaml") -> path
+        path != null && (path.endsWith(".yaml") || path.endsWith(".yml")) -> path
         path == null && access(DEFAULT_YAML_FILENAME, F_OK) == 0 -> DEFAULT_YAML_FILENAME
         else -> null
     } ?: return null
     val content = readFile(resolvedPath)
-    val yaml = Yaml.decodeYamlFromString(content) as? YamlMap
-        ?: throw ApplicationConfigurationException("$resolvedPath should be a YAML dictionary")
+    val yaml = Yaml.default.decodeFromString<YamlMap>(content)
 
-    return YamlConfig(yaml).apply { checkEnvironmentVariables() }
+    return YamlConfig.from(yaml)
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -72,4 +76,4 @@ private fun CPointer<FILE>.readFileChunk(
 }.convert()
 
 @OptIn(ExperimentalForeignApi::class)
-internal actual fun getEnvironmentValue(key: String): String? = getenv(key)?.toKString()
+internal actual fun getSystemPropertyOrEnvironmentVariable(key: String): String? = getenv(key)?.toKString()

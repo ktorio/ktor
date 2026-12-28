@@ -1,21 +1,28 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
-import com.fasterxml.jackson.annotation.*
+import com.fasterxml.jackson.annotation.JsonIgnore
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.dataformat.smile.SmileFactory
+import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.contentnegotiation.tests.*
 import io.ktor.client.request.*
-import io.ktor.client.tests.utils.*
+import io.ktor.client.test.base.*
 import io.ktor.http.*
 import io.ktor.serialization.*
 import io.ktor.serialization.jackson.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import kotlin.test.*
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ClientJacksonTest : AbstractClientContentNegotiationTest() {
     private val converter = JacksonConverter()
@@ -23,6 +30,8 @@ class ClientJacksonTest : AbstractClientContentNegotiationTest() {
     override val defaultContentType: ContentType = ContentType.Application.Json
     override val customContentType: ContentType = ContentType.parse("application/x-json")
     override val webSocketsConverter: WebsocketContentConverter = JacksonWebsocketContentConverter()
+
+    private val smileContentType = ContentType.parse("application/x-jackson-smile")
 
     override fun ContentNegotiationConfig.configureContentNegotiation(contentType: ContentType) {
         register(contentType, converter)
@@ -44,6 +53,20 @@ class ClientJacksonTest : AbstractClientContentNegotiationTest() {
                     ":" +
                     "${call.request.headers[HttpHeaders.ContentLength]}"
             )
+        }
+        post("/smile") {
+            val input = call.receiveStream()
+
+            val mapper = ObjectMapper(SmileFactory())
+            val data = mapper.readValue(input, jacksonTypeRef<Map<*, *>>())
+            assertEquals(mapOf("value" to "request"), data)
+
+            val response = mapOf(
+                "ok" to true,
+                "result" to listOf(mapOf("value" to "response", "ignoredValue" to "not_ignored"))
+            )
+
+            call.respondBytes(mapper.writeValueAsBytes(response), smileContentType)
         }
     }
 
@@ -88,7 +111,7 @@ class ClientJacksonTest : AbstractClientContentNegotiationTest() {
     fun testNotChunkedEncodingIfSet() = testWithEngine(CIO) {
         config {
             install(ContentNegotiation) {
-                jackson(streamRequestBody = false)
+                jackson(streamBody = false)
             }
         }
 
@@ -100,6 +123,33 @@ class ClientJacksonTest : AbstractClientContentNegotiationTest() {
             }.body<String>()
 
             assertEquals("null:19", response)
+        }
+    }
+
+    @Test
+    fun testSmileEncoding() = testWithEngine(CIO) {
+        val smileMapper = ObjectMapper(SmileFactory()).apply {
+            registerKotlinModule()
+        }
+
+        config {
+            install(ContentNegotiation) {
+                register(smileContentType, JacksonConverter(smileMapper))
+            }
+        }
+
+        test { client ->
+            val response = client.post {
+                url(port = serverPort, path = "smile")
+                setBody(Jackson("request", "ignored"))
+                contentType(smileContentType)
+                accept(smileContentType)
+            }.body<Response<List<Jackson>>>()
+
+            assertTrue(response.ok)
+            val list = response.result!!
+            assertEquals(1, list.size)
+            assertEquals(Jackson("response", null), list[0]) // encoded with GsonConverter
         }
     }
 

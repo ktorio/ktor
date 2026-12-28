@@ -1,6 +1,6 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.server.testing
 
@@ -18,9 +18,11 @@ import io.ktor.util.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
-import kotlinx.atomicfu.*
+import kotlinx.atomicfu.AtomicRef
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.*
-import kotlin.coroutines.*
+import kotlin.coroutines.CoroutineContext
+import kotlin.io.encoding.Base64
 
 @OptIn(InternalAPI::class)
 @PublicAPICandidate("2.2.0")
@@ -29,6 +31,8 @@ internal const val CONFIG_KEY_THROW_ON_EXCEPTION = "ktor.test.throwOnException"
 /**
  * A test engine that provides a way to simulate application calls to the existing application module(s)
  * without actual HTTP connection.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationEngine)
  */
 public class TestApplicationEngine(
     environment: ApplicationEnvironment = createTestEnvironment(),
@@ -39,16 +43,19 @@ public class TestApplicationEngine(
 ) : BaseApplicationEngine(environment, monitor, developmentMode, EnginePipeline(developmentMode)), CoroutineScope {
 
     private val testEngineJob = Job(applicationProvider().parentCoroutineContext[Job])
-    private var cancellationDeferred: CompletableJob? = null
+    private var cancellationJob: CompletableJob? = null
 
     override val coroutineContext: CoroutineContext =
-        applicationProvider().parentCoroutineContext + testEngineJob + configuration.dispatcher
+        configuration.dispatcher + applicationProvider().parentCoroutineContext + testEngineJob
 
     public val application: Application
         get() = applicationProvider()
 
     /**
      * An engine configuration for a test application.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationEngine.Configuration)
+     *
      * @property dispatcher to run handlers and interceptors on
      */
     public class Configuration : BaseApplicationEngine.Configuration() {
@@ -62,7 +69,7 @@ public class TestApplicationEngine(
 
     /**
      * An interceptor for engine calls.
-     * Can be modified to emulate behaviour of a specific engine (e.g. error handling).
+     * Can be modified to emulate the behaviour of a specific engine (e.g. error handling).
      */
     private val _callInterceptor: AtomicRef<(suspend PipelineContext<Unit, PipelineCall>.(Unit) -> Unit)?> =
         atomic(null)
@@ -75,11 +82,13 @@ public class TestApplicationEngine(
 
     /**
      * An instance of a client engine to be used in [client].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationEngine.engine)
      */
     public val engine: HttpClientEngine = TestHttpClientEngine.create { app = this@TestApplicationEngine }
 
     /**
-     * A client instance connected to this test server instance. Only works until engine stop invocation.
+     * A client instance connected to this test server instance. Only works until the engine stops invocation.
      */
     private val _client = atomic<HttpClient?>(null)
 
@@ -100,27 +109,38 @@ public class TestApplicationEngine(
             try {
                 call.application.execute(call)
             } catch (cause: Throwable) {
-                handleTestFailure(cause)
+                @Suppress("INVISIBLE_REFERENCE")
+                val routeCall = call.attributes.getOrNull(io.ktor.server.routing.routingCallKey)
+                if (routeCall != null) {
+                    handleTestFailure(routeCall, cause)
+                } else {
+                    handleTestFailure(call, cause)
+                }
             }
         }
     }
 
-    private suspend fun PipelineContext<Unit, PipelineCall>.handleTestFailure(cause: Throwable) {
+    private suspend fun handleTestFailure(call: ApplicationCall, cause: Throwable) {
         logError(call, cause)
+        if (call.response.isSent) return
 
         val throwOnException = environment.config
             .propertyOrNull(CONFIG_KEY_THROW_ON_EXCEPTION)
-            ?.getString()?.toBoolean() ?: true
-        tryRespondError(
-            defaultExceptionStatusCode(cause)
-                ?: if (throwOnException) throw cause else HttpStatusCode.InternalServerError
-        )
+            ?.getString()?.toBoolean() != false
+        val statusCode = defaultExceptionStatusCode(cause)
+            ?: if (throwOnException) throw cause else HttpStatusCode.InternalServerError
+
+        tryRespondError(call, statusCode, cause.message)
     }
 
-    private suspend fun PipelineContext<Unit, PipelineCall>.tryRespondError(statusCode: HttpStatusCode) {
+    private suspend fun tryRespondError(call: ApplicationCall, statusCode: HttpStatusCode, message: String?) {
+        if (call.response.isCommitted || call.response.isSent) return
         try {
-            call.respond(statusCode)
-        } catch (ignore: BaseApplicationResponse.ResponseAlreadySentException) {
+            when (message) {
+                null -> call.respond(statusCode)
+                else -> call.respond(statusCode, message)
+            }
+        } catch (_: BaseApplicationResponse.ResponseAlreadySentException) {
         }
     }
 
@@ -144,7 +164,7 @@ public class TestApplicationEngine(
 
     override fun start(wait: Boolean): ApplicationEngine {
         check(testEngineJob.isActive) { "Test engine is already completed" }
-        cancellationDeferred = stopServerOnCancellation(
+        cancellationJob = stopServerOnCancellation(
             applicationProvider(),
             configuration.shutdownGracePeriod,
             configuration.shutdownTimeout
@@ -157,7 +177,7 @@ public class TestApplicationEngine(
 
     override fun stop(gracePeriodMillis: Long, timeoutMillis: Long) {
         try {
-            cancellationDeferred?.complete()
+            cancellationJob?.complete()
             client.close()
             engine.close()
             monitor.raise(ApplicationStopPreparing, environment)
@@ -166,49 +186,8 @@ public class TestApplicationEngine(
         }
     }
 
-    /**
-     * Installs a hook for test requests.
-     */
-    public fun hookRequests(
-        processRequest: TestApplicationRequest.(setup: TestApplicationRequest.() -> Unit) -> Unit,
-        processResponse: TestApplicationCall.() -> Unit,
-        block: () -> Unit
-    ) {
-        val oldProcessRequest = this.processRequest
-        val oldProcessResponse = this.processResponse
-        this.processRequest = {
-            oldProcessRequest {
-                processRequest(it)
-            }
-        }
-        this.processResponse = {
-            oldProcessResponse()
-            processResponse()
-        }
-        try {
-            block()
-        } finally {
-            this.processResponse = oldProcessResponse
-            this.processRequest = oldProcessRequest
-        }
-    }
-
-    /**
-     * Makes a test request.
-     */
-    @OptIn(DelicateCoroutinesApi::class)
-    public fun handleRequest(
-        closeRequest: Boolean = true,
-        setup: TestApplicationRequest.() -> Unit
-    ): TestApplicationCall {
-        val callJob = GlobalScope.async(coroutineContext) {
-            handleRequestNonBlocking(closeRequest, timeoutAttributes = null, setup)
-        }
-
-        return maybeRunBlocking { callJob.await() }
-    }
-
-    internal suspend fun handleRequestNonBlocking(
+    internal fun handleRequest(
+        clientJob: Job,
         closeRequest: Boolean = true,
         timeoutAttributes: HttpTimeoutConfig? = null,
         setup: TestApplicationRequest.() -> Unit
@@ -224,13 +203,28 @@ public class TestApplicationEngine(
             call.attributes.put(timeoutAttributesKey, timeoutAttributes)
         }
 
-        val context = SupervisorJob(job) + CoroutineName("request")
-        withContext(coroutineContext + context) {
-            pipeline.execute(call)
-            call.response.awaitForResponseCompletion()
+        val response = call.response
+        val requestScope = CoroutineScope(coroutineContext + job)
+        val request = requestScope.launch(CoroutineName("request")) {
+            try {
+                coroutineScope {
+                    pipeline.execute(call)
+                    response.awaitForResponseCompletion()
+                }
+                processResponse(call)
+                response.completeResponse()
+            } catch (cause: Throwable) {
+                response.responseChannel.completeExceptionally(cause)
+            }
         }
-        context.cancel()
-        processResponse(call)
+        val clientCancellation = clientJob.invokeOnCompletion { cause ->
+            if (cause != null) request.cancel(CancellationException("Client request cancelled", cause))
+        }
+        request.invokeOnCompletion { cause ->
+            clientCancellation.dispose()
+            if (cause != null) response.responseChannel.completeExceptionally(cause)
+            job.cancel()
+        }
 
         return call
     }
@@ -240,73 +234,21 @@ public class TestApplicationEngine(
             this.uri = uri
             addHeader(HttpHeaders.Connection, "Upgrade")
             addHeader(HttpHeaders.Upgrade, "websocket")
-            addHeader(HttpHeaders.SecWebSocketKey, "test".toByteArray().encodeBase64())
+            addHeader(HttpHeaders.SecWebSocketKey, Base64.encode("test".toByteArray()))
 
             processRequest(setup)
         }
 
     /**
-     * Makes a test request that sets up a websocket session and waits for completion.
-     */
-    public fun handleWebSocket(uri: String, setup: TestApplicationRequest.() -> Unit): TestApplicationCall {
-        val call = createWebSocketCall(uri, setup)
-
-        // we can't simply do runBlocking here because runBlocking is not completing
-        // until all children completion (writer is the most dangerous example that can cause deadlock here)
-        val pipelineExecuted = CompletableDeferred<Unit>(coroutineContext[Job])
-        launch(configuration.dispatcher) {
-            try {
-                pipeline.execute(call)
-                pipelineExecuted.complete(Unit)
-            } catch (cause: Throwable) {
-                pipelineExecuted.completeExceptionally(cause)
-            }
-        }
-        processResponse(call)
-
-        maybeRunBlocking {
-            pipelineExecuted.join()
-        }
-
-        return call
-    }
-
-    /**
      * Creates an instance of a test call but doesn't start request processing.
      */
-    public fun createCall(
+    private fun createCall(
         readResponse: Boolean = false,
         closeRequest: Boolean = true,
         context: CoroutineContext = Dispatchers.IOBridge,
         setup: TestApplicationRequest.() -> Unit
     ): TestApplicationCall = TestApplicationCall(applicationProvider(), readResponse, closeRequest, context).apply {
         setup(request)
-    }
-}
-
-/**
- * Keeps cookies between requests inside the [callback].
- *
- * This processes [HttpHeaders.SetCookie] from the responses and produce [HttpHeaders.Cookie] in subsequent requests.
- */
-public fun TestApplicationEngine.cookiesSession(callback: () -> Unit) {
-    val trackedCookies: MutableList<Cookie> = mutableListOf()
-
-    hookRequests(
-        processRequest = { setup ->
-            addHeader(
-                HttpHeaders.Cookie,
-                trackedCookies.joinToString("; ") {
-                    (it.name).encodeURLParameter() + "=" + (it.value).encodeURLParameter()
-                }
-            )
-            setup() // setup after setting the cookie so the user can override cookies
-        },
-        processResponse = {
-            trackedCookies += response.headers.values(HttpHeaders.SetCookie).map { parseServerSetCookieHeader(it) }
-        }
-    ) {
-        callback()
     }
 }
 

@@ -4,7 +4,6 @@
 
 package io.ktor.network.selector
 
-import io.ktor.utils.io.errors.*
 import kotlinx.coroutines.*
 import kotlinx.io.IOException
 import java.nio.channels.*
@@ -13,6 +12,8 @@ import kotlin.coroutines.*
 
 /**
  * Base class for NIO selector managers
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.network.selector.SelectorManagerSupport)
  */
 public abstract class SelectorManagerSupport internal constructor() : SelectorManager {
     public final override val provider: SelectorProvider = SelectorProvider.provider()

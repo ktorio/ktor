@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.sessions
@@ -11,6 +11,8 @@ import io.ktor.server.response.*
 /**
  * A session transport that sets or gets the specific header [name],
  * applying/un-applying the specified transforms defined by [transformers].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.sessions.SessionTransportHeader)
  *
  * @property name is a header name
  * @property transformers is a list of registered session transformers

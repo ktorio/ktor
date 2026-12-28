@@ -1,12 +1,14 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
+
 package io.ktor.serialization.kotlinx.test
 
 import io.ktor.http.*
 import io.ktor.http.content.*
 import io.ktor.serialization.*
 import io.ktor.serialization.kotlinx.*
+import io.ktor.test.*
 import io.ktor.test.dispatcher.*
 import io.ktor.util.reflect.*
 import io.ktor.utils.io.*
@@ -41,7 +43,7 @@ public abstract class AbstractSerializationTest<T : SerialFormat> {
 
     @Test
     public fun testMapsElements() {
-        testSuspend {
+        runTest {
             val testSerializer = KotlinxSerializationConverter(defaultSerializationFormat)
             testSerializer.testSerialize(
                 mapOf(
@@ -84,7 +86,7 @@ public abstract class AbstractSerializationTest<T : SerialFormat> {
 
     @Test
     public fun testRegisterCustom() {
-        testSuspend {
+        runTest {
             val serializer = KotlinxSerializationConverter(defaultSerializationFormat)
 
             val user = User(1, "vasya")
@@ -95,7 +97,7 @@ public abstract class AbstractSerializationTest<T : SerialFormat> {
 
     @Test
     public fun testRegisterCustomList() {
-        testSuspend {
+        runTest {
             val serializer = KotlinxSerializationConverter(defaultSerializationFormat)
 
             val user = User(2, "petya")
@@ -116,7 +118,7 @@ public abstract class AbstractSerializationTest<T : SerialFormat> {
 
     @Test
     public open fun testRegisterCustomFlow() {
-        testSuspend {
+        runTest {
             val serializer = KotlinxSerializationConverter(defaultSerializationFormat)
 
             val user = User(2, "petya")
@@ -135,20 +137,21 @@ public abstract class AbstractSerializationTest<T : SerialFormat> {
         }
     }
 
-    @OptIn(DelicateCoroutinesApi::class, InternalAPI::class)
+    @OptIn(DelicateCoroutinesApi::class)
     protected suspend inline fun <reified T : Any> ContentConverter.testSerialize(data: T): ByteArray {
         return when (
             val content =
                 serialize(defaultContentType, Charsets.UTF_8, typeInfo<T>(), data)
         ) {
             is OutgoingContent.ByteArrayContent -> content.bytes()
+
             is ChannelWriterContent -> {
                 val channel = ByteChannel()
                 GlobalScope.launch {
                     content.writeTo(channel)
                     channel.close()
                 }
-                channel.readRemaining().readByteArray()
+                channel.readBuffer().readByteArray()
             }
 
             else -> error("Failed to get serialized $data")

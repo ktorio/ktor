@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.auth
@@ -7,24 +7,34 @@ package io.ktor.server.auth
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.request.*
 import io.ktor.util.*
 
 /**
  * OAuth versions used in configuration.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthVersion)
  */
 
 public enum class OAuthVersion {
-    V10a, V20
+    V10a,
+    V20,
 }
 
 /**
  * OAuth server settings.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthServerSettings)
+ *
  * @property name configuration name
  * @property version OAuth version (1a or 2)
  */
 public sealed class OAuthServerSettings(public val name: String, public val version: OAuthVersion) {
     /**
      * OAuth1a server settings
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthServerSettings.OAuth1aServerSettings)
+     *
      * @property requestTokenUrl OAuth server token request URL
      * @property authorizeUrl OAuth server authorization page URL
      * @property accessTokenUrl OAuth server access token request URL
@@ -45,8 +55,12 @@ public sealed class OAuthServerSettings(public val name: String, public val vers
 
     /**
      * OAuth2 server settings
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthServerSettings.OAuth2ServerSettings)
+     *
      * @property authorizeUrl OAuth server authorization page URL
      * @property accessTokenUrl OAuth server access token request URL
+     * @property refreshUrl OAuth server refresh token request URL (optional, only used for API Docs)
      * @property requestMethod HTTP request method to be used to acquire access token (see vendors documentation)
      * @property clientId client id parameter (provided by OAuth server vendor)
      * @property clientSecret client secret parameter (provided by OAuth server vendor)
@@ -57,36 +71,139 @@ public sealed class OAuthServerSettings(public val name: String, public val vers
      * @property authorizeUrlInterceptor an interceptor function to customize authorization URL
      * @property extraAuthParameters extra parameters to send during authentication
      * @property extraTokenParameters extra parameters to send with getting access token call
-     * @property accessTokenInterceptor an interceptor function to customize access token request
+     * @property accessTokenInterceptor an interceptor function to customize the access token request
+     * @property onStateCreated a callback invoked when a new state is generated
+     * @property verifyState verifies the callback state before the access token request
+     * @property extraTokenParametersProvider produces extra parameters to send with the access token request
      */
     public class OAuth2ServerSettings(
         name: String,
         public val authorizeUrl: String,
         public val accessTokenUrl: String,
+        public val refreshUrl: String? = null,
         public val requestMethod: HttpMethod = HttpMethod.Get,
-
         public val clientId: String,
         public val clientSecret: String,
         public val defaultScopes: List<String> = emptyList(),
+        // TODO: merge `defaultScopes` and `defaultScopeDescriptions` in the next major release
+        public val defaultScopeDescriptions: Map<String, String> = emptyMap(),
         public val accessTokenRequiresBasicAuth: Boolean = false,
-
         public val nonceManager: NonceManager = GenerateOnlyNonceManager,
-
-        public val authorizeUrlInterceptor: URLBuilder.() -> Unit = {},
+        public val authorizeUrlInterceptor: URLBuilder.(ApplicationRequest) -> Unit = {},
         public val passParamsInURL: Boolean = false,
         public val extraAuthParameters: List<Pair<String, String>> = emptyList(),
         public val extraTokenParameters: List<Pair<String, String>> = emptyList(),
         public val accessTokenInterceptor: HttpRequestBuilder.() -> Unit = {},
-        public val onStateCreated: suspend (call: ApplicationCall, state: String) -> Unit = { _, _ -> }
-    ) : OAuthServerSettings(name, OAuthVersion.V20)
+        public val onStateCreated: suspend (call: ApplicationCall, state: String) -> Unit = { _, _ -> },
+        public val verifyState: suspend (call: ApplicationCall, state: String?) -> Boolean = { _, state ->
+            nonceManager.verifyNonce(state.orEmpty())
+        },
+        public val extraTokenParametersProvider: suspend (
+            call: ApplicationCall,
+            callback: OAuthCallback.TokenSingle
+        ) -> List<Pair<String, String>> = { _, _ -> emptyList() }
+    ) : OAuthServerSettings(name, OAuthVersion.V20) {
+
+        /**
+         * Constructor kept for binary compatibility.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthServerSettings.OAuth2ServerSettings.OAuth2ServerSettings)
+         */
+        public constructor(
+            name: String,
+            authorizeUrl: String,
+            accessTokenUrl: String,
+            refreshUrl: String? = null,
+            requestMethod: HttpMethod = HttpMethod.Get,
+            clientId: String,
+            clientSecret: String,
+            defaultScopes: List<String> = emptyList(),
+            defaultScopeDescriptions: Map<String, String> = emptyMap(),
+            accessTokenRequiresBasicAuth: Boolean = false,
+            nonceManager: NonceManager = GenerateOnlyNonceManager,
+            authorizeUrlInterceptor: URLBuilder.(ApplicationRequest) -> Unit = {},
+            passParamsInURL: Boolean = false,
+            extraAuthParameters: List<Pair<String, String>> = emptyList(),
+            extraTokenParameters: List<Pair<String, String>> = emptyList(),
+            accessTokenInterceptor: HttpRequestBuilder.() -> Unit = {},
+            onStateCreated: suspend (call: ApplicationCall, state: String) -> Unit = { _, _ -> }
+        ) : this(
+            name,
+            authorizeUrl,
+            accessTokenUrl,
+            refreshUrl,
+            requestMethod,
+            clientId,
+            clientSecret,
+            defaultScopes,
+            defaultScopeDescriptions,
+            accessTokenRequiresBasicAuth,
+            nonceManager,
+            authorizeUrlInterceptor,
+            passParamsInURL,
+            extraAuthParameters,
+            extraTokenParameters,
+            accessTokenInterceptor,
+            onStateCreated,
+            verifyState = { _, state -> nonceManager.verifyNonce(state.orEmpty()) },
+            extraTokenParametersProvider = { _, _ -> emptyList() }
+        )
+
+        /**
+         * Constructor that accepts the old style authorizeUrlInterceptor for backward compatibility
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthServerSettings.OAuth2ServerSettings.OAuth2ServerSettings)
+         */
+        @Deprecated(level = DeprecationLevel.HIDDEN, message = "Compatibility with authorizeUrlInterceptor change")
+        public constructor(
+            name: String,
+            authorizeUrl: String,
+            accessTokenUrl: String,
+            requestMethod: HttpMethod = HttpMethod.Get,
+            clientId: String,
+            clientSecret: String,
+            defaultScopes: List<String> = emptyList(),
+            accessTokenRequiresBasicAuth: Boolean = false,
+            nonceManager: NonceManager = GenerateOnlyNonceManager,
+            authorizeUrlInterceptor: URLBuilder.() -> Unit = {},
+            passParamsInURL: Boolean = false,
+            extraAuthParameters: List<Pair<String, String>> = emptyList(),
+            extraTokenParameters: List<Pair<String, String>> = emptyList(),
+            accessTokenInterceptor: HttpRequestBuilder.() -> Unit = {},
+            onStateCreated: suspend (call: ApplicationCall, state: String) -> Unit = { _, _ -> }
+        ) : this(
+            name,
+            authorizeUrl,
+            accessTokenUrl,
+            refreshUrl = null,
+            requestMethod,
+            clientId,
+            clientSecret,
+            defaultScopes,
+            defaultScopeDescriptions = emptyMap(),
+            accessTokenRequiresBasicAuth,
+            nonceManager,
+            authorizeUrlInterceptor = { _: ApplicationRequest -> authorizeUrlInterceptor() },
+            passParamsInURL,
+            extraAuthParameters,
+            extraTokenParameters,
+            accessTokenInterceptor,
+            onStateCreated
+        )
+    }
 }
 
 /**
  * OAuth callback parameters.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthCallback)
  */
 public sealed class OAuthCallback {
     /**
-     * An OAuth1a token pair callback parameters.
+     * OAuth1a token pair callback parameters.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthCallback.TokenPair)
+     *
      * @property token OAuth1a token
      * @property tokenSecret OAuth1a token secret
      */
@@ -94,6 +211,9 @@ public sealed class OAuthCallback {
 
     /**
      * An OAuth2 token callback parameter.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthCallback.TokenSingle)
+     *
      * @property token OAuth2 token provided by server
      * @property state passed from a client (ktor server) during authorization startup
      */
@@ -101,6 +221,9 @@ public sealed class OAuthCallback {
 
     /**
      * Oauth2 error callback parameters
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthCallback.Error)
+     *
      * @property error the error code passed from the identity provider
      * @property errorDescription optionally passed, human-readable description of the error code
      */
@@ -109,10 +232,15 @@ public sealed class OAuthCallback {
 
 /**
  * An OAuth access token acquired from the server.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthAccessTokenResponse)
  */
-public sealed class OAuthAccessTokenResponse : Principal {
+public sealed class OAuthAccessTokenResponse {
     /**
      * OAuth1a access token acquired from the server
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthAccessTokenResponse.OAuth1a)
+     *
      * @property token itself
      * @property tokenSecret token secret to be used with [token]
      * @property extraParameters contains additional parameters provided by the server
@@ -125,6 +253,9 @@ public sealed class OAuthAccessTokenResponse : Principal {
 
     /**
      * OAuth2 access token acquired from the server
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthAccessTokenResponse.OAuth2)
+     *
      * @property accessToken access token from server
      * @property tokenType OAuth2 token type (usually Bearer)
      * @property expiresIn token expiration timestamp
@@ -158,6 +289,8 @@ public sealed class OAuthAccessTokenResponse : Principal {
 
 /**
  * OAuth grant types constants.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuthGrantTypes)
  */
 
 public object OAuthGrantTypes {

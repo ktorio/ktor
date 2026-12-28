@@ -1,6 +1,10 @@
+/*
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
+
 package io.ktor.utils.io.core
 
-import io.ktor.utils.io.IO_DEPRECATION_MESSAGE
+import io.ktor.utils.io.*
 import kotlinx.io.Buffer
 import kotlin.math.*
 
@@ -12,7 +16,7 @@ import kotlin.math.*
 @Deprecated(
     IO_DEPRECATION_MESSAGE,
     level = DeprecationLevel.ERROR,
-    replaceWith = ReplaceWith("write(other, min(other.size, maxSize.toLong())")
+    replaceWith = ReplaceWith("write(other, min(other.size, maxSize.toLong()))")
 )
 internal fun Buffer.writeBufferAppend(other: Buffer, maxSize: Int): Int {
     val byteCount = min(other.size, maxSize.toLong())

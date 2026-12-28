@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.testing
@@ -10,24 +10,14 @@ import io.ktor.utils.io.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.*
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Makes a test request that sets up a WebSocket session and invokes the [callback] function
  * that handles conversation with the server
  */
-public fun TestApplicationEngine.handleWebSocketConversation(
-    uri: String,
-    setup: TestApplicationRequest.() -> Unit = {},
-    awaitCallback: Boolean = true,
-    callback: suspend TestApplicationCall.(incoming: ReceiveChannel<Frame>, outgoing: SendChannel<Frame>) -> Unit
-): TestApplicationCall {
-    return runBlocking {
-        handleWebSocketConversationNonBlocking(uri, setup, awaitCallback, callback)
-    }
-}
-
 @OptIn(DelicateCoroutinesApi::class)
-internal suspend fun TestApplicationEngine.handleWebSocketConversationNonBlocking(
+internal suspend fun TestApplicationEngine.handleWebSocketConversation(
     uri: String,
     setup: TestApplicationRequest.() -> Unit = {},
     awaitCallback: Boolean = true,
@@ -38,46 +28,46 @@ internal suspend fun TestApplicationEngine.handleWebSocketConversationNonBlockin
         setup()
         bodyChannel = websocketChannel
     }
+    val response = call.response
 
-    // we need this to wait for response channel appearance
-    // otherwise we get NPE at websocket reader start attempt
-    val responseSent: CompletableJob = Job()
-    call.response.responseChannelDeferred.invokeOnCompletion { cause ->
-        when (cause) {
-            null -> responseSent.complete()
-            else -> responseSent.completeExceptionally(cause)
-        }
-    }
-
-    this.launch(configuration.dispatcher) {
+    launch(configuration.dispatcher) {
         try {
-            // execute server-side
             pipeline.execute(call)
-        } catch (t: Throwable) {
-            responseSent.completeExceptionally(t)
+        } catch (cause: Throwable) {
+            response.responseChannel.completeExceptionally(cause)
+        }
+    }.invokeOnCompletion { cause ->
+        if (cause == null) {
+            response.responseChannel.complete(null)
+        } else {
+            response.responseChannel.completeExceptionally(cause)
         }
     }
-
-    val pool = KtorDefaultPool
-    val engineContext = Dispatchers.Unconfined
-    val job = Job()
-    val webSocketContext = engineContext + job
 
     withContext(configuration.dispatcher) {
-        responseSent.join()
+        val responseChannel = response.responseChannel.await()
+            ?: error("WebSocket connection failed")
         processResponse(call)
-        val connectionEstablished = withTimeoutOrNull(1000) {
-            call.response.webSocketEstablished.join()
+        val connectionEstablished = withTimeoutOrNull(1000.milliseconds) {
+            response.webSocketEstablished.join()
         }
         if (connectionEstablished == null) {
-            job.cancel()
-            throw IllegalStateException("WebSocket connection failed")
+            error("WebSocket connection failed")
         }
 
-        val writer = WebSocketWriter(websocketChannel, webSocketContext, pool = pool)
-        val responseChannel = call.response.websocketChannel()
-            ?: error("Expected websocket channel in the established connection")
-        val reader = WebSocketReader(responseChannel, webSocketContext, Int.MAX_VALUE.toLong(), pool)
+        // A child of the engine, so stopping the engine ends a conversation whose server never closes.
+        val job = Job(this@handleWebSocketConversation.coroutineContext[Job])
+        val webSocketContext = Dispatchers.Unconfined + job
+        val pool = KtorDefaultPool
+        val writer =
+            WebSocketWriter(websocketChannel, webSocketContext, pool = pool, queueConfig = ChannelConfig.UNLIMITED)
+        val reader = WebSocketReader(
+            responseChannel,
+            webSocketContext,
+            Int.MAX_VALUE.toLong(),
+            pool,
+            queueConfig = ChannelConfig.UNLIMITED
+        )
 
         val scope = if (awaitCallback) this else GlobalScope
         scope.launch {
@@ -87,7 +77,8 @@ internal suspend fun TestApplicationEngine.handleWebSocketConversationNonBlockin
             } finally {
                 writer.flush()
                 writer.outgoing.close()
-                job.cancelAndJoin()
+                // Keep reading until the server closes, so its reply to our Close still arrives.
+                job.complete()
             }
         }
     }

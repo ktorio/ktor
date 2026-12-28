@@ -45,6 +45,23 @@ class SelectNixTest {
     }
 
     @Test
+    fun `closed descriptor is not closed again when the selector fails`() = testSuspend {
+        val scope = CoroutineScope(CoroutineExceptionHandler { _, _ -> })
+        val closedDescriptors = mutableListOf<Int>()
+        val selector = SelectorHelper(fdSetSize = 3, closeDescriptor = { closedDescriptors.add(it) })
+
+        selector.notifyClosed(42)
+        // The descriptor is too large for the fd set, so the selector fails after the closed descriptor is handled
+        selector.interest(EventInfo(3, SelectInterest.READ, Continuation(coroutineContext) {}))
+
+        val job = selector.start(scope)
+        withTimeout(5000) { job.join() }
+
+        assertTrue(job.isCancelled)
+        assertEquals(listOf(42), closedDescriptors)
+    }
+
+    @Test
     fun selectDescriptorIsNegative() = testSuspend {
         val scope = CoroutineScope(
             CoroutineExceptionHandler { _, cause ->

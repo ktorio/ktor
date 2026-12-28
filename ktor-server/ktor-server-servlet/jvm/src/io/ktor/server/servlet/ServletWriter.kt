@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.servlet
@@ -9,12 +9,14 @@ import io.ktor.utils.io.*
 import io.ktor.utils.io.pool.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.*
+import kotlinx.coroutines.withTimeout
 import java.io.*
 import java.util.concurrent.*
 import javax.servlet.*
+import kotlin.time.Duration
 
-internal fun CoroutineScope.servletWriter(output: ServletOutputStream): ReaderJob {
-    val writer = ServletWriter(output)
+internal fun CoroutineScope.servletWriter(output: ServletOutputStream, idleTimeout: Duration? = null): ReaderJob {
+    val writer = ServletWriter(output, idleTimeout)
     return reader(Dispatchers.IO, writer.channel) {
         writer.run()
     }
@@ -33,14 +35,19 @@ internal val ArrayPool = object : DefaultPool<ByteArray>(1024) {
 
 private const val MAX_COPY_SIZE = 512 * 1024 // 512K
 
-private class ServletWriter(val output: ServletOutputStream) : WriteListener {
+private class ServletWriter(val output: ServletOutputStream, val idleTimeout: Duration? = null) : WriteListener {
     val channel = ByteChannel()
 
     private val events = Channel<Unit>(2)
 
+    init {
+        // Shouldn't be dispatched because the connection can be already completing.
+        // Such an exception closes the connection without sending any data.
+        output.setWriteListener(this)
+    }
+
     suspend fun run() {
         try {
-            output.setWriteListener(this)
             events.receive()
             loop()
 
@@ -77,7 +84,7 @@ private class ServletWriter(val output: ServletOutputStream) : WriteListener {
                 }
 
                 awaitReady()
-                output.write(buffer, 0, rc)
+                output.write(buffer, start, rc)
                 awaitReady()
                 rc
             }
@@ -92,7 +99,13 @@ private class ServletWriter(val output: ServletOutputStream) : WriteListener {
 
     private suspend fun awaitReadySuspend() {
         do {
-            events.receive()
+            if (idleTimeout == null) {
+                events.receive()
+            } else {
+                withTimeout(idleTimeout) {
+                    events.receive()
+                }
+            }
         } while (!output.isReady)
     }
 
@@ -101,7 +114,7 @@ private class ServletWriter(val output: ServletOutputStream) : WriteListener {
             if (!events.trySend(Unit).isSuccess) {
                 events.trySendBlocking(Unit)
             }
-        } catch (ignore: Throwable) {
+        } catch (_: Throwable) {
         }
     }
 

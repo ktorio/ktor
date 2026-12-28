@@ -1,11 +1,10 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.tests.server.testing
 
 import io.ktor.client.*
-import io.ktor.client.network.sockets.*
 import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -24,9 +23,12 @@ import io.ktor.util.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.test.*
-import kotlin.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class TestApplicationTest {
 
@@ -85,6 +87,19 @@ class TestApplicationTest {
         val response = client.get("a")
         assertEquals("OK", response.bodyAsText())
         assertEquals("value_1", response.headers["response_header"])
+    }
+
+    @Test // KTOR-7682
+    fun testApplicationBlockStartBeforeClientCall() = runTest(timeout = 5.seconds) {
+        val application = TestApplication {
+            serverConfig {
+                parentCoroutineContext = coroutineContext
+            }
+        }
+
+        application.start()
+        application.client.get("/")
+        application.stop()
     }
 
     @Test
@@ -160,6 +175,33 @@ class TestApplicationTest {
     }
 
     @Test
+    fun testCanAccessExternalServicesWhileStartingApplication() = testApplication {
+        val startupClient = client
+        var externalValue = ""
+
+        externalServices {
+            hosts("https://test.com") {
+                routing {
+                    get {
+                        call.respond("TEST_VALUE")
+                    }
+                }
+            }
+        }
+        application {
+            externalValue = startupClient.get("https://test.com").bodyAsText()
+        }
+        routing {
+            get {
+                call.respond(externalValue)
+            }
+        }
+
+        val response = client.get("/")
+        assertEquals("TEST_VALUE", response.bodyAsText())
+    }
+
+    @Test
     fun testingSchema() = testApplication {
         routing {
             get("/echo") {
@@ -200,6 +242,22 @@ class TestApplicationTest {
         assertEquals(true, applicationCalled)
         assertEquals(true, applicationStarted)
         assertEquals(true, externalServicesRoutingCalled)
+    }
+
+    @Test
+    fun `stop emits ApplicationStopping once`() = testApplication {
+        var stoppingEvents = 0
+        application {
+            monitor.subscribe(ApplicationStopping) {
+                stoppingEvents++
+            }
+        }
+
+        startApplication()
+        testApplication.stop()
+        testApplication.stop()
+
+        assertEquals(1, stoppingEvents)
     }
 
     @Test
@@ -250,6 +308,40 @@ class TestApplicationTest {
         }
 
         assertEquals("OK", client.get("/").bodyAsText())
+    }
+
+    @Test
+    fun testAccessApplicationInstance() = testApplication {
+        lateinit var configuredApplication: Application
+
+        application { configuredApplication = this }
+        startApplication()
+
+        assertSame(
+            configuredApplication,
+            application,
+            "Application instance should be the same as the one provided to `application` block"
+        )
+    }
+
+    @Test
+    fun testClientConfiguration() = testApplication {
+        application {
+            routing {
+                get("/hello") {
+                    call.respondText("Hello, World!")
+                }
+            }
+        }
+
+        val originalClient = client
+        client = createClient { }
+
+        assertNotSame(originalClient, client, "Client should be changed")
+
+        val response = client.get("/hello")
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("Hello, World!", response.bodyAsText())
     }
 
     @Test
@@ -310,17 +402,14 @@ class TestApplicationTest {
     }
 
     @Test
-    fun testExceptionThrowsByDefault() = testApplication {
+    fun testInternalServerError() = testApplication {
         routing {
             get("/boom") {
                 throw IllegalStateException("error")
             }
         }
 
-        val error = assertFailsWith<IllegalStateException> {
-            client.get("/boom")
-        }
-        assertEquals("error", error.message)
+        assertEquals(HttpStatusCode.InternalServerError, client.get("/boom").status)
     }
 
     @Test
@@ -384,19 +473,19 @@ class TestApplicationTest {
 
     @Test
     fun testCanPassCoroutineContextFromOutside() = testApplication(MyElement("test")) {
-        assertEquals("test", coroutineContext[MyElement]!!.data)
+        assertEquals("test", currentCoroutineContext()[MyElement]!!.data)
         withContext(Dispatchers.Unconfined) {
             assertEquals("test", coroutineContext[MyElement]!!.data)
         }
         routing {
             get {
-                call.respond(coroutineContext[MyElement]!!.data)
+                call.respond(currentCoroutineContext()[MyElement]!!.data)
             }
         }
         assertEquals("test", client.get("/").bodyAsText())
     }
 
-    private fun testSocketTimeoutRead(timeout: Long, expectException: Boolean) = testApplication {
+    private fun testSocketTimeoutRead(timeout: Long, idleMillis: Long, expectException: Boolean) = testApplication {
         routing {
             get {
                 call.respond(
@@ -405,7 +494,7 @@ class TestApplicationTest {
                         override suspend fun writeTo(channel: ByteWriteChannel) {
                             channel.writeByteArray("Hello".toByteArray())
                             channel.flush()
-                            delay(300)
+                            delay(idleMillis)
                         }
                     }
                 )
@@ -419,9 +508,10 @@ class TestApplicationTest {
         }
 
         if (expectException) {
-            assertFailsWith<SocketTimeoutException> {
+            val cause = assertFailsWith<ClosedByteChannelException> {
                 clientWithTimeout.get("/")
             }
+            assertEquals("Socket timeout elapsed", cause.message)
         } else {
             clientWithTimeout.get("/").apply {
                 assertEquals(HttpStatusCode.OK, status)
@@ -429,16 +519,105 @@ class TestApplicationTest {
         }
     }
 
+    // The timeout is detected by polling, so it needs an idle period well above the timeout to fire reliably
     @Test
-    fun testSocketTimeoutReadElapsed() = testSocketTimeoutRead(100, true)
+    fun testSocketTimeoutReadElapsed() = testSocketTimeoutRead(timeout = 100, idleMillis = 1000, expectException = true)
 
     @Test
-    fun testSocketTimeoutReadNotElapsed() = testSocketTimeoutRead(1000, false)
+    fun testSocketTimeoutReadNotElapsed() = testSocketTimeoutRead(
+        timeout = 1000,
+        idleMillis = 300,
+        expectException = false
+    )
 
     @Test
     fun configuration_file_is_not_loaded_automatically() = testApplication {
         application {
             assertNull(environment.config.propertyOrNull("test.property"))
+        }
+    }
+
+    @Test
+    fun testStreamingResponse() = testApplication {
+        val messages = Channel<String>(Channel.UNLIMITED)
+
+        routing {
+            get("/") {
+                call.respondBytesWriter {
+                    repeat(3) {
+                        val msg = "Test $it"
+                        writeStringUtf8(msg + "\n")
+                        flush()
+                        messages.send(msg)
+                        delay(50)
+                    }
+                }
+            }
+        }
+
+        client.prepareGet("/").execute { response ->
+            val channel = response.bodyAsChannel()
+
+            while (!channel.isClosedForRead) {
+                val msg = channel.readLineStrict() ?: break
+                messages.send("[Client] $msg")
+            }
+        }
+
+        messages.close()
+        val collected = buildList {
+            for (msg in messages) add(msg)
+        }
+        val serverMessages = collected.filter { !it.startsWith("[Client]") }.toSet()
+        val clientMessages = collected.filter { it.startsWith("[Client]") }.toSet()
+        assertEquals(setOf("Test 0", "Test 1", "Test 2"), serverMessages)
+        assertEquals(setOf("[Client] Test 0", "[Client] Test 1", "[Client] Test 2"), clientMessages)
+    }
+
+    @Test
+    fun testWriteChannelContentIsWrittenBeforeRespondReturns() = testApplication {
+        routing {
+            get("/") {
+                var released = false
+                call.respond(object : OutgoingContent.WriteChannelContent() {
+                    override suspend fun writeTo(channel: ByteWriteChannel) {
+                        delay(50.milliseconds)
+                        channel.writeStringUtf8(if (released) "released" else "body")
+                    }
+                })
+                released = true
+            }
+        }
+
+        assertEquals("body", client.get("/").bodyAsText())
+    }
+
+    @Test
+    fun testValidHandlerContextWhenStreaming() = testApplication {
+        val writerStopped = CompletableDeferred<Unit>()
+        routing {
+            get("/stream") {
+                withContext(MyElement("stream")) {
+                    call.respondBytesWriter {
+                        assertEquals("request", currentCoroutineContext()[CoroutineName]?.name)
+                        assertEquals("stream", currentCoroutineContext()[MyElement]?.data)
+                        writeStringUtf8("ready\n")
+                        flush()
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            writerStopped.complete(Unit)
+                        }
+                    }
+                }
+            }
+        }
+
+        withTimeout(5.seconds) {
+            client.prepareGet("/stream").execute { response ->
+                assertEquals("ready", response.bodyAsChannel().readLineStrict())
+            }
+            writerStopped.await()
         }
     }
 

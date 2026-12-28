@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.engine
@@ -10,10 +10,10 @@ import io.ktor.util.*
 import io.ktor.util.logging.*
 
 public class CommandLineConfig(
-    public val applicationProperties: ApplicationProperties,
+    public val rootConfig: ServerConfig,
     public val engineConfig: BaseApplicationEngine.Configuration
 ) {
-    public val environment: ApplicationEnvironment = applicationProperties.environment
+    public val environment: ApplicationEnvironment = rootConfig.environment
 }
 
 public object ConfigKeys {
@@ -29,11 +29,16 @@ public object ConfigKeys {
     public const val hostSslKeyAlias: String = "ktor.security.ssl.keyAlias"
     public const val hostSslKeyStorePassword: String = "ktor.security.ssl.keyStorePassword"
     public const val hostSslPrivateKeyPassword: String = "ktor.security.ssl.privateKeyPassword"
+    public const val hostSslTrustStore: String = "ktor.security.ssl.trustStore"
+    public const val hostSslTrustStorePassword: String = "ktor.security.ssl.trustStorePassword"
+    public const val hostSslEnabledProtocols: String = "ktor.security.ssl.enabledProtocols"
     public const val developmentModeKey: String = "ktor.development"
 }
 
 /**
  * Creates an [ApplicationEnvironment] instance from command line arguments
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.CommandLineConfig)
  */
 public fun CommandLineConfig(args: Array<String>): CommandLineConfig {
     val argumentsPairs = args.mapNotNull { it.splitPair('=') }
@@ -50,7 +55,7 @@ public fun CommandLineConfig(args: Array<String>): CommandLineConfig {
         config = configuration
     }
 
-    val applicationProperties = applicationProperties(environment) {
+    val applicationProperties = serverConfig(environment) {
         rootPath = argumentsMap["-path"] ?: configuration.tryGetString(ConfigKeys.rootPathPath) ?: ""
         developmentMode = configuration.tryGetString(ConfigKeys.developmentModeKey)
             ?.let { it.toBoolean() } ?: PlatformUtils.IS_DEVELOPMENT_MODE
@@ -66,6 +71,9 @@ public fun CommandLineConfig(args: Array<String>): CommandLineConfig {
     val sslKeyStorePath = argumentsMap["-sslKeyStore"] ?: configuration.tryGetString(ConfigKeys.hostSslKeyStore)
     val sslKeyStorePassword = configuration.tryGetString(ConfigKeys.hostSslKeyStorePassword)?.trim()
     val sslPrivateKeyPassword = configuration.tryGetString(ConfigKeys.hostSslPrivateKeyPassword)?.trim()
+    val sslTrustStorePath = configuration.tryGetString(ConfigKeys.hostSslTrustStore)?.trim()
+    val sslTrustStorePassword = configuration.tryGetString(ConfigKeys.hostSslTrustStorePassword)?.trim()
+    val sslEnabledProtocols = configuration.tryGetStringList(ConfigKeys.hostSslEnabledProtocols)
     val sslKeyAlias = configuration.tryGetString(ConfigKeys.hostSslKeyAlias) ?: "mykey"
 
     if (port == null && sslPort == null) {
@@ -89,7 +97,10 @@ public fun CommandLineConfig(args: Array<String>): CommandLineConfig {
             sslKeyStorePath,
             sslKeyStorePassword,
             sslPrivateKeyPassword,
-            sslKeyAlias
+            sslKeyAlias,
+            sslTrustStorePath,
+            sslTrustStorePassword,
+            sslEnabledProtocols
         )
     }
 
@@ -121,7 +132,10 @@ internal expect fun ApplicationEngine.Configuration.configureSSLConnectors(
     sslKeyStorePath: String?,
     sslKeyStorePassword: String?,
     sslPrivateKeyPassword: String?,
-    sslKeyAlias: String
+    sslKeyAlias: String,
+    sslTrustStorePath: String?,
+    sslTrustStorePassword: String?,
+    sslEnabledProtocols: List<String>?
 )
 
 internal expect fun ApplicationEnvironmentBuilder.configurePlatformProperties(args: Array<String>)
@@ -139,6 +153,8 @@ internal expect fun clearEnvironmentProperty(key: String)
 
 /**
  * Loads common engine configuration parameters applicable to all engine types from the specified [ApplicationConfig].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.loadCommonConfiguration)
  *
  * @param deploymentConfig The application configuration.
  */

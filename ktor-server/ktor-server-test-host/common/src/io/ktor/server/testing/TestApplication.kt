@@ -1,8 +1,6 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
-
-@file:Suppress("DEPRECATION")
 
 package io.ktor.server.testing
 
@@ -17,18 +15,25 @@ import io.ktor.server.testing.client.*
 import io.ktor.test.dispatcher.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
-import kotlinx.atomicfu.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.test.*
-import kotlin.coroutines.*
+import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * A client attached to [TestApplication].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.ClientProvider)
  */
 @KtorDsl
 public interface ClientProvider {
     /**
-     * Returns a client with the default configuration.
+     * Returns the current client attached to the test application instance.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.ClientProvider.client)
+     *
      * @see [testApplication]
      */
     public val client: HttpClient
@@ -45,40 +50,60 @@ public interface ClientProvider {
      *     }
      * }
      * ```
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.ClientProvider.createClient)
+     *
      * @see [testApplication]
      */
-    @KtorDsl
     public fun createClient(block: HttpClientConfig<out HttpClientEngineConfig>.() -> Unit): HttpClient
 }
 
 /**
  * A configured instance of a test application running locally.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplication)
+ *
  * @see [testApplication]
  */
 public class TestApplication internal constructor(
-    private val builder: ApplicationTestBuilder
-) : ClientProvider by builder {
+    createServer: () -> EmbeddedServer<TestApplicationEngine, TestApplicationEngine.Configuration>,
+    clientProvider: ClientProvider,
+    private val externalServices: ExternalServicesBuilder,
+) : ClientProvider by clientProvider {
 
     internal enum class State {
-        Created, Starting, Started, Stopped
+        Created,
+        Starting,
+        Started,
+        Stopping,
+        Stopped,
     }
 
     private val state = atomic(State.Created)
 
-    internal val externalApplications by lazy { builder.externalServices.externalApplications }
-    internal val server by lazy { builder.embeddedServer }
+    internal val externalApplications by lazy { externalServices.externalApplications }
+    internal val server by lazy { createServer() }
     private val applicationStarting by lazy { Job(server.engine.coroutineContext[Job]) }
 
     /**
+     * Returns an instance of [Application] behind this test application.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplication.application)
+     */
+    public val application: Application get() = server.application
+
+    /**
      * Starts this [TestApplication] instance.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplication.start)
      */
     public suspend fun start() {
         if (state.compareAndSet(State.Created, State.Starting)) {
             try {
-                builder.embeddedServer.start()
-                builder.externalServices.externalApplications.values.forEach { it.start() }
+                server.startSuspend()
+                externalServices.externalApplications.values.forEach { it.start() }
             } finally {
-                state.value = State.Started
+                state.compareAndSet(State.Starting, State.Started)
                 applicationStarting.complete()
             }
         }
@@ -89,32 +114,44 @@ public class TestApplication internal constructor(
 
     /**
      * Stops this [TestApplication] instance.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplication.stop)
      */
-    public fun stop() {
-        state.value = State.Stopped
-        builder.embeddedServer.stop()
-        builder.externalServices.externalApplications.values.forEach { it.stop() }
-        client.close()
+    public suspend fun stop() {
+        while (true) {
+            val currentState = state.value
+            if (currentState == State.Stopping || currentState == State.Stopped) return
+            if (state.compareAndSet(currentState, State.Stopping)) break
+        }
+
+        try {
+            server.stopSuspend()
+            externalServices.externalApplications.values.forEach { it.stop() }
+            client.close()
+        } finally {
+            state.value = State.Stopped
+        }
     }
 }
 
 /**
  * Creates an instance of [TestApplication] configured with the builder [block].
  * Make sure to call [TestApplication.stop] after your tests.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplication)
+ *
  * @see [testApplication]
  */
-@KtorDsl
 public fun TestApplication(
     block: TestApplicationBuilder.() -> Unit
 ): TestApplication {
-    val builder = ApplicationTestBuilder()
-    val testApplication = TestApplication(builder)
-    builder.block()
-    return testApplication
+    return ApplicationTestBuilder().apply(block).testApplication
 }
 
 /**
  * Registers mocks for external services.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.ExternalServicesBuilder)
  */
 @KtorDsl
 public class ExternalServicesBuilder internal constructor(private val testApplicationBuilder: TestApplicationBuilder) {
@@ -126,9 +163,11 @@ public class ExternalServicesBuilder internal constructor(private val testApplic
 
     /**
      * Registers a mock for an external service specified by [hosts] and configured with [block].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.ExternalServicesBuilder.hosts)
+     *
      * @see [testApplication]
      */
-    @KtorDsl
     public fun hosts(vararg hosts: String, block: Application.() -> Unit) {
         check(hosts.isNotEmpty()) { "hosts can not be empty" }
 
@@ -146,6 +185,8 @@ public class ExternalServicesBuilder internal constructor(private val testApplic
 
 /**
  * A builder for [TestApplication].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder)
  */
 @KtorDsl
 public open class TestApplicationBuilder {
@@ -153,10 +194,10 @@ public open class TestApplicationBuilder {
     private var built = false
 
     internal val externalServices = ExternalServicesBuilder(this)
-    internal val applicationModules = mutableListOf<Application.() -> Unit>()
+    internal val applicationModules = mutableListOf<suspend Application.() -> Unit>()
     internal var engineConfig: TestApplicationEngine.Configuration.() -> Unit = {}
     internal var environmentBuilder: ApplicationEnvironmentBuilder.() -> Unit = {}
-    internal var applicationProperties: ApplicationPropertiesBuilder.() -> Unit = {}
+    internal var applicationProperties: ServerConfigBuilder.() -> Unit = {}
     internal val job = Job()
 
     internal val properties by lazy {
@@ -168,9 +209,9 @@ public open class TestApplicationBuilder {
                 config = MapApplicationConfig()
             }
         }
-        applicationProperties(environment) {
-            this@TestApplicationBuilder.applicationModules.forEach { module(it) }
-            parentCoroutineContext += this@TestApplicationBuilder.job
+        serverConfig(environment) {
+            applicationModules.forEach { module(it) }
+            parentCoroutineContext += job
             watchPaths = emptyList()
             developmentMode = true
             this@TestApplicationBuilder.applicationProperties(this)
@@ -187,9 +228,11 @@ public open class TestApplicationBuilder {
 
     /**
      * Builds mocks for external services using [ExternalServicesBuilder].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.externalServices)
+     *
      * @see [testApplication]
      */
-    @KtorDsl
     public fun externalServices(block: ExternalServicesBuilder.() -> Unit) {
         checkNotBuilt()
         externalServices.block()
@@ -197,55 +240,87 @@ public open class TestApplicationBuilder {
 
     /**
      * Adds a configuration block for the [TestApplicationEngine].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.engine)
+     *
      * @see [testApplication]
      */
-    @KtorDsl
     public fun engine(block: TestApplicationEngine.Configuration.() -> Unit) {
         checkNotBuilt()
         val oldBuilder = engineConfig
-        engineConfig = { oldBuilder(); block() }
+        engineConfig = {
+            oldBuilder()
+            block()
+        }
     }
 
     /**
-     * Adds a configuration block for the [ApplicationProperties].
+     * Adds a configuration block for the [ServerConfig].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.serverConfig)
+     *
      * @see [testApplication]
      */
-    @KtorDsl
-    public fun testApplicationProperties(block: ApplicationPropertiesBuilder.() -> Unit) {
+    public fun serverConfig(block: ServerConfigBuilder.() -> Unit) {
         checkNotBuilt()
         val oldBuilder = applicationProperties
-        applicationProperties = { oldBuilder(); block() }
+        applicationProperties = {
+            oldBuilder()
+            block()
+        }
     }
 
     /**
      * Builds an environment using [block].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.environment)
+     *
      * @see [testApplication]
      */
-    @KtorDsl
     public fun environment(block: ApplicationEnvironmentBuilder.() -> Unit) {
         checkNotBuilt()
         val oldBuilder = environmentBuilder
-        environmentBuilder = { oldBuilder(); block() }
+        environmentBuilder = {
+            oldBuilder()
+            block()
+        }
     }
 
     /**
      * Adds a module to [TestApplication].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.application)
+     *
      * @see [testApplication]
      */
-    @KtorDsl
+    @Deprecated("Use the suspend argument variant", level = DeprecationLevel.HIDDEN)
     public fun application(block: Application.() -> Unit) {
         checkNotBuilt()
         applicationModules.add(block)
     }
 
     /**
-     * Installs a [plugin] into [TestApplication]
+     * Adds a module to [TestApplication].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.application)
+     *
+     * @see [testApplication]
      */
-    @Suppress("UNCHECKED_CAST")
-    @KtorDsl
+    public fun application(block: suspend Application.() -> Unit) {
+        checkNotBuilt()
+        applicationModules.add(block)
+    }
+
+    /**
+     * Installs a [plugin] into [TestApplication]
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.install)
+     */
+    @Suppress("UNCHECKED_CAST", "ktlint:standard:no-consecutive-comments", "ktlint:standard:value-parameter-comment")
+    // TODO KTOR-8809: Uncomment the KtorDsl annotation
     public fun <P : Pipeline<*, PipelineCall>, B : Any, F : Any> install(
         plugin: Plugin<P, B, F>,
-        configure: B.() -> Unit = {}
+        configure: /* @KtorDsl */ B.() -> Unit = {}
     ) {
         checkNotBuilt()
         applicationModules.add { install(plugin as Plugin<ApplicationCallPipeline, B, F>, configure) }
@@ -253,11 +328,44 @@ public open class TestApplicationBuilder {
 
     /**
      * Installs routing into [TestApplication]
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.routing)
      */
-    @KtorDsl
     public fun routing(configuration: Route.() -> Unit) {
         checkNotBuilt()
         applicationModules.add { routing(configuration) }
+    }
+
+    /**
+     * Configures the application environment using the provided configuration file paths.
+     *
+     * If no paths are provided, the default configuration is loaded.
+     * If one path is provided, the corresponding configuration file is loaded.
+     * If multiple paths are provided, the configurations are merged in the given order.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationBuilder.configure)
+     *
+     * @param configPaths Optional paths to configuration files.
+     */
+    @Suppress("ktlint:standard:no-consecutive-comments", "ktlint:standard:value-parameter-comment")
+    // TODO KTOR-8809: Uncomment the KtorDsl annotation
+    public fun configure(
+        vararg configPaths: String,
+        overrides: /* @KtorDsl */ (MutableMap<String, String>.() -> Unit)? = null
+    ) {
+        checkNotBuilt()
+        environment {
+            if (overrides == null) {
+                configure(*configPaths)
+            } else {
+                val fileConfigs = ConfigLoader.loadAll(*configPaths)
+                val overrideEntries = mutableMapOf<String, String>()
+                    .apply(overrides)
+                    .entries.map { it.toPair() }
+                val mapConfig = MapApplicationConfig(overrideEntries)
+                config = fileConfigs.mergeWith(mapConfig)
+            }
+        }
     }
 
     private fun checkNotBuilt() {
@@ -270,13 +378,40 @@ public open class TestApplicationBuilder {
 
 /**
  * A builder for a test that uses [TestApplication].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.ApplicationTestBuilder)
  */
 @KtorDsl
 public class ApplicationTestBuilder : TestApplicationBuilder(), ClientProvider {
 
-    override val client: HttpClient by lazy { createClient { } }
+    private var _client: HttpClient? = null
+    override var client: HttpClient
+        get() {
+            if (_client == null) {
+                _client = createClient { }
+            }
+            return _client!!
+        }
+        set(value) {
+            _client = value
+        }
 
-    internal val application: TestApplication by lazy { TestApplication(this) }
+    internal val testApplication: TestApplication by lazy {
+        TestApplication(
+            createServer = { embeddedServer },
+            clientProvider = this,
+            externalServices = externalServices,
+        )
+    }
+
+    /**
+     * Returns an instance of [Application] used in this test.
+     * This application might be not started if used before [startApplication] was called,
+     * or any client request was made.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.ApplicationTestBuilder.application)
+     */
+    public val application: Application get() = testApplication.application
 
     /**
      * Starts instance of [TestApplication].
@@ -284,18 +419,19 @@ public class ApplicationTestBuilder : TestApplicationBuilder(), ClientProvider {
      * But it's still useful when you need to test your application lifecycle events.
      *
      * After calling this method, no modification of the application is allowed.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.ApplicationTestBuilder.startApplication)
      */
     public suspend fun startApplication() {
-        application.start()
+        testApplication.start()
     }
 
-    @KtorDsl
     override fun createClient(
         block: HttpClientConfig<out HttpClientEngineConfig>.() -> Unit
     ): HttpClient = HttpClient(DelegatingTestClientEngine) {
         engine {
             parentJob = this@ApplicationTestBuilder.job
-            testApplicationProvder = this@ApplicationTestBuilder::application
+            testApplicationProvder = this@ApplicationTestBuilder::testApplication
         }
         block()
     }
@@ -327,13 +463,10 @@ public class ApplicationTestBuilder : TestApplicationBuilder(), ClientProvider {
  *     assertEquals("Hello, world!", response.bodyAsText())
  * }
  * ```
- *
- * _Note: If you have the `application.conf` file in the `resources` folder,
- * [testApplication] loads all modules and properties specified in the configuration file automatically._
- *
  * You can learn more from [Testing](https://ktor.io/docs/testing.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.testApplication)
  */
-@KtorDsl
 public fun testApplication(block: suspend ApplicationTestBuilder.() -> Unit): TestResult {
     return testApplication(EmptyCoroutineContext, block)
 }
@@ -369,32 +502,35 @@ public fun testApplication(block: suspend ApplicationTestBuilder.() -> Unit): Te
  * [testApplication] loads all modules and properties specified in the configuration file automatically.
  *
  * You can learn more from [Testing](https://ktor.io/docs/testing.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.testApplication)
  */
-@KtorDsl
 public fun testApplication(
     parentCoroutineContext: CoroutineContext = EmptyCoroutineContext,
     block: suspend ApplicationTestBuilder.() -> Unit
-): TestResult = runTestWithRealTime {
+): TestResult = runTestWithRealTime(parentCoroutineContext) {
     runTestApplication(parentCoroutineContext, block)
 }
 
 // allows running multiple servers during one test
 // not really needed outside ktor probably
-@KtorDsl
 public suspend fun runTestApplication(
     parentCoroutineContext: CoroutineContext = EmptyCoroutineContext,
     block: suspend ApplicationTestBuilder.() -> Unit
 ) {
     val builder = ApplicationTestBuilder()
-    with(builder) {
-        if (parentCoroutineContext != EmptyCoroutineContext) {
-            testApplicationProperties {
-                this.parentCoroutineContext = parentCoroutineContext
+    val testApplication = builder.testApplication
+    try {
+        with(builder) {
+            if (parentCoroutineContext != EmptyCoroutineContext) {
+                serverConfig {
+                    this.parentCoroutineContext = parentCoroutineContext
+                }
             }
+            withContext(parentCoroutineContext) { block() }
         }
-        withContext(parentCoroutineContext) { block() }
+        testApplication.start()
+    } finally {
+        testApplication.stop()
     }
-    val testApplication = builder.application
-    testApplication.start()
-    testApplication.stop()
 }

@@ -5,18 +5,24 @@
 package io.ktor.server.servlet.jakarta
 
 import io.ktor.http.*
+import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.response.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
 import jakarta.servlet.http.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 public abstract class ServletApplicationResponse(
     call: PipelineCall,
     protected val servletResponse: HttpServletResponse,
     private val managedByEngineHeaders: Set<String>
 ) : BaseApplicationResponse(call) {
+    private val headersBuilder = HeadersBuilder()
+
     override fun setStatus(statusCode: HttpStatusCode) {
         servletResponse.status = statusCode.value
     }
@@ -26,10 +32,11 @@ public abstract class ServletApplicationResponse(
 
         override fun engineAppendHeader(name: String, value: String) {
             servletResponse.addHeader(name, value)
+            headersBuilder.append(name, value)
         }
 
-        override fun getEngineHeaderNames(): List<String> = servletResponse.headerNames.toList()
-        override fun getEngineHeaderValues(name: String): List<String> = servletResponse.getHeaders(name).toList()
+        override fun getEngineHeaderNames(): List<String> = headersBuilder.names().toList()
+        override fun getEngineHeaderValues(name: String): List<String> = headersBuilder.getAll(name).orEmpty()
     }
 
     protected abstract fun createResponseJob(): ReaderJob
@@ -45,6 +52,28 @@ public abstract class ServletApplicationResponse(
         responseJob.value.channel
     }
 
+    internal suspend fun awaitResponseWriter() {
+        if (!responseJob.isInitialized()) return
+
+        responseJob.value.apply {
+            runCatching {
+                channel.flushAndClose()
+            }.onFailure {
+                currentCoroutineContext().ensureActive()
+            }
+            join()
+        }
+    }
+
+    @OptIn(InternalAPI::class)
+    override suspend fun respondWriteChannelContent(content: OutgoingContent.WriteChannelContent) {
+        if (content is OutputStreamContent) {
+            content.writeTo(servletResponse.outputStream)
+            return
+        }
+        super.respondWriteChannelContent(content)
+    }
+
     public final override suspend fun responseChannel(): ByteWriteChannel = responseChannel.value
 
     init {
@@ -53,13 +82,7 @@ public abstract class ServletApplicationResponse(
             completed = true
 
             if (responseJob.isInitialized()) {
-                responseJob.value.apply {
-
-                    runCatching {
-                        channel.flushAndClose()
-                    }
-                    join()
-                }
+                awaitResponseWriter()
                 return@intercept
             }
 

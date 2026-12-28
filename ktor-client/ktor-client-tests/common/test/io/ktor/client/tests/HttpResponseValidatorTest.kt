@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.tests
@@ -7,10 +7,13 @@ package io.ktor.client.tests
 import io.ktor.client.call.*
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.*
+import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
-import io.ktor.client.tests.utils.*
+import io.ktor.client.test.base.*
 import io.ktor.http.*
+import io.ktor.utils.io.*
+import kotlinx.io.readString
 import kotlin.test.*
 
 class HttpResponseValidatorTest {
@@ -29,12 +32,12 @@ class HttpResponseValidatorTest {
                 addHandler { respondOk() }
             }
             HttpResponseValidator {
-                handleResponseException { cause, _ ->
+                handleResponseException { cause ->
                     firstHandler++
                     assertTrue(cause is CallValidatorTestException)
                 }
 
-                handleResponseException { cause, _ ->
+                handleResponseException { cause ->
                     secondHandler++
                     assertTrue(cause is CallValidatorTestException)
                 }
@@ -45,7 +48,7 @@ class HttpResponseValidatorTest {
                     assertNotNull(request)
                 }
 
-                handleResponseException { cause, request ->
+                handleResponseExceptionWithRequest { cause, request ->
                     fourthHandler++
                     assertTrue(cause is CallValidatorTestException)
                     assertNotNull(request)
@@ -78,7 +81,7 @@ class HttpResponseValidatorTest {
                 addHandler { throw CallValidatorTestException() }
             }
             HttpResponseValidator {
-                handleResponseException { cause, _ ->
+                handleResponseException { cause ->
                     assertTrue(cause is CallValidatorTestException)
                     firstHandler++
                 }
@@ -107,7 +110,7 @@ class HttpResponseValidatorTest {
                 addHandler { respondOk() }
             }
             HttpResponseValidator {
-                handleResponseException { cause, _ ->
+                handleResponseException { cause ->
                     assertTrue(cause is CallValidatorTestException)
                     handleTriggered = true
                 }
@@ -131,7 +134,7 @@ class HttpResponseValidatorTest {
                 addHandler { respondOk() }
             }
             HttpResponseValidator {
-                handleResponseException { cause, _ ->
+                handleResponseException { cause ->
                     assertTrue(cause is CallValidatorTestException)
                     handleTriggered = true
                 }
@@ -155,14 +158,14 @@ class HttpResponseValidatorTest {
                 addHandler { respondOk() }
             }
             HttpResponseValidator {
-                handleResponseException { cause, _ ->
+                handleResponseException { cause ->
                     firstHandler++
                     assertTrue(cause is CallValidatorTestException)
                 }
             }
 
             HttpResponseValidator {
-                handleResponseException { cause, _ ->
+                handleResponseException { cause ->
                     secondHandler++
                     assertTrue(cause is CallValidatorTestException)
                 }
@@ -275,6 +278,44 @@ class HttpResponseValidatorTest {
             } catch (cause: ResponseException) {
                 assertEquals(900, cause.response.status.value)
                 assertEquals("Awesome response", cause.response.body())
+            }
+        }
+    }
+
+    @Test
+    fun testResponseExceptionBodyIsReadableAsChannel() = testWithEngine(MockEngine) {
+        config {
+            expectSuccess = true
+            engine {
+                addHandler { respond("Awesome response", HttpStatusCode.Forbidden) }
+            }
+        }
+
+        test { client ->
+            try {
+                client.get {}
+                fail("Should fail")
+            } catch (cause: ResponseException) {
+                assertEquals("Awesome response", cause.response.bodyAsChannel().readBuffer().readString())
+            }
+        }
+    }
+
+    @Test
+    fun testStreamingResponseExceptionBodyIsReadableAsChannel() = testWithEngine(MockEngine) {
+        config {
+            expectSuccess = true
+            engine {
+                addHandler { respond("Awesome response", HttpStatusCode.Forbidden) }
+            }
+        }
+
+        test { client ->
+            try {
+                client.prepareGet {}.execute { }
+                fail("Should fail")
+            } catch (cause: ResponseException) {
+                assertEquals("Awesome response", cause.response.bodyAsChannel().readBuffer().readString())
             }
         }
     }
@@ -514,10 +555,33 @@ class HttpResponseValidatorTest {
             }
         }
 
-        test {
-            it.prepareGet("").execute {
+        test { client ->
+            assertEquals("Hello, world!", client.get("").bodyAsText())
+        }
+    }
+
+    @Test
+    fun testConsumeBodyWithLogging() = testWithEngine(MockEngine) {
+        config {
+            install(Logging) {
+                level = LogLevel.ALL
             }
-            assertEquals("Hello, world!", it.get("").bodyAsText())
+
+            HttpResponseValidator {
+                validateResponse {
+                    assertEquals("Hello, world!", it.bodyAsText())
+                }
+            }
+
+            engine {
+                addHandler {
+                    respondOk("Hello, world!")
+                }
+            }
+        }
+
+        test { client ->
+            assertEquals("Hello, world!", client.get("").bodyAsText())
         }
     }
 }

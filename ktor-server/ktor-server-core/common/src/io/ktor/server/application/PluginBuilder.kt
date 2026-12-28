@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.application
@@ -12,24 +12,30 @@ import io.ktor.util.*
 import io.ktor.util.debug.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
-import kotlin.random.*
+import kotlin.random.Random
 
 /**
  * A utility class to build an [ApplicationPlugin] instance.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder)
  **/
 @KtorDsl
-@Suppress("UNUSED_PARAMETER", "DEPRECATION")
+@Suppress("UNUSED_PARAMETER")
 public abstract class PluginBuilder<PluginConfig : Any> internal constructor(
     internal val key: AttributeKey<PluginInstance>
 ) {
 
     /**
      * A reference to the [Application] where the plugin is installed.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.application)
      */
     public abstract val application: Application
 
     /**
      * A configuration of the current plugin.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.pluginConfig)
      */
     public abstract val pluginConfig: PluginConfig
 
@@ -41,12 +47,16 @@ public abstract class PluginBuilder<PluginConfig : Any> internal constructor(
 
     /**
      * Allows you to access the environment of the currently running application where the plugin is installed.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.environment)
      **/
     public val environment: ApplicationEnvironment get() = pipeline.environment
 
     /**
      * A configuration of your current application (incl. host, port and anything else you can define in
      * application.conf).
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.applicationConfig)
      **/
     public val applicationConfig: ApplicationConfig get() = environment.config
 
@@ -76,6 +86,8 @@ public abstract class PluginBuilder<PluginConfig : Any> internal constructor(
      * }
      * ```
      *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.onCall)
+     *
      * @see [createApplicationPlugin]
      *
      * @param block An action that needs to be executed when your application receives an HTTP call.
@@ -92,8 +104,35 @@ public abstract class PluginBuilder<PluginConfig : Any> internal constructor(
     }
 
     /**
+     * Specifies the [block] handler for every incoming [PipelineCall] in the [ApplicationCallPipeline.Validators] phase.
+     *
+     * Use this for route-scoped validator plugins such as authentication, rate limiting, CORS, and request body limits.
+     * Interceptors registered in this phase on parent routes run before interceptors registered on child routes,
+     * so the relative order of validators follows route nesting.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.onCallValidators)
+     *
+     * @see [createRouteScopedPlugin]
+     *
+     * @param block An action that needs to be executed when your application receives an HTTP call.
+     */
+    public fun onCallValidators(block: suspend OnCallContext<PluginConfig>.(call: PipelineCall) -> Unit) {
+        onDefaultPhase(
+            callInterceptions,
+            phase = ApplicationCallPipeline.Validators,
+            handlerName = PHASE_ON_CALL_VALIDATORS,
+            contextInit = ::OnCallContext
+        ) { call, _ ->
+            block(call)
+        }
+    }
+
+    /**
      * Specifies the [block] handler that allows you to obtain and transform data received from the client.
      * This [block] is invoked for every attempt to receive the request body.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.onCallReceive)
+     *
      * @see [createApplicationPlugin]
      *
      * @param block An action that needs to be executed when your application receives data from a client.
@@ -112,6 +151,9 @@ public abstract class PluginBuilder<PluginConfig : Any> internal constructor(
     /**
      * Specifies the [block] handler that allows you to transform data before sending it to the client.
      * This handler is executed when the `call.respond` function is invoked in a route handler.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.onCallRespond)
+     *
      * @see [createApplicationPlugin]
      *
      * @param block An action that needs to be executed when your server is sending a response to a client.
@@ -132,6 +174,9 @@ public abstract class PluginBuilder<PluginConfig : Any> internal constructor(
      * Specifies a [handler] for a specific [hook].
      * A [hook] can be a specific place in time or event during the request
      * processing like application shutdown, an exception during call processing, etc.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.on)
+     *
      * @see [createApplicationPlugin]
      *
      * Example:
@@ -155,6 +200,9 @@ public abstract class PluginBuilder<PluginConfig : Any> internal constructor(
     /**
      * Specifies the [block] handler that allows you to obtain and transform data received from the client.
      * This [block] is invoked for every attempt to receive the request body.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.onCallReceive)
+     *
      * @see [createApplicationPlugin]
      *
      * @param block An action that needs to be executed when your application receives data from a client.
@@ -168,6 +216,9 @@ public abstract class PluginBuilder<PluginConfig : Any> internal constructor(
     /**
      * Specifies the [block] handler that allows you to transform data before sending it to the client.
      * This handler is executed when the `call.respond` function is invoked in a route handler.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.application.PluginBuilder.onCallRespond)
+     *
      * @see [createApplicationPlugin]
      *
      * @param block An action that needs to be executed when your server is sending a response to a client.

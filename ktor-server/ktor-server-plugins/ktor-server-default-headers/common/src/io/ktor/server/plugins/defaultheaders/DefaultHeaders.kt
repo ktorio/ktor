@@ -1,20 +1,22 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.server.plugins.defaultheaders
 
 import io.ktor.http.*
 import io.ktor.server.application.*
-import io.ktor.server.plugins.defaultheaders.DefaultHeadersConfig.*
 import io.ktor.server.response.*
 import io.ktor.util.date.*
 import io.ktor.utils.io.*
-import kotlinx.atomicfu.*
+import kotlin.concurrent.Volatile
+import kotlin.time.ExperimentalTime
 
 /**
  * A configuration for the [DefaultHeaders] plugin.
  * Allows you to configure additional default headers.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.defaultheaders.DefaultHeadersConfig)
  */
 @KtorDsl
 public class DefaultHeadersConfig {
@@ -25,31 +27,32 @@ public class DefaultHeadersConfig {
 
     /**
      * Adds a standard header with the specified [name] and [value].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.defaultheaders.DefaultHeadersConfig.header)
      */
     public fun header(name: String, value: String): Unit = headers.append(name, value)
 
     /**
      * Provides a time source. Useful for testing.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.defaultheaders.DefaultHeadersConfig.clock)
      */
-    public var clock: Clock = Clock { kotlinx.datetime.Clock.System.now().toEpochMilliseconds() }
+    @OptIn(ExperimentalTime::class)
+    public var clock: Clock = Clock { kotlin.time.Clock.System.now().toEpochMilliseconds() }
 
     /**
      * Utility interface for obtaining timestamp.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.defaultheaders.DefaultHeadersConfig.Clock)
      */
     public fun interface Clock {
         /**
          * Get current timestamp.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.defaultheaders.DefaultHeadersConfig.Clock.now)
          */
         public fun now(): Long
     }
-
-    private val _cachedDateText = atomic("")
-
-    internal var cachedDateText: String
-        get() = _cachedDateText.value
-        set(value) {
-            _cachedDateText.value = value
-        }
 }
 
 /**
@@ -64,24 +67,15 @@ public class DefaultHeadersConfig {
  * }
  * ```
  * You can learn more from [Default headers](https://ktor.io/docs/default-headers.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.defaultheaders.DefaultHeaders)
  */
 public val DefaultHeaders: RouteScopedPlugin<DefaultHeadersConfig> = createRouteScopedPlugin(
     "DefaultHeaders",
     ::DefaultHeadersConfig
 ) {
     val headers = pluginConfig.headers.build()
-    val DATE_CACHE_TIMEOUT_MILLISECONDS = 1000
-    var cachedDateTimeStamp = 0L
-
-    fun calculateDateHeader(): String {
-        val captureCached = cachedDateTimeStamp
-        val currentTimeStamp = pluginConfig.clock.now()
-        if (captureCached + DATE_CACHE_TIMEOUT_MILLISECONDS <= currentTimeStamp) {
-            cachedDateTimeStamp = currentTimeStamp
-            pluginConfig.cachedDateText = GMTDate(currentTimeStamp).toHttpDate()
-        }
-        return pluginConfig.cachedDateText
-    }
+    val dateCache = DateHeaderCache()
 
     onCallRespond { call, _ ->
         headers.forEach { name, value ->
@@ -89,10 +83,27 @@ public val DefaultHeaders: RouteScopedPlugin<DefaultHeadersConfig> = createRoute
         }
 
         if (!call.response.headers.contains(HttpHeaders.Date)) {
-            call.response.header(HttpHeaders.Date, calculateDateHeader())
+            call.response.header(HttpHeaders.Date, dateCache.get(pluginConfig.clock.now()))
         }
         if (!call.response.headers.contains(HttpHeaders.Server)) {
             call.response.header(HttpHeaders.Server, "Ktor/$KTOR_VERSION")
         }
     }
+}
+
+private class DateHeaderCache {
+    @Volatile
+    private var cached: CachedDate? = null
+
+    fun get(currentTimeStamp: Long): String {
+        // The header has a one-second resolution, so the text stays valid until the clock second changes
+        val epochSecond = currentTimeStamp / 1000
+        cached?.let { if (it.epochSecond == epochSecond) return it.text }
+
+        val text = GMTDate(currentTimeStamp).toHttpDate()
+        cached = CachedDate(epochSecond, text)
+        return text
+    }
+
+    private class CachedDate(val epochSecond: Long, val text: String)
 }

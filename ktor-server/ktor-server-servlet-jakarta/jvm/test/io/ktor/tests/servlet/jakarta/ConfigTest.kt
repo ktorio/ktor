@@ -36,10 +36,12 @@ class ConfigTest {
             every { contextPath } returns "/"
             every { getAttribute(ApplicationAttributeKey) } returns null
             every { getAttribute(EnvironmentAttributeKey) } returns null
+            every { getAttribute(ManagedServerKey) } returns null
             every { serverInfo } returns ""
         }
 
         val config = mockk<ServletConfig> {
+            every { getInitParameter("jakarta.servlet.http.legacyDoHead") } returns "false"
             every { getInitParameter("io.ktor.ktor.config") } returns "test.conf"
             every { servletContext } returns context
             every { servletName } returns "ktor-test"
@@ -71,10 +73,12 @@ class ConfigTest {
             every { contextPath } returns "/"
             every { getAttribute(ApplicationAttributeKey) } returns null
             every { getAttribute(EnvironmentAttributeKey) } returns null
+            every { getAttribute(ManagedServerKey) } returns null
             every { serverInfo } returns ""
         }
 
         val config = mockk<ServletConfig> {
+            every { getInitParameter("jakarta.servlet.http.legacyDoHead") } returns "false"
             every { getInitParameter("io.ktor.ktor.config") } returns "custom-config.yaml"
             every { servletContext } returns context
             every { servletName } returns "ktor-test"

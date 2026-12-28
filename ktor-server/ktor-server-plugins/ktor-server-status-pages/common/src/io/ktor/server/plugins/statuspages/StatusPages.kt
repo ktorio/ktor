@@ -21,11 +21,15 @@ private val LOGGER = KtorSimpleLogger("io.ktor.server.plugins.statuspages.Status
 
 /**
  * Specifies how the exception should be handled.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.HandlerFunction)
  */
 public typealias HandlerFunction = suspend (call: ApplicationCall, cause: Throwable) -> Unit
 
 /**
  * A plugin that handles exceptions and status codes. Useful to configure default error pages.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPages)
  */
 public val StatusPages: ApplicationPlugin<StatusPagesConfig> = createApplicationPlugin(
     "StatusPages",
@@ -54,24 +58,30 @@ public val StatusPages: ApplicationPlugin<StatusPagesConfig> = createApplication
 
         val status = content.status ?: call.response.status()
         if (status == null) {
-            LOGGER.trace("No status code found for call: ${call.request.uri}")
+            LOGGER.trace { "No status code found for call: ${call.request.uri}" }
             return@on
         }
 
         val handler = statuses[status]
         if (handler == null) {
-            LOGGER.trace("No handler found for status code $status for call: ${call.request.uri}")
+            LOGGER.trace { "No handler found for status code $status for call: ${call.request.uri}" }
             return@on
+        }
+
+        content.headers.entries().forEach { (key, values) ->
+            values.forEach { value ->
+                call.response.headers.append(key, value)
+            }
         }
 
         call.attributes.put(statusPageMarker, Unit)
         try {
-            LOGGER.trace("Executing $handler for status code $status for call: ${call.request.uri}")
+            LOGGER.trace { "Executing $handler for status code $status for call: ${call.request.uri}" }
             handler(call, content, status)
         } catch (cause: Throwable) {
-            LOGGER.trace(
-                "Exception $cause while executing $handler for status code $status for call: ${call.request.uri}"
-            )
+            LOGGER.trace(cause) {
+                "Exception while executing $handler for status code $status for call: ${call.request.uri}"
+            }
             call.attributes.remove(statusPageMarker)
             throw cause
         }
@@ -80,17 +90,17 @@ public val StatusPages: ApplicationPlugin<StatusPagesConfig> = createApplication
     on(CallFailed) { call, cause ->
         if (call.attributes.contains(statusPageMarker)) return@on
 
-        LOGGER.trace("Call ${call.request.uri} failed with cause $cause")
+        LOGGER.trace { "Call ${call.request.uri} failed with cause $cause" }
 
         val handler = findHandlerByValue(cause)
         if (handler == null) {
-            LOGGER.trace("No handler found for exception: $cause for call ${call.request.uri}")
+            LOGGER.trace { "No handler found for exception: $cause for call ${call.request.uri}" }
             throw cause
         }
 
         call.attributes.put(statusPageMarker, Unit)
         call.application.mdcProvider.withMDCBlock(call) {
-            LOGGER.trace("Executing $handler for exception $cause for call ${call.request.uri}")
+            LOGGER.trace { "Executing $handler for exception $cause for call ${call.request.uri}" }
             handler(call, cause)
         }
     }
@@ -103,16 +113,22 @@ public val StatusPages: ApplicationPlugin<StatusPagesConfig> = createApplication
 
 /**
  * A [StatusPages] plugin configuration.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig)
  */
 @KtorDsl
 public class StatusPagesConfig {
     /**
      * Provides access to exception handlers of the exception class.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig.exceptions)
      */
     public val exceptions: MutableMap<KClass<*>, HandlerFunction> = mutableMapOf()
 
     /**
      * Provides access to status handlers based on a status code.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig.statuses)
      */
     public val statuses: MutableMap<
         HttpStatusCode,
@@ -124,6 +140,8 @@ public class StatusPagesConfig {
 
     /**
      * Register an exception [handler] for the exception type [T] and its children.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig.exception)
      */
     public inline fun <reified T : Throwable> exception(
         noinline handler: suspend (call: ApplicationCall, cause: T) -> Unit
@@ -131,6 +149,8 @@ public class StatusPagesConfig {
 
     /**
      * Register an exception [handler] for the exception class [klass] and its children.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig.exception)
      */
     public fun <T : Throwable> exception(
         klass: KClass<T>,
@@ -144,6 +164,8 @@ public class StatusPagesConfig {
 
     /**
      * Register a status [handler] for the [status] code.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig.status)
      */
     public fun status(
         vararg status: HttpStatusCode,
@@ -156,6 +178,8 @@ public class StatusPagesConfig {
 
     /**
      * Register a [handler] for the unhandled calls.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig.unhandled)
      */
     public fun unhandled(handler: suspend (ApplicationCall) -> Unit) {
         unhandled = handler
@@ -163,6 +187,8 @@ public class StatusPagesConfig {
 
     /**
      * Register a status [handler] for the [status] code.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig.status)
      */
     @JvmName("statusWithContext")
     public fun status(
@@ -176,6 +202,8 @@ public class StatusPagesConfig {
 
     /**
      * A context for [status] config method.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.statuspages.StatusPagesConfig.StatusContext)
      */
     public class StatusContext(
         public val call: ApplicationCall,

@@ -1,5 +1,6 @@
 public final class io/ktor/server/application/Application : io/ktor/server/application/ApplicationCallPipeline, kotlinx/coroutines/CoroutineScope {
 	public final fun dispose ()V
+	public final fun disposeAndJoin (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getCoroutineContext ()Lkotlin/coroutines/CoroutineContext;
 	public final fun getEngine ()Lio/ktor/server/engine/ApplicationEngine;
 	public final fun getMonitor ()Lio/ktor/events/Events;
@@ -8,14 +9,19 @@ public final class io/ktor/server/application/Application : io/ktor/server/appli
 	public final fun setRootPath (Ljava/lang/String;)V
 }
 
-public abstract interface class io/ktor/server/application/ApplicationCall {
+public abstract interface class io/ktor/server/application/ApplicationCall : kotlinx/coroutines/CoroutineScope {
 	public abstract fun getApplication ()Lio/ktor/server/application/Application;
 	public abstract fun getAttributes ()Lio/ktor/util/Attributes;
 	public abstract fun getParameters ()Lio/ktor/http/Parameters;
 	public abstract fun getRequest ()Lio/ktor/server/request/ApplicationRequest;
 	public abstract fun getResponse ()Lio/ktor/server/response/ApplicationResponse;
+	public fun receive (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun receiveNullable (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun respond (Ljava/lang/Object;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/application/ApplicationCall$DefaultImpls {
+	public static fun receive (Lio/ktor/server/application/ApplicationCall;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public class io/ktor/server/application/ApplicationCallPipeline : io/ktor/util/pipeline/Pipeline {
@@ -35,6 +41,7 @@ public final class io/ktor/server/application/ApplicationCallPipeline$Applicatio
 	public final fun getMonitoring ()Lio/ktor/util/pipeline/PipelinePhase;
 	public final fun getPlugins ()Lio/ktor/util/pipeline/PipelinePhase;
 	public final fun getSetup ()Lio/ktor/util/pipeline/PipelinePhase;
+	public final fun getValidators ()Lio/ktor/util/pipeline/PipelinePhase;
 }
 
 public final class io/ktor/server/application/ApplicationCallPipelineKt {
@@ -55,9 +62,14 @@ public abstract interface class io/ktor/server/application/ApplicationEnvironmen
 }
 
 public final class io/ktor/server/application/ApplicationKt {
-	public static final fun applicationProperties (Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/application/ApplicationProperties;
-	public static synthetic fun applicationProperties$default (Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/application/ApplicationProperties;
 	public static final fun getLog (Lio/ktor/server/application/Application;)Lorg/slf4j/Logger;
+	public static final fun serverConfig (Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/application/ServerConfig;
+	public static synthetic fun serverConfig$default (Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/application/ServerConfig;
+}
+
+public final class io/ktor/server/application/ApplicationModulesKt {
+	public static final fun getStartupMode (Lio/ktor/server/application/ApplicationEnvironment;)Lio/ktor/server/application/ApplicationStartupMode;
+	public static final fun getStartupTimeout (Lio/ktor/server/application/ApplicationEnvironment;)J
 }
 
 public abstract interface class io/ktor/server/application/ApplicationPlugin : io/ktor/server/application/BaseApplicationPlugin {
@@ -76,25 +88,12 @@ public final class io/ktor/server/application/ApplicationPluginKt {
 	public static final fun uninstallPlugin (Lio/ktor/util/pipeline/Pipeline;Lio/ktor/util/AttributeKey;)V
 }
 
-public final class io/ktor/server/application/ApplicationProperties {
-	public final fun getDevelopmentMode ()Z
-	public final fun getEnvironment ()Lio/ktor/server/application/ApplicationEnvironment;
-	public final fun getParentCoroutineContext ()Lkotlin/coroutines/CoroutineContext;
-	public final fun getRootPath ()Ljava/lang/String;
-}
-
-public final class io/ktor/server/application/ApplicationPropertiesBuilder {
-	public fun <init> (Lio/ktor/server/application/ApplicationEnvironment;)V
-	public final fun getDevelopmentMode ()Z
-	public final fun getEnvironment ()Lio/ktor/server/application/ApplicationEnvironment;
-	public final fun getParentCoroutineContext ()Lkotlin/coroutines/CoroutineContext;
-	public final fun getRootPath ()Ljava/lang/String;
-	public final fun getWatchPaths ()Ljava/util/List;
-	public final fun module (Lkotlin/jvm/functions/Function1;)V
-	public final fun setDevelopmentMode (Z)V
-	public final fun setParentCoroutineContext (Lkotlin/coroutines/CoroutineContext;)V
-	public final fun setRootPath (Ljava/lang/String;)V
-	public final fun setWatchPaths (Ljava/util/List;)V
+public final class io/ktor/server/application/ApplicationStartupMode : java/lang/Enum {
+	public static final field CONCURRENT Lio/ktor/server/application/ApplicationStartupMode;
+	public static final field SEQUENTIAL Lio/ktor/server/application/ApplicationStartupMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/ktor/server/application/ApplicationStartupMode;
+	public static fun values ()[Lio/ktor/server/application/ApplicationStartupMode;
 }
 
 public abstract interface class io/ktor/server/application/BaseApplicationPlugin : io/ktor/server/application/Plugin {
@@ -118,6 +117,8 @@ public final class io/ktor/server/application/CreatePluginUtilsKt {
 }
 
 public final class io/ktor/server/application/DefaultApplicationEventsKt {
+	public static final fun getApplicationModulesLoaded ()Lio/ktor/events/EventDefinition;
+	public static final fun getApplicationModulesLoading ()Lio/ktor/events/EventDefinition;
 	public static final fun getApplicationStarted ()Lio/ktor/events/EventDefinition;
 	public static final fun getApplicationStarting ()Lio/ktor/events/EventDefinition;
 	public static final fun getApplicationStopPreparing ()Lio/ktor/events/EventDefinition;
@@ -150,6 +151,14 @@ public final class io/ktor/server/application/MissingApplicationPluginException 
 	public fun getMessage ()Ljava/lang/String;
 }
 
+public abstract interface class io/ktor/server/application/ModuleParametersInjector {
+	public static final field Companion Lio/ktor/server/application/ModuleParametersInjector$Companion;
+	public abstract fun resolveParameter (Lio/ktor/server/application/Application;Lkotlin/reflect/KParameter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/application/ModuleParametersInjector$Companion {
+}
+
 public final class io/ktor/server/application/OnCallContext : io/ktor/server/application/CallContext {
 }
 
@@ -164,16 +173,18 @@ public final class io/ktor/server/application/OnCallRespondContext : io/ktor/ser
 public abstract interface class io/ktor/server/application/PipelineCall : io/ktor/server/application/ApplicationCall {
 	public abstract fun getRequest ()Lio/ktor/server/request/PipelineRequest;
 	public abstract fun getResponse ()Lio/ktor/server/response/PipelineResponse;
-	public abstract fun receiveNullable (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public abstract fun respond (Ljava/lang/Object;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun receiveNullable (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun respond (Ljava/lang/Object;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/server/application/PipelineCall$DefaultImpls {
+	public static fun receive (Lio/ktor/server/application/PipelineCall;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun receiveNullable (Lio/ktor/server/application/PipelineCall;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun respond (Lio/ktor/server/application/PipelineCall;Ljava/lang/Object;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/server/application/PipelineCallKt {
+	public static final fun getCall (Lio/ktor/util/pipeline/PipelineContext;)Lio/ktor/server/application/ApplicationCall;
 	public static final fun getReceiveType (Lio/ktor/server/application/ApplicationCall;)Lio/ktor/util/reflect/TypeInfo;
 	public static final fun isHandled (Lio/ktor/server/application/ApplicationCall;)Z
 }
@@ -194,6 +205,7 @@ public abstract class io/ktor/server/application/PluginBuilder {
 	public final fun onCallReceive (Lkotlin/jvm/functions/Function4;)V
 	public final fun onCallRespond (Lkotlin/jvm/functions/Function3;)V
 	public final fun onCallRespond (Lkotlin/jvm/functions/Function4;)V
+	public final fun onCallValidators (Lkotlin/jvm/functions/Function3;)V
 }
 
 public final class io/ktor/server/application/PluginInstance {
@@ -209,6 +221,28 @@ public abstract class io/ktor/server/application/RouteScopedPluginBuilder : io/k
 
 public final class io/ktor/server/application/RouteScopedPluginKt {
 	public static final fun findPluginInRoute (Lio/ktor/server/routing/RoutingNode;Lio/ktor/server/application/Plugin;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/application/ServerConfig {
+	public final fun getDevelopmentMode ()Z
+	public final fun getEnvironment ()Lio/ktor/server/application/ApplicationEnvironment;
+	public final fun getParentCoroutineContext ()Lkotlin/coroutines/CoroutineContext;
+	public final fun getRootPath ()Ljava/lang/String;
+}
+
+public final class io/ktor/server/application/ServerConfigBuilder {
+	public fun <init> (Lio/ktor/server/application/ApplicationEnvironment;)V
+	public final fun getDevelopmentMode ()Z
+	public final fun getEnvironment ()Lio/ktor/server/application/ApplicationEnvironment;
+	public final fun getParentCoroutineContext ()Lkotlin/coroutines/CoroutineContext;
+	public final fun getRootPath ()Ljava/lang/String;
+	public final fun getWatchPaths ()Ljava/util/List;
+	public final synthetic fun module (Lkotlin/jvm/functions/Function1;)V
+	public final fun module (Lkotlin/jvm/functions/Function2;)V
+	public final fun setDevelopmentMode (Z)V
+	public final fun setParentCoroutineContext (Lkotlin/coroutines/CoroutineContext;)V
+	public final fun setRootPath (Ljava/lang/String;)V
+	public final fun setWatchPaths (Ljava/util/List;)V
 }
 
 public final class io/ktor/server/application/TransformBodyContext {
@@ -279,13 +313,27 @@ public abstract interface class io/ktor/server/config/ApplicationConfig {
 }
 
 public final class io/ktor/server/config/ApplicationConfigKt {
+	public static final fun getAs (Lio/ktor/server/config/ApplicationConfig;Lio/ktor/util/reflect/TypeInfo;)Ljava/lang/Object;
 	public static final fun tryGetString (Lio/ktor/server/config/ApplicationConfig;Ljava/lang/String;)Ljava/lang/String;
 	public static final fun tryGetStringList (Lio/ktor/server/config/ApplicationConfig;Ljava/lang/String;)Ljava/util/List;
 }
 
 public abstract interface class io/ktor/server/config/ApplicationConfigValue {
+	public abstract fun getAs (Lio/ktor/util/reflect/TypeInfo;)Ljava/lang/Object;
 	public abstract fun getList ()Ljava/util/List;
+	public abstract fun getMap ()Ljava/util/Map;
 	public abstract fun getString ()Ljava/lang/String;
+	public abstract fun getType ()Lio/ktor/server/config/ApplicationConfigValue$Type;
+}
+
+public final class io/ktor/server/config/ApplicationConfigValue$Type : java/lang/Enum {
+	public static final field LIST Lio/ktor/server/config/ApplicationConfigValue$Type;
+	public static final field NULL Lio/ktor/server/config/ApplicationConfigValue$Type;
+	public static final field OBJECT Lio/ktor/server/config/ApplicationConfigValue$Type;
+	public static final field SINGLE Lio/ktor/server/config/ApplicationConfigValue$Type;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/ktor/server/config/ApplicationConfigValue$Type;
+	public static fun values ()[Lio/ktor/server/config/ApplicationConfigValue$Type;
 }
 
 public final class io/ktor/server/config/ApplicationConfigurationException : java/lang/Exception {
@@ -301,6 +349,7 @@ public abstract interface class io/ktor/server/config/ConfigLoader {
 public final class io/ktor/server/config/ConfigLoader$Companion {
 	public final fun load (Ljava/lang/String;)Lio/ktor/server/config/ApplicationConfig;
 	public static synthetic fun load$default (Lio/ktor/server/config/ConfigLoader$Companion;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/config/ApplicationConfig;
+	public final fun loadAll ([Ljava/lang/String;)Lio/ktor/server/config/ApplicationConfig;
 }
 
 public final class io/ktor/server/config/ConfigLoadersJvmKt {
@@ -330,7 +379,7 @@ public final class io/ktor/server/config/HoconConfigLoader : io/ktor/server/conf
 
 public class io/ktor/server/config/MapApplicationConfig : io/ktor/server/config/ApplicationConfig {
 	public fun <init> ()V
-	public fun <init> (Ljava/util/List;)V
+	public fun <init> (Ljava/util/Collection;)V
 	public fun <init> ([Lkotlin/Pair;)V
 	public fun config (Ljava/lang/String;)Lio/ktor/server/config/ApplicationConfig;
 	public fun configList (Ljava/lang/String;)Ljava/util/List;
@@ -344,14 +393,6 @@ public class io/ktor/server/config/MapApplicationConfig : io/ktor/server/config/
 	public fun toMap ()Ljava/util/Map;
 }
 
-protected final class io/ktor/server/config/MapApplicationConfig$MapApplicationConfigValue : io/ktor/server/config/ApplicationConfigValue {
-	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
-	public fun getList ()Ljava/util/List;
-	public final fun getMap ()Ljava/util/Map;
-	public final fun getPath ()Ljava/lang/String;
-	public fun getString ()Ljava/lang/String;
-}
-
 public final class io/ktor/server/config/MergedApplicationConfigKt {
 	public static final fun merge (Ljava/util/List;)Lio/ktor/server/config/ApplicationConfig;
 	public static final fun mergeWith (Lio/ktor/server/config/ApplicationConfig;Lio/ktor/server/config/ApplicationConfig;)Lio/ktor/server/config/ApplicationConfig;
@@ -362,7 +403,13 @@ public abstract interface class io/ktor/server/engine/ApplicationEngine {
 	public abstract fun getEnvironment ()Lio/ktor/server/application/ApplicationEnvironment;
 	public abstract fun resolvedConnectors (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun start (Z)Lio/ktor/server/engine/ApplicationEngine;
+	public static synthetic fun start$default (Lio/ktor/server/engine/ApplicationEngine;ZILjava/lang/Object;)Lio/ktor/server/engine/ApplicationEngine;
+	public fun startSuspend (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun startSuspend$default (Lio/ktor/server/engine/ApplicationEngine;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun stop (JJ)V
+	public static synthetic fun stop$default (Lio/ktor/server/engine/ApplicationEngine;JJILjava/lang/Object;)V
+	public fun stopSuspend (JJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun stopSuspend$default (Lio/ktor/server/engine/ApplicationEngine;JJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public class io/ktor/server/engine/ApplicationEngine$Configuration {
@@ -385,7 +432,11 @@ public class io/ktor/server/engine/ApplicationEngine$Configuration {
 
 public final class io/ktor/server/engine/ApplicationEngine$DefaultImpls {
 	public static synthetic fun start$default (Lio/ktor/server/engine/ApplicationEngine;ZILjava/lang/Object;)Lio/ktor/server/engine/ApplicationEngine;
+	public static fun startSuspend (Lio/ktor/server/engine/ApplicationEngine;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun startSuspend$default (Lio/ktor/server/engine/ApplicationEngine;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun stop$default (Lio/ktor/server/engine/ApplicationEngine;JJILjava/lang/Object;)V
+	public static fun stopSuspend (Lio/ktor/server/engine/ApplicationEngine;JJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun stopSuspend$default (Lio/ktor/server/engine/ApplicationEngine;JJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public abstract interface class io/ktor/server/engine/ApplicationEngineFactory {
@@ -411,6 +462,8 @@ public final class io/ktor/server/engine/ApplicationEnvironmentBuilder {
 public final class io/ktor/server/engine/ApplicationEnvironmentBuilderKt {
 	public static final fun applicationEnvironment (Lkotlin/jvm/functions/Function1;)Lio/ktor/server/application/ApplicationEnvironment;
 	public static synthetic fun applicationEnvironment$default (Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/application/ApplicationEnvironment;
+	public static final fun configure (Lio/ktor/server/engine/ApplicationEnvironmentBuilder;[Lio/ktor/server/config/ApplicationConfig;)V
+	public static final fun configure (Lio/ktor/server/engine/ApplicationEnvironmentBuilder;[Ljava/lang/String;)V
 }
 
 public abstract class io/ktor/server/engine/BaseApplicationCall : io/ktor/server/application/PipelineCall {
@@ -422,6 +475,7 @@ public abstract class io/ktor/server/engine/BaseApplicationCall : io/ktor/server
 	public abstract fun getResponse ()Lio/ktor/server/engine/BaseApplicationResponse;
 	protected final fun putResponseAttribute (Lio/ktor/server/engine/BaseApplicationResponse;)V
 	public static synthetic fun putResponseAttribute$default (Lio/ktor/server/engine/BaseApplicationCall;Lio/ktor/server/engine/BaseApplicationResponse;ILjava/lang/Object;)V
+	public fun receive (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun receiveNullable (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun respond (Ljava/lang/Object;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
@@ -434,6 +488,8 @@ public abstract class io/ktor/server/engine/BaseApplicationEngine : io/ktor/serv
 	public final fun getPipeline ()Lio/ktor/server/engine/EnginePipeline;
 	protected final fun getResolvedConnectorsDeferred ()Lkotlinx/coroutines/CompletableDeferred;
 	public fun resolvedConnectors (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun startSuspend (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun stopSuspend (JJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public class io/ktor/server/engine/BaseApplicationEngine$Configuration : io/ktor/server/engine/ApplicationEngine$Configuration {
@@ -471,6 +527,7 @@ public abstract class io/ktor/server/engine/BaseApplicationResponse : io/ktor/se
 	protected abstract fun respondUpgrade (Lio/ktor/http/content/OutgoingContent$ProtocolUpgrade;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	protected fun respondWriteChannelContent (Lio/ktor/http/content/OutgoingContent$WriteChannelContent;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	protected abstract fun responseChannel (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	protected final fun setSent (Z)V
 	protected abstract fun setStatus (Lio/ktor/http/HttpStatusCode;)V
 	public fun status ()Lio/ktor/http/HttpStatusCode;
 	public fun status (Lio/ktor/http/HttpStatusCode;)V
@@ -504,10 +561,10 @@ public final class io/ktor/server/engine/BaseApplicationResponse$ResponseAlready
 }
 
 public final class io/ktor/server/engine/CommandLineConfig {
-	public fun <init> (Lio/ktor/server/application/ApplicationProperties;Lio/ktor/server/engine/BaseApplicationEngine$Configuration;)V
-	public final fun getApplicationProperties ()Lio/ktor/server/application/ApplicationProperties;
+	public fun <init> (Lio/ktor/server/application/ServerConfig;Lio/ktor/server/engine/BaseApplicationEngine$Configuration;)V
 	public final fun getEngineConfig ()Lio/ktor/server/engine/BaseApplicationEngine$Configuration;
 	public final fun getEnvironment ()Lio/ktor/server/application/ApplicationEnvironment;
+	public final fun getRootConfig ()Lio/ktor/server/application/ServerConfig;
 }
 
 public final class io/ktor/server/engine/CommandLineKt {
@@ -521,11 +578,14 @@ public final class io/ktor/server/engine/ConfigKeys {
 	public static final field developmentModeKey Ljava/lang/String;
 	public static final field hostConfigPath Ljava/lang/String;
 	public static final field hostPortPath Ljava/lang/String;
+	public static final field hostSslEnabledProtocols Ljava/lang/String;
 	public static final field hostSslKeyAlias Ljava/lang/String;
 	public static final field hostSslKeyStore Ljava/lang/String;
 	public static final field hostSslKeyStorePassword Ljava/lang/String;
 	public static final field hostSslPortPath Ljava/lang/String;
 	public static final field hostSslPrivateKeyPassword Ljava/lang/String;
+	public static final field hostSslTrustStore Ljava/lang/String;
+	public static final field hostSslTrustStorePassword Ljava/lang/String;
 	public static final field hostWatchPaths Ljava/lang/String;
 	public static final field rootPathPath Ljava/lang/String;
 }
@@ -545,6 +605,7 @@ public final class io/ktor/server/engine/ConnectorType {
 public final class io/ktor/server/engine/ConnectorType$Companion {
 	public final fun getHTTP ()Lio/ktor/server/engine/ConnectorType;
 	public final fun getHTTPS ()Lio/ktor/server/engine/ConnectorType;
+	public final fun getUNIX ()Lio/ktor/server/engine/ConnectorType;
 }
 
 public final class io/ktor/server/engine/DefaultEnginePipelineKt {
@@ -571,8 +632,8 @@ public final class io/ktor/server/engine/DefaultUncaughtExceptionHandler : kotli
 }
 
 public final class io/ktor/server/engine/EmbeddedServer {
-	public fun <init> (Lio/ktor/server/application/ApplicationProperties;Lio/ktor/server/engine/ApplicationEngineFactory;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (Lio/ktor/server/application/ApplicationProperties;Lio/ktor/server/engine/ApplicationEngineFactory;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/ktor/server/application/ServerConfig;Lio/ktor/server/engine/ApplicationEngineFactory;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lio/ktor/server/application/ServerConfig;Lio/ktor/server/engine/ApplicationEngineFactory;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getApplication ()Lio/ktor/server/application/Application;
 	public final fun getEngine ()Lio/ktor/server/engine/ApplicationEngine;
 	public final fun getEngineConfig ()Lio/ktor/server/engine/ApplicationEngine$Configuration;
@@ -581,28 +642,41 @@ public final class io/ktor/server/engine/EmbeddedServer {
 	public final fun reload ()V
 	public final fun start (Z)Lio/ktor/server/engine/EmbeddedServer;
 	public static synthetic fun start$default (Lio/ktor/server/engine/EmbeddedServer;ZILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
+	public final fun startSuspend (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun startSuspend$default (Lio/ktor/server/engine/EmbeddedServer;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun stop (JJ)V
 	public final fun stop (JJLjava/util/concurrent/TimeUnit;)V
 	public static synthetic fun stop$default (Lio/ktor/server/engine/EmbeddedServer;JJILjava/lang/Object;)V
+	public final fun stopSuspend (JJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun stopSuspend$default (Lio/ktor/server/engine/EmbeddedServer;JJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public final class io/ktor/server/engine/EmbeddedServerKt {
-	public static final fun embeddedServer (Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
-	public static final fun embeddedServer (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
-	public static final fun embeddedServer (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ApplicationProperties;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
-	public static final fun embeddedServer (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
-	public static final fun embeddedServer (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;[Lio/ktor/server/engine/EngineConnectorConfig;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final synthetic fun embeddedServer (Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final fun embeddedServer (Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final synthetic fun embeddedServer (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final fun embeddedServer (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final fun embeddedServer (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ServerConfig;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final synthetic fun embeddedServer (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final fun embeddedServer (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final synthetic fun embeddedServer (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;[Lio/ktor/server/engine/EngineConnectorConfig;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/engine/EmbeddedServer;
+	public static final fun embeddedServer (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;[Lio/ktor/server/engine/EngineConnectorConfig;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/engine/EmbeddedServer;
 	public static synthetic fun embeddedServer$default (Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
+	public static synthetic fun embeddedServer$default (Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
 	public static synthetic fun embeddedServer$default (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
-	public static synthetic fun embeddedServer$default (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ApplicationProperties;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
+	public static synthetic fun embeddedServer$default (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ApplicationEnvironment;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
+	public static synthetic fun embeddedServer$default (Lio/ktor/server/engine/ApplicationEngineFactory;Lio/ktor/server/application/ServerConfig;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
 	public static synthetic fun embeddedServer$default (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
+	public static synthetic fun embeddedServer$default (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;ILjava/lang/String;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
 	public static synthetic fun embeddedServer$default (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;[Lio/ktor/server/engine/EngineConnectorConfig;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
+	public static synthetic fun embeddedServer$default (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/server/engine/ApplicationEngineFactory;[Lio/ktor/server/engine/EngineConnectorConfig;Ljava/util/List;Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/ktor/server/engine/EmbeddedServer;
 }
 
 public class io/ktor/server/engine/EngineConnectorBuilder : io/ktor/server/engine/EngineConnectorConfig {
 	public fun <init> ()V
 	public fun <init> (Lio/ktor/server/engine/ConnectorType;)V
 	public synthetic fun <init> (Lio/ktor/server/engine/ConnectorType;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getAddressDescription ()Ljava/lang/String;
 	public fun getHost ()Ljava/lang/String;
 	public fun getPort ()I
 	public fun getType ()Lio/ktor/server/engine/ConnectorType;
@@ -612,9 +686,14 @@ public class io/ktor/server/engine/EngineConnectorBuilder : io/ktor/server/engin
 }
 
 public abstract interface class io/ktor/server/engine/EngineConnectorConfig {
+	public fun getAddressDescription ()Ljava/lang/String;
 	public abstract fun getHost ()Ljava/lang/String;
 	public abstract fun getPort ()I
 	public abstract fun getType ()Lio/ktor/server/engine/ConnectorType;
+}
+
+public final class io/ktor/server/engine/EngineConnectorConfig$DefaultImpls {
+	public static fun getAddressDescription (Lio/ktor/server/engine/EngineConnectorConfig;)Ljava/lang/String;
 }
 
 public final class io/ktor/server/engine/EngineConnectorConfigJvmKt {
@@ -680,10 +759,16 @@ public abstract interface class io/ktor/server/engine/EngineSSLConnectorConfig :
 	public abstract fun getTrustStorePath ()Ljava/io/File;
 }
 
+public final class io/ktor/server/engine/EngineSSLConnectorConfig$DefaultImpls {
+	public static fun getAddressDescription (Lio/ktor/server/engine/EngineSSLConnectorConfig;)Ljava/lang/String;
+}
+
 public final class io/ktor/server/engine/ShutDownUrl {
 	public static final field Companion Lio/ktor/server/engine/ShutDownUrl$Companion;
-	public fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun doShutdown (Lio/ktor/server/application/ApplicationCall;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getExit ()Lkotlin/jvm/functions/Function1;
 	public final fun getExitCode ()Lkotlin/jvm/functions/Function1;
 	public final fun getUrl ()Ljava/lang/String;
 }
@@ -694,8 +779,10 @@ public final class io/ktor/server/engine/ShutDownUrl$Companion {
 
 public final class io/ktor/server/engine/ShutDownUrl$Config {
 	public fun <init> ()V
+	public final fun getExit ()Lkotlin/jvm/functions/Function1;
 	public final fun getExitCodeSupplier ()Lkotlin/jvm/functions/Function1;
 	public final fun getShutDownUrl ()Ljava/lang/String;
+	public final fun setExit (Lkotlin/jvm/functions/Function1;)V
 	public final fun setExitCodeSupplier (Lkotlin/jvm/functions/Function1;)V
 	public final fun setShutDownUrl (Ljava/lang/String;)V
 }
@@ -707,14 +794,23 @@ public final class io/ktor/server/engine/ShutDownUrl$EnginePlugin : io/ktor/serv
 	public synthetic fun install (Lio/ktor/util/pipeline/Pipeline;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
 }
 
-public final class io/ktor/server/engine/ShutdownHookJvmKt {
-	public static final fun addShutdownHook (Lio/ktor/server/engine/ApplicationEngine;Lio/ktor/events/Events;Lkotlin/jvm/functions/Function0;)V
+public final class io/ktor/server/engine/ShutdownHookKt {
 	public static final fun addShutdownHook (Lio/ktor/server/engine/EmbeddedServer;Lkotlin/jvm/functions/Function0;)V
 }
 
 public final class io/ktor/server/http/HttpDateJvmKt {
 	public static final fun getHttpDateFormat ()Ljava/time/format/DateTimeFormatter;
 	public static final fun toHttpDateString (Ljava/time/temporal/Temporal;)Ljava/lang/String;
+}
+
+public final class io/ktor/server/http/HttpRequestLifecycleConfig {
+	public final fun getCancelCallOnClose ()Z
+	public final fun setCancelCallOnClose (Z)V
+}
+
+public final class io/ktor/server/http/HttpRequestLifecycleKt {
+	public static final fun getHttpRequestCloseHandlerKey ()Lio/ktor/util/AttributeKey;
+	public static final fun getHttpRequestLifecycle ()Lio/ktor/server/application/RouteScopedPlugin;
 }
 
 public final class io/ktor/server/http/LinkHeaderKt {
@@ -735,7 +831,9 @@ public final class io/ktor/server/http/content/CachingOptionsJvmKt {
 
 public final class io/ktor/server/http/content/CompressedFileType : java/lang/Enum {
 	public static final field BROTLI Lio/ktor/server/http/content/CompressedFileType;
+	public static final field DEFLATE Lio/ktor/server/http/content/CompressedFileType;
 	public static final field GZIP Lio/ktor/server/http/content/CompressedFileType;
+	public static final field ZSTD Lio/ktor/server/http/content/CompressedFileType;
 	public final fun getEncoding ()Ljava/lang/String;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getExtension ()Ljava/lang/String;
@@ -743,8 +841,21 @@ public final class io/ktor/server/http/content/CompressedFileType : java/lang/En
 	public static fun values ()[Lio/ktor/server/http/content/CompressedFileType;
 }
 
+public final class io/ktor/server/http/content/DefaultContentTypesKt {
+	public static final fun getDefaultContentTypesAttribute ()Lio/ktor/util/AttributeKey;
+}
+
 public final class io/ktor/server/http/content/DefaultTransformKt {
 	public static final fun transformDefaultContent (Lio/ktor/server/application/ApplicationCall;Ljava/lang/Object;)Lio/ktor/http/content/OutgoingContent;
+}
+
+public abstract interface class io/ktor/server/http/content/ETagProvider {
+	public static final field Companion Lio/ktor/server/http/content/ETagProvider$Companion;
+	public abstract fun provide (Ljava/lang/Object;)Lio/ktor/http/content/EntityTagVersion;
+}
+
+public final class io/ktor/server/http/content/ETagProvider$Companion {
+	public final fun getStrongSha256 ()Lio/ktor/server/http/content/ETagProvider;
 }
 
 public abstract interface class io/ktor/server/http/content/FileSystemPaths {
@@ -838,8 +949,12 @@ public final class io/ktor/server/http/content/StaticContentConfig {
 	public final fun contentType (Lkotlin/jvm/functions/Function1;)V
 	public final fun default (Ljava/lang/String;)V
 	public final fun enableAutoHeadResponse ()V
+	public final fun etag (Lio/ktor/server/http/content/ETagProvider;)V
 	public final fun exclude (Lkotlin/jvm/functions/Function1;)V
 	public final fun extensions ([Ljava/lang/String;)V
+	public final fun fallback (Lkotlin/jvm/functions/Function3;)V
+	public final fun filter (Lkotlin/jvm/functions/Function1;)V
+	public final fun lastModified (Lkotlin/jvm/functions/Function1;)V
 	public final fun modify (Lkotlin/jvm/functions/Function3;)V
 	public final fun preCompressed ([Lio/ktor/server/http/content/CompressedFileType;)V
 }
@@ -869,9 +984,13 @@ public final class io/ktor/server/http/content/StaticContentKt {
 	public static final fun static (Lio/ktor/server/routing/Route;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static final fun static (Lio/ktor/server/routing/Route;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static final fun staticFileSystem (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/http/content/FileSystemPaths;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
+	public static final fun staticFileSystem (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/nio/file/Path;Ljava/nio/file/Path;Lio/ktor/server/http/content/FileSystemPaths;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static synthetic fun staticFileSystem$default (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/ktor/server/http/content/FileSystemPaths;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
+	public static synthetic fun staticFileSystem$default (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/nio/file/Path;Ljava/nio/file/Path;Lio/ktor/server/http/content/FileSystemPaths;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
 	public static final fun staticFiles (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/io/File;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static synthetic fun staticFiles$default (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/io/File;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
+	public static final fun staticPaths (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/nio/file/Path;Ljava/nio/file/Path;Lio/ktor/server/http/content/FileSystemPaths;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
+	public static synthetic fun staticPaths$default (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/nio/file/Path;Ljava/nio/file/Path;Lio/ktor/server/http/content/FileSystemPaths;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
 	public static final fun staticResources (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static synthetic fun staticResources$default (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/ktor/server/routing/Route;
 	public static final fun staticZip (Lio/ktor/server/routing/Route;Ljava/lang/String;Ljava/lang/String;Ljava/nio/file/Path;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
@@ -887,7 +1006,9 @@ public final class io/ktor/server/http/content/StaticContentResolutionKt {
 public final class io/ktor/server/http/content/SuppressionAttributeKt {
 	public static final fun getSuppressionAttribute ()Lio/ktor/util/AttributeKey;
 	public static final fun isCompressionSuppressed (Lio/ktor/server/application/ApplicationCall;)Z
+	public static final fun isDecompressionSuppressed (Lio/ktor/server/application/ApplicationCall;)Z
 	public static final fun suppressCompression (Lio/ktor/server/application/ApplicationCall;)V
+	public static final fun suppressDecompression (Lio/ktor/server/application/ApplicationCall;)V
 }
 
 public final class io/ktor/server/logging/LoggingKt {
@@ -915,10 +1036,12 @@ public abstract class io/ktor/server/plugins/ContentTransformationException : ja
 }
 
 public final class io/ktor/server/plugins/MissingRequestParameterException : io/ktor/server/plugins/BadRequestException, kotlinx/coroutines/CopyableThrowable {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun createCopy ()Lio/ktor/server/plugins/MissingRequestParameterException;
 	public synthetic fun createCopy ()Ljava/lang/Throwable;
 	public final fun getParameterName ()Ljava/lang/String;
+	public final fun getParameterType ()Ljava/lang/String;
 }
 
 public final class io/ktor/server/plugins/MutableOriginConnectionPoint : io/ktor/http/RequestConnectionPoint {
@@ -950,6 +1073,7 @@ public final class io/ktor/server/plugins/MutableOriginConnectionPoint : io/ktor
 	public fun setServerPort (I)V
 	public fun setUri (Ljava/lang/String;)V
 	public fun setVersion (Ljava/lang/String;)V
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/ktor/server/plugins/NotFoundException : java/lang/Exception {
@@ -986,13 +1110,13 @@ public final class io/ktor/server/plugins/UnsupportedMediaTypeException : io/kto
 }
 
 public final class io/ktor/server/request/ApplicationReceiveFunctionsJvmKt {
+	public static final fun getDEFAULT_FORM_FIELD_LIMIT ()J
 	public static final fun receiveStream (Lio/ktor/server/application/ApplicationCall;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/server/request/ApplicationReceiveFunctionsKt {
-	public static final field DEFAULT_FORM_FIELD_MAX_SIZE J
 	public static final fun getFormFieldLimit (Lio/ktor/server/application/ApplicationCall;)J
-	public static final fun receive (Lio/ktor/server/application/ApplicationCall;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final synthetic fun receive (Lio/ktor/server/application/ApplicationCall;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun receive (Lio/ktor/server/application/ApplicationCall;Lkotlin/reflect/KClass;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun receiveChannel (Lio/ktor/server/application/ApplicationCall;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun receiveMultipart (Lio/ktor/server/application/ApplicationCall;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1082,6 +1206,14 @@ public class io/ktor/server/request/RequestCookies {
 	protected final fun getRequest ()Lio/ktor/server/request/ApplicationRequest;
 }
 
+public final class io/ktor/server/request/RequireRequestParameterKt {
+	public static final fun requireCookie (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lio/ktor/http/CookieEncoding;)Ljava/lang/String;
+	public static synthetic fun requireCookie$default (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lio/ktor/http/CookieEncoding;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun requireHeader (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;)Ljava/lang/String;
+	public static final fun requirePathParameter (Lio/ktor/server/routing/RoutingCall;Ljava/lang/String;)Ljava/lang/String;
+	public static final fun requireQueryParameter (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;)Ljava/lang/String;
+}
+
 public abstract interface class io/ktor/server/response/ApplicationResponse {
 	public abstract fun getCall ()Lio/ktor/server/application/ApplicationCall;
 	public abstract fun getCookies ()Lio/ktor/server/response/ResponseCookies;
@@ -1102,6 +1234,14 @@ public final class io/ktor/server/response/ApplicationResponseFunctionsJvmKt {
 	public static final fun respondOutputStream (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun respondOutputStream$default (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Ljava/lang/Long;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun respondOutputStream$default (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun respondPath (Lio/ktor/server/application/ApplicationCall;Ljava/nio/file/Path;Ljava/nio/file/Path;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun respondPath (Lio/ktor/server/application/ApplicationCall;Ljava/nio/file/Path;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun respondPath$default (Lio/ktor/server/application/ApplicationCall;Ljava/nio/file/Path;Ljava/nio/file/Path;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun respondPath$default (Lio/ktor/server/application/ApplicationCall;Ljava/nio/file/Path;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun respondResource (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun respondResource (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun respondResource$default (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun respondResource$default (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun respondTextWriter (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Ljava/lang/Long;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun respondTextWriter (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun respondTextWriter$default (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Ljava/lang/Long;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -1123,6 +1263,8 @@ public final class io/ktor/server/response/ApplicationResponseFunctionsKt {
 	public static synthetic fun respondRedirect$default (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/Url;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun respondRedirect$default (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun respondRedirect$default (Lio/ktor/server/application/ApplicationCall;ZLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun respondSource (Lio/ktor/server/application/ApplicationCall;Lkotlinx/io/RawSource;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Ljava/lang/Long;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun respondSource$default (Lio/ktor/server/application/ApplicationCall;Lkotlinx/io/RawSource;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Ljava/lang/Long;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun respondText (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun respondText (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun respondText$default (Lio/ktor/server/application/ApplicationCall;Lio/ktor/http/ContentType;Lio/ktor/http/HttpStatusCode;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -1235,18 +1377,23 @@ public final class io/ktor/server/response/ResponseTypeKt {
 public abstract interface annotation class io/ktor/server/response/UseHttp2Push : java/lang/annotation/Annotation {
 }
 
-public final class io/ktor/server/routing/AndRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/AndRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/CompositeRouteSelector {
 	public fun <init> (Lio/ktor/server/routing/RouteSelector;Lio/ktor/server/routing/RouteSelector;)V
 	public final fun component1 ()Lio/ktor/server/routing/RouteSelector;
 	public final fun component2 ()Lio/ktor/server/routing/RouteSelector;
 	public final fun copy (Lio/ktor/server/routing/RouteSelector;Lio/ktor/server/routing/RouteSelector;)Lio/ktor/server/routing/AndRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/AndRouteSelector;Lio/ktor/server/routing/RouteSelector;Lio/ktor/server/routing/RouteSelector;ILjava/lang/Object;)Lio/ktor/server/routing/AndRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getFirst ()Lio/ktor/server/routing/RouteSelector;
 	public final fun getSecond ()Lio/ktor/server/routing/RouteSelector;
 	public fun hashCode ()I
+	public fun subSelectors ()Ljava/util/List;
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/ktor/server/routing/CompositeRouteSelector {
+	public abstract fun subSelectors ()Ljava/util/List;
 }
 
 public final class io/ktor/server/routing/ConstantParameterRouteSelector : io/ktor/server/routing/RouteSelector {
@@ -1256,7 +1403,7 @@ public final class io/ktor/server/routing/ConstantParameterRouteSelector : io/kt
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/ktor/server/routing/ConstantParameterRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/ConstantParameterRouteSelector;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/routing/ConstantParameterRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getValue ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -1274,7 +1421,7 @@ public final class io/ktor/server/routing/HostRouteSelector : io/ktor/server/rou
 	public final fun copy (Ljava/util/List;Ljava/util/List;Ljava/util/List;)Lio/ktor/server/routing/HostRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/HostRouteSelector;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/ktor/server/routing/HostRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getHostList ()Ljava/util/List;
 	public final fun getHostPatterns ()Ljava/util/List;
 	public final fun getPortsList ()Ljava/util/List;
@@ -1303,21 +1450,21 @@ public final class io/ktor/server/routing/HttpAcceptRouteSelector : io/ktor/serv
 	public final fun copy (Lio/ktor/http/ContentType;)Lio/ktor/server/routing/HttpAcceptRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/HttpAcceptRouteSelector;Lio/ktor/http/ContentType;ILjava/lang/Object;)Lio/ktor/server/routing/HttpAcceptRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getContentType ()Lio/ktor/http/ContentType;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/ktor/server/routing/HttpHeaderRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/HttpHeaderRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RouteParameterComponent {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/ktor/server/routing/HttpHeaderRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/HttpHeaderRouteSelector;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/routing/HttpHeaderRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
-	public final fun getName ()Ljava/lang/String;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getName ()Ljava/lang/String;
 	public final fun getValue ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1329,7 +1476,7 @@ public final class io/ktor/server/routing/HttpMethodRouteSelector : io/ktor/serv
 	public final fun copy (Lio/ktor/http/HttpMethod;)Lio/ktor/server/routing/HttpMethodRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/HttpMethodRouteSelector;Lio/ktor/http/HttpMethod;ILjava/lang/Object;)Lio/ktor/server/routing/HttpMethodRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getMethod ()Lio/ktor/http/HttpMethod;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1341,7 +1488,7 @@ public final class io/ktor/server/routing/HttpMultiAcceptRouteSelector : io/ktor
 	public final fun copy (Ljava/util/List;)Lio/ktor/server/routing/HttpMultiAcceptRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/HttpMultiAcceptRouteSelector;Ljava/util/List;ILjava/lang/Object;)Lio/ktor/server/routing/HttpMultiAcceptRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getContentTypes ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1359,7 +1506,7 @@ public final class io/ktor/server/routing/LocalPortRouteSelector : io/ktor/serve
 	public final fun copy (I)Lio/ktor/server/routing/LocalPortRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/LocalPortRouteSelector;IILjava/lang/Object;)Lio/ktor/server/routing/LocalPortRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getPort ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1372,57 +1519,63 @@ public final class io/ktor/server/routing/LocalPortRoutingBuilderKt {
 	public static final fun localPort (Lio/ktor/server/routing/Route;ILkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 }
 
-public final class io/ktor/server/routing/OptionalParameterRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/OpenApiRoutePathFormat : io/ktor/server/routing/RoutePathFormat {
+	public static final field INSTANCE Lio/ktor/server/routing/OpenApiRoutePathFormat;
+	public fun format (Lio/ktor/server/routing/RoutePathComponent;)Ljava/lang/String;
+}
+
+public final class io/ktor/server/routing/OptionalParameterRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RouteParameterComponent {
 	public fun <init> (Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun copy (Ljava/lang/String;)Lio/ktor/server/routing/OptionalParameterRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/OptionalParameterRouteSelector;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/routing/OptionalParameterRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
-	public final fun getName ()Ljava/lang/String;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getName ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/ktor/server/routing/OrRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/OrRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/CompositeRouteSelector {
 	public fun <init> (Lio/ktor/server/routing/RouteSelector;Lio/ktor/server/routing/RouteSelector;)V
 	public final fun component1 ()Lio/ktor/server/routing/RouteSelector;
 	public final fun component2 ()Lio/ktor/server/routing/RouteSelector;
 	public final fun copy (Lio/ktor/server/routing/RouteSelector;Lio/ktor/server/routing/RouteSelector;)Lio/ktor/server/routing/OrRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/OrRouteSelector;Lio/ktor/server/routing/RouteSelector;Lio/ktor/server/routing/RouteSelector;ILjava/lang/Object;)Lio/ktor/server/routing/OrRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getFirst ()Lio/ktor/server/routing/RouteSelector;
 	public final fun getSecond ()Lio/ktor/server/routing/RouteSelector;
 	public fun hashCode ()I
+	public fun subSelectors ()Ljava/util/List;
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/ktor/server/routing/ParameterRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/ParameterRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RouteParameterComponent {
 	public fun <init> (Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun copy (Ljava/lang/String;)Lio/ktor/server/routing/ParameterRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/ParameterRouteSelector;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/routing/ParameterRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
-	public final fun getName ()Ljava/lang/String;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getName ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/ktor/server/routing/PathSegmentConstantRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/PathSegmentConstantRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RoutePathComponent {
 	public fun <init> (Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun copy (Ljava/lang/String;)Lio/ktor/server/routing/PathSegmentConstantRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/PathSegmentConstantRouteSelector;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/routing/PathSegmentConstantRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getValue ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/ktor/server/routing/PathSegmentOptionalParameterRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/PathSegmentOptionalParameterRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RouteParameterComponent, io/ktor/server/routing/RoutePathComponent {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -1431,15 +1584,15 @@ public final class io/ktor/server/routing/PathSegmentOptionalParameterRouteSelec
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/ktor/server/routing/PathSegmentOptionalParameterRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/PathSegmentOptionalParameterRouteSelector;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/routing/PathSegmentOptionalParameterRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
-	public final fun getName ()Ljava/lang/String;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getName ()Ljava/lang/String;
 	public final fun getPrefix ()Ljava/lang/String;
 	public final fun getSuffix ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/ktor/server/routing/PathSegmentParameterRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/PathSegmentParameterRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RouteParameterComponent, io/ktor/server/routing/RoutePathComponent {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -1448,18 +1601,19 @@ public final class io/ktor/server/routing/PathSegmentParameterRouteSelector : io
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/ktor/server/routing/PathSegmentParameterRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/PathSegmentParameterRouteSelector;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/routing/PathSegmentParameterRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
-	public final fun getName ()Ljava/lang/String;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getName ()Ljava/lang/String;
 	public final fun getPrefix ()Ljava/lang/String;
 	public final fun getSuffix ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/ktor/server/routing/PathSegmentRegexRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/PathSegmentRegexRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RoutePathComponent {
 	public static final field Companion Lio/ktor/server/routing/PathSegmentRegexRouteSelector$Companion;
 	public fun <init> (Lkotlin/text/Regex;)V
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getRegex ()Lkotlin/text/Regex;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -1473,7 +1627,7 @@ public final class io/ktor/server/routing/PathSegmentSelectorBuilder {
 	public final fun parseParameter (Ljava/lang/String;)Lio/ktor/server/routing/RouteSelector;
 }
 
-public final class io/ktor/server/routing/PathSegmentTailcardRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/PathSegmentTailcardRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RoutePathComponent {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1482,16 +1636,16 @@ public final class io/ktor/server/routing/PathSegmentTailcardRouteSelector : io/
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/ktor/server/routing/PathSegmentTailcardRouteSelector;
 	public static synthetic fun copy$default (Lio/ktor/server/routing/PathSegmentTailcardRouteSelector;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/ktor/server/routing/PathSegmentTailcardRouteSelector;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getPrefix ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/ktor/server/routing/PathSegmentWildcardRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/PathSegmentWildcardRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RoutePathComponent {
 	public static final field INSTANCE Lio/ktor/server/routing/PathSegmentWildcardRouteSelector;
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -1503,35 +1657,60 @@ public final class io/ktor/server/routing/RegexRoutingKt {
 	public static final fun patch (Lio/ktor/server/routing/Route;Lkotlin/text/Regex;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
 	public static final fun post (Lio/ktor/server/routing/Route;Lkotlin/text/Regex;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
 	public static final fun put (Lio/ktor/server/routing/Route;Lkotlin/text/Regex;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
+	public static final fun query (Lio/ktor/server/routing/Route;Lkotlin/text/Regex;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
 	public static final fun route (Lio/ktor/server/routing/Route;Lkotlin/text/Regex;Lio/ktor/http/HttpMethod;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static final fun route (Lio/ktor/server/routing/Route;Lkotlin/text/Regex;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 }
 
-public final class io/ktor/server/routing/RootRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/RootRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RoutePathComponent {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
-public abstract interface class io/ktor/server/routing/Route {
+public abstract interface class io/ktor/server/routing/Route : io/ktor/util/collections/TreeLike {
 	public abstract fun createChild (Lio/ktor/server/routing/RouteSelector;)Lio/ktor/server/routing/Route;
 	public abstract fun getAttributes ()Lio/ktor/util/Attributes;
+	public fun getChildren ()Ljava/lang/Iterable;
 	public abstract fun getEnvironment ()Lio/ktor/server/application/ApplicationEnvironment;
-	public abstract fun getParent ()Lio/ktor/server/routing/Route;
+	public fun getSelector ()Lio/ktor/server/routing/RouteSelector;
 	public abstract fun handle (Lkotlin/jvm/functions/Function2;)V
 	public abstract fun install (Lio/ktor/server/application/Plugin;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
+	public static synthetic fun install$default (Lio/ktor/server/routing/Route;Lio/ktor/server/application/Plugin;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun plugin (Lio/ktor/server/application/Plugin;)Ljava/lang/Object;
 }
 
 public final class io/ktor/server/routing/Route$DefaultImpls {
+	public static fun descendants (Lio/ktor/server/routing/Route;)Lkotlin/sequences/Sequence;
+	public static fun getChildren (Lio/ktor/server/routing/Route;)Ljava/lang/Iterable;
+	public static fun getSelector (Lio/ktor/server/routing/Route;)Lio/ktor/server/routing/RouteSelector;
 	public static synthetic fun install$default (Lio/ktor/server/routing/Route;Lio/ktor/server/application/Plugin;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/Object;
+	public static fun isLeaf (Lio/ktor/server/routing/Route;)Z
+	public static fun isRoot (Lio/ktor/server/routing/Route;)Z
+	public static fun lineage (Lio/ktor/server/routing/Route;)Lkotlin/sequences/Sequence;
+}
+
+public abstract interface class io/ktor/server/routing/RouteParameterComponent {
+	public abstract fun getName ()Ljava/lang/String;
+}
+
+public abstract interface class io/ktor/server/routing/RoutePathComponent {
+}
+
+public abstract interface class io/ktor/server/routing/RoutePathFormat {
+	public static final field Companion Lio/ktor/server/routing/RoutePathFormat$Companion;
+	public abstract fun format (Lio/ktor/server/routing/RoutePathComponent;)Ljava/lang/String;
+}
+
+public final class io/ktor/server/routing/RoutePathFormat$Companion {
+	public final fun getDefault ()Lio/ktor/server/routing/RoutePathFormat;
 }
 
 public abstract class io/ktor/server/routing/RouteSelector {
 	public fun <init> ()V
-	public abstract fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public abstract fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract class io/ktor/server/routing/RouteSelectorEvaluation {
@@ -1556,6 +1735,7 @@ public final class io/ktor/server/routing/RouteSelectorEvaluation$Companion {
 	public final fun getConstant ()Lio/ktor/server/routing/RouteSelectorEvaluation;
 	public final fun getConstantPath ()Lio/ktor/server/routing/RouteSelectorEvaluation;
 	public final fun getFailed ()Lio/ktor/server/routing/RouteSelectorEvaluation$Failure;
+	public final fun getFailedAcceptHeader ()Lio/ktor/server/routing/RouteSelectorEvaluation$Failure;
 	public final fun getFailedMethod ()Lio/ktor/server/routing/RouteSelectorEvaluation$Failure;
 	public final fun getFailedParameter ()Lio/ktor/server/routing/RouteSelectorEvaluation$Failure;
 	public final fun getFailedPath ()Lio/ktor/server/routing/RouteSelectorEvaluation$Failure;
@@ -1599,9 +1779,19 @@ public abstract interface class io/ktor/server/routing/Routing : io/ktor/server/
 	public abstract fun trace (Lkotlin/jvm/functions/Function1;)V
 }
 
+public final class io/ktor/server/routing/Routing$DefaultImpls {
+	public static fun descendants (Lio/ktor/server/routing/Routing;)Lkotlin/sequences/Sequence;
+	public static fun getChildren (Lio/ktor/server/routing/Routing;)Ljava/lang/Iterable;
+	public static fun getSelector (Lio/ktor/server/routing/Routing;)Lio/ktor/server/routing/RouteSelector;
+	public static fun isLeaf (Lio/ktor/server/routing/Routing;)Z
+	public static fun isRoot (Lio/ktor/server/routing/Routing;)Z
+	public static fun lineage (Lio/ktor/server/routing/Routing;)Lkotlin/sequences/Sequence;
+}
+
 public final class io/ktor/server/routing/RoutingBuilderKt {
 	public static final fun accept (Lio/ktor/server/routing/Route;[Lio/ktor/http/ContentType;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static final fun contentType (Lio/ktor/server/routing/Route;Lio/ktor/http/ContentType;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
+	public static final fun contentType (Lio/ktor/server/routing/Route;[Lio/ktor/http/ContentType;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static final fun createRouteFromPath (Lio/ktor/server/routing/Route;Ljava/lang/String;)Lio/ktor/server/routing/Route;
 	public static final fun delete (Lio/ktor/server/routing/Route;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
 	public static final fun delete (Lio/ktor/server/routing/Route;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
@@ -1622,6 +1812,8 @@ public final class io/ktor/server/routing/RoutingBuilderKt {
 	public static final fun post (Lio/ktor/server/routing/Route;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
 	public static final fun put (Lio/ktor/server/routing/Route;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
 	public static final fun put (Lio/ktor/server/routing/Route;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
+	public static final fun query (Lio/ktor/server/routing/Route;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
+	public static final fun query (Lio/ktor/server/routing/Route;Lkotlin/jvm/functions/Function2;)Lio/ktor/server/routing/Route;
 	public static final fun route (Lio/ktor/server/routing/Route;Ljava/lang/String;Lio/ktor/http/HttpMethod;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 	public static final fun route (Lio/ktor/server/routing/Route;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/Route;
 }
@@ -1629,6 +1821,7 @@ public final class io/ktor/server/routing/RoutingBuilderKt {
 public final class io/ktor/server/routing/RoutingCall : io/ktor/server/application/ApplicationCall {
 	public fun getApplication ()Lio/ktor/server/application/Application;
 	public fun getAttributes ()Lio/ktor/util/Attributes;
+	public fun getCoroutineContext ()Lkotlin/coroutines/CoroutineContext;
 	public fun getParameters ()Lio/ktor/http/Parameters;
 	public final fun getPathParameters ()Lio/ktor/http/Parameters;
 	public final fun getPipelineCall ()Lio/ktor/server/routing/RoutingPipelineCall;
@@ -1638,14 +1831,18 @@ public final class io/ktor/server/routing/RoutingCall : io/ktor/server/applicati
 	public synthetic fun getResponse ()Lio/ktor/server/response/ApplicationResponse;
 	public fun getResponse ()Lio/ktor/server/routing/RoutingResponse;
 	public final fun getRoute ()Lio/ktor/server/routing/RoutingNode;
+	public fun receive (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun receiveNullable (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun respond (Ljava/lang/Object;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/server/routing/RoutingContext {
 	public fun <init> (Lio/ktor/server/routing/RoutingCall;)V
-	public final fun getApplication ()Lio/ktor/server/application/Application;
 	public final fun getCall ()Lio/ktor/server/routing/RoutingCall;
+}
+
+public final class io/ktor/server/routing/RoutingIntrospectionKt {
+	public static final fun getRoutingRoot (Lio/ktor/server/application/Application;)Lio/ktor/server/routing/RoutingNode;
 }
 
 public class io/ktor/server/routing/RoutingNode : io/ktor/server/application/ApplicationCallPipeline, io/ktor/server/routing/Route {
@@ -1654,22 +1851,32 @@ public class io/ktor/server/routing/RoutingNode : io/ktor/server/application/App
 	public fun afterIntercepted ()V
 	public synthetic fun createChild (Lio/ktor/server/routing/RouteSelector;)Lio/ktor/server/routing/Route;
 	public fun createChild (Lio/ktor/server/routing/RouteSelector;)Lio/ktor/server/routing/RoutingNode;
-	public final fun getChildren ()Ljava/util/List;
-	public synthetic fun getParent ()Lio/ktor/server/routing/Route;
+	public fun descendants ()Lkotlin/sequences/Sequence;
+	public synthetic fun getChildren ()Ljava/lang/Iterable;
+	public fun getChildren ()Ljava/util/List;
 	public fun getParent ()Lio/ktor/server/routing/RoutingNode;
-	public final fun getSelector ()Lio/ktor/server/routing/RouteSelector;
+	public synthetic fun getParent ()Lio/ktor/util/collections/TreeLike;
+	public fun getSelector ()Lio/ktor/server/routing/RouteSelector;
 	public fun handle (Lkotlin/jvm/functions/Function2;)V
+	public final fun hasHandler ()Z
 	public fun install (Lio/ktor/server/application/Plugin;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
 	public final fun invoke (Lkotlin/jvm/functions/Function1;)V
+	public fun isLeaf ()Z
+	public fun isRoot ()Z
+	public fun lineage ()Lkotlin/sequences/Sequence;
 	public fun plugin (Lio/ktor/server/application/Plugin;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/ktor/server/routing/RoutingNodeKt {
 	public static final fun getAllRoutes (Lio/ktor/server/routing/RoutingNode;)Ljava/util/List;
+	public static final fun getPath (Lio/ktor/server/routing/Route;)Ljava/lang/String;
 	public static final fun insertPhaseAfter (Lio/ktor/server/routing/Route;Lio/ktor/util/pipeline/PipelinePhase;Lio/ktor/util/pipeline/PipelinePhase;)V
 	public static final fun insertPhaseBefore (Lio/ktor/server/routing/Route;Lio/ktor/util/pipeline/PipelinePhase;Lio/ktor/util/pipeline/PipelinePhase;)V
 	public static final fun intercept (Lio/ktor/server/routing/Route;Lio/ktor/util/pipeline/PipelinePhase;Lkotlin/jvm/functions/Function3;)V
+	public static final fun path (Lio/ktor/server/routing/Route;Lio/ktor/server/routing/RoutePathFormat;)Ljava/lang/String;
+	public static synthetic fun path$default (Lio/ktor/server/routing/Route;Lio/ktor/server/routing/RoutePathFormat;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun toRoutingContext (Lio/ktor/server/application/ApplicationCall;)Lio/ktor/server/routing/RoutingContext;
 }
 
 public final class io/ktor/server/routing/RoutingPath {
@@ -1706,6 +1913,7 @@ public final class io/ktor/server/routing/RoutingPathSegmentKind : java/lang/Enu
 }
 
 public final class io/ktor/server/routing/RoutingPipelineCall : io/ktor/server/application/PipelineCall, kotlinx/coroutines/CoroutineScope {
+	public fun <init> (Lio/ktor/server/application/PipelineCall;Lio/ktor/server/routing/RoutingNode;Lio/ktor/server/request/ApplicationReceivePipeline;Lio/ktor/server/response/ApplicationSendPipeline;Lio/ktor/http/Parameters;)V
 	public fun <init> (Lio/ktor/server/application/PipelineCall;Lio/ktor/server/routing/RoutingNode;Lkotlin/coroutines/CoroutineContext;Lio/ktor/server/request/ApplicationReceivePipeline;Lio/ktor/server/response/ApplicationSendPipeline;Lio/ktor/http/Parameters;)V
 	public fun getApplication ()Lio/ktor/server/application/Application;
 	public fun getAttributes ()Lio/ktor/util/Attributes;
@@ -1720,6 +1928,7 @@ public final class io/ktor/server/routing/RoutingPipelineCall : io/ktor/server/a
 	public synthetic fun getResponse ()Lio/ktor/server/response/PipelineResponse;
 	public fun getResponse ()Lio/ktor/server/routing/RoutingPipelineResponse;
 	public final fun getRoute ()Lio/ktor/server/routing/RoutingNode;
+	public fun receive (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun receiveNullable (Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun respond (Ljava/lang/Object;Lio/ktor/util/reflect/TypeInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
@@ -1776,7 +1985,7 @@ public final class io/ktor/server/routing/RoutingResolveContext {
 	public final fun getHasTrailingSlash ()Z
 	public final fun getRouting ()Lio/ktor/server/routing/RoutingNode;
 	public final fun getSegments ()Ljava/util/List;
-	public final fun resolve ()Lio/ktor/server/routing/RoutingResolveResult;
+	public final fun resolve (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract class io/ktor/server/routing/RoutingResolveResult {
@@ -1859,10 +2068,15 @@ public final class io/ktor/server/routing/RoutingRootKt {
 	public static final fun routing (Lio/ktor/server/application/Application;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/routing/RoutingRoot;
 }
 
-public final class io/ktor/server/routing/TrailingSlashRouteSelector : io/ktor/server/routing/RouteSelector {
+public final class io/ktor/server/routing/TrailingSlashRouteSelector : io/ktor/server/routing/RouteSelector, io/ktor/server/routing/RoutePathComponent {
 	public static final field INSTANCE Lio/ktor/server/routing/TrailingSlashRouteSelector;
-	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;I)Lio/ktor/server/routing/RouteSelectorEvaluation;
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract class io/ktor/server/routing/TransparentRouteSelector : io/ktor/server/routing/RouteSelector {
+	public fun <init> ()V
+	public fun evaluate (Lio/ktor/server/routing/RoutingResolveContext;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/server/util/DateUtilsJvmKt {

@@ -2,6 +2,7 @@ build
 .gradle
 .gradletasknamecache
 .idea/*
+!.idea/externalDependencies.xml
 !.idea/runConfigurations
 !.idea/runConfigurations/*
 !.idea/vcs.xml
@@ -9,9 +10,7 @@ build
 !.idea/dictionaries/*
 !.idea/copyright
 !.idea/copyright/*
-!.idea/codeStyles
-!.idea/codeStyles/*
-!.idea/icon.png
+!.idea/icon.svg
 out
 *.iml
 .vscode
@@ -41,3 +40,11 @@ gradle-user-home
 
 .fleet
 .kotlin
+
+scan-journal.log
+
+**/.claude/settings.local.json
+
+# Generated from test
+ktor-server/ktor-server-plugins/ktor-server-openapi/docs
+*.actual.json

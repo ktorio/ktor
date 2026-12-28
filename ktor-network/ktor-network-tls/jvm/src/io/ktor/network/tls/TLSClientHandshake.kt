@@ -1,6 +1,6 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.network.tls
 
@@ -11,22 +11,31 @@ import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.*
-import kotlinx.io.*
-import java.security.*
-import java.security.cert.*
+import kotlinx.io.Sink
+import kotlinx.io.Source
+import kotlinx.io.readByteArray
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.SecureRandom
+import java.security.Signature
 import java.security.cert.Certificate
-import java.security.interfaces.*
-import java.security.spec.*
-import javax.crypto.*
-import javax.crypto.spec.*
-import javax.security.auth.x500.*
-import kotlin.coroutines.*
+import java.security.cert.X509Certificate
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
+import javax.crypto.KeyAgreement
+import javax.crypto.spec.SecretKeySpec
+import javax.security.auth.x500.X500Principal
+import kotlin.coroutines.CoroutineContext
+import kotlin.use
 
 internal class TLSClientHandshake(
     rawInput: ByteReadChannel,
     rawOutput: ByteWriteChannel,
     private val config: TLSConfig,
-    override val coroutineContext: CoroutineContext
+    override val coroutineContext: CoroutineContext,
+    private val closeTask: CompletableJob = Job(),
 ) : CoroutineScope {
     private val digest = Digest()
     private val clientSeed: ByteArray = config.random.generateClientSeed()
@@ -100,10 +109,10 @@ internal class TLSClientHandshake(
         }
     }
 
+    var useCipher = false
+
     @OptIn(ObsoleteCoroutinesApi::class)
     val output: SendChannel<TLSRecord> = actor(CoroutineName("cio-tls-encoder")) {
-        var useCipher = false
-
         try {
             for (rawRecord in channel) {
                 try {
@@ -113,21 +122,42 @@ internal class TLSClientHandshake(
                     rawOutput.writeRecord(record)
                 } catch (cause: Throwable) {
                     channel.close(cause)
+                    break
                 }
             }
         } finally {
-            rawOutput.writeRecord(
-                TLSRecord(
-                    TLSRecordType.Alert,
-                    packet = buildPacket {
-                        writeByte(TLSAlertLevel.WARNING.code.toByte())
-                        writeByte(TLSAlertType.CloseNotify.code.toByte())
-                    }
-                )
-            )
+            // The close_notify must be written by the encoder itself, after the last record:
+            // rawOutput is a single-writer channel and the cipher state is not thread-safe.
+            try {
+                sendCloseNotify(rawOutput)
+            } finally {
+                closeTask.complete()
+            }
+        }
+    }
 
+    private suspend fun sendCloseNotify(rawOutput: ByteWriteChannel) {
+        try {
+            val closeRecord = TLSRecord(
+                TLSRecordType.Alert,
+                packet = buildPacket {
+                    writeByte(TLSAlertLevel.WARNING.code.toByte())
+                    writeByte(TLSAlertType.CloseNotify.code.toByte())
+                }
+            )
+            val record = if (useCipher) cipher.encrypt(closeRecord) else closeRecord
+            rawOutput.writeRecord(record)
+        } catch (_: Throwable) {
+            // The connection is already broken, there is no one to notify.
+        } finally {
             rawOutput.flushAndClose()
         }
+    }
+
+    fun close(): Job {
+        input.cancel()
+        output.close()
+        return closeTask
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -234,21 +264,17 @@ internal class TLSClientHandshake(
 
                     val manager = config.trustManager
                     manager.checkServerTrusted(x509s.toTypedArray(), exchangeType.jvmName)
-
-                    serverCertificate = x509s.firstOrNull { certificate ->
-                        SupportedSignatureAlgorithms.any {
-                            val oid = it.oid?.identifier ?: return@any false
-                            oid.equals(certificate.sigAlgOID, ignoreCase = true)
-                        }
-                    } ?: throw TLSException("No suitable server certificate received: $certs")
+                    serverCertificate = x509s.first()
 
                     if (config.serverName != null) {
                         verifyHostnameInCertificate(config.serverName, serverCertificate)
                     }
                 }
+
                 TLSHandshakeType.CertificateRequest -> {
                     certificateInfo = readClientCertificateRequest(packet)
                 }
+
                 TLSHandshakeType.ServerKeyExchange -> {
                     when (exchangeType) {
                         ECDHE -> {
@@ -388,9 +414,10 @@ internal class TLSClientHandshake(
 
             if (hasHashAndSignInCommon) return@find false
 
-            info.authorities.isEmpty() || candidate.certificateChain
-                .map { X500Principal(it.issuerX500Principal.name) }
-                .any { it in info.authorities }
+            info.authorities.isEmpty() ||
+                candidate.certificateChain
+                    .map { X500Principal(it.issuerX500Principal.name) }
+                    .any { it in info.authorities }
         }
 
         sendHandshakeRecord(TLSHandshakeType.Certificate) {

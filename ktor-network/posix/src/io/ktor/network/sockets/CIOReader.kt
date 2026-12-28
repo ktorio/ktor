@@ -12,7 +12,7 @@ import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.io.IOException
 
-@OptIn(UnsafeNumber::class, ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class)
 internal fun CoroutineScope.attachForReadingImpl(
     userChannel: ByteChannel,
     descriptor: Int,
@@ -26,13 +26,16 @@ internal fun CoroutineScope.attachForReadingImpl(
                 memory.usePinned {
                     val bufferStart = it.addressOf(startIndex)
                     val size = endIndex - startIndex
-                    val bytesRead = ktor_recv(descriptor, bufferStart, size.convert(), 0).toInt()
+                    val bytesRead = ktor_recv(descriptor, bufferStart, size.convert(), 0)
 
                     when (bytesRead) {
                         0 -> close = true
+
                         -1 -> {
-                            if (isWouldBlockError(getSocketError())) return@write 0
-                            throw PosixException.forSocketError()
+                            val error = getSocketError()
+                            if (isWouldBlockError(error)) return@write 0
+                            if (error == 0) return@write 0
+                            throw PosixException.forSocketError(error)
                         }
                     }
 

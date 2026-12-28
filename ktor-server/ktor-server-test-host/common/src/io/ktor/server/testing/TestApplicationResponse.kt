@@ -1,24 +1,28 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.testing
 
 import io.ktor.http.*
 import io.ktor.http.content.*
+import io.ktor.network.sockets.SocketTimeoutException
 import io.ktor.server.engine.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.testing.internal.*
+import io.ktor.util.cio.ChannelWriteException
 import io.ktor.utils.io.*
-import io.ktor.utils.io.charsets.*
-import io.ktor.utils.io.core.*
 import kotlinx.atomicfu.*
 import kotlinx.coroutines.*
 import kotlin.coroutines.*
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * A test call response received from a server.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationResponse)
+ *
  * @property readResponse if response channel need to be consumed into byteContent
  */
 public class TestApplicationResponse(
@@ -29,40 +33,25 @@ public class TestApplicationResponse(
 
     private val timeoutAttributes get() = call.attributes.getOrNull(timeoutAttributesKey)
 
-    /**
-     * Gets a response body text content. Could be blocking. Remains `null` until response appears.
-     */
-    public val content: String?
-        get() {
-            val charset = headers[HttpHeaders.ContentType]?.let { ContentType.parse(it).charset() } ?: Charsets.UTF_8
-            return byteContent?.let { charset.newDecoder().decode(ByteReadPacket(it)) }
-        }
+    private val _byteContent = atomic<ByteArray?>(null)
 
     /**
      * Response body byte content. Could be blocking. Remains `null` until response appears.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationResponse.byteContent)
      */
-    private val _byteContent = atomic<ByteArray?>(null)
-
     public var byteContent: ByteArray?
-        get() = when {
-            _byteContent.value != null -> _byteContent.value
-            responseChannel == null -> null
-            else -> maybeRunBlocking { responseChannel!!.toByteArray() }
+        get() = _byteContent.value ?: websocketChannel()?.let { channel ->
+            maybeRunBlocking { channel.toByteArray() }
         }
         private set(value) {
             _byteContent.value = value
         }
 
-    private var responseChannel: ByteReadChannel? = null
-
     private var responseJob: Job? = null
 
-    /**
-     * Get completed when a response channel is assigned.
-     * A response could have no channel assigned in some particular failure cases so the deferred could
-     * remain incomplete or become completed exceptionally.
-     */
-    internal val responseChannelDeferred: CompletableJob = Job()
+    // Streaming responses publish their channel immediately. Buffered responses publish it after request processing.
+    internal val responseChannel = CompletableDeferred<ByteReadChannel?>()
 
     override fun setStatus(statusCode: HttpStatusCode) {}
 
@@ -97,8 +86,9 @@ public class TestApplicationResponse(
             responseJob = job.job
         }
 
-        responseChannel = result
-        responseChannelDeferred.complete()
+        if (!readResponse) {
+            responseChannel.complete(result)
+        }
 
         return job.channel
     }
@@ -109,13 +99,47 @@ public class TestApplicationResponse(
         }
     }
 
-    override suspend fun respondOutgoingContent(content: OutgoingContent) {
-        super.respondOutgoingContent(content)
-        responseChannelDeferred.completeExceptionally(IllegalStateException("No response channel assigned"))
+    override suspend fun respondWriteChannelContent(content: OutgoingContent.WriteChannelContent) {
+        val channel = ByteChannel()
+        val output: ByteWriteChannel = channel
+        responseChannel.complete(channel)
+
+        try {
+            withContext(Dispatchers.IOBridge) {
+                val counted = output.counted()
+                val timeout = timeoutAttributes?.socketTimeoutMillis
+                val timeoutJob = timeout?.let {
+                    launch {
+                        var previous = counted.totalBytesWritten
+                        while (isActive) {
+                            delay(timeout.milliseconds)
+                            val written = counted.totalBytesWritten
+                            if (previous == written) {
+                                channel.cancel(SocketTimeoutException("Socket timeout elapsed"))
+                                break
+                            }
+                            previous = written
+                        }
+                    }
+                }
+
+                try {
+                    content.writeTo(counted)
+                } catch (closed: ClosedWriteChannelException) {
+                    throw ChannelWriteException(exception = closed)
+                } finally {
+                    timeoutJob?.cancel()
+                }
+            }
+        } finally {
+            channel.flushAndClose()
+        }
     }
 
     /**
      * Gets a response body content channel.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationResponse.contentChannel)
      */
     public fun contentChannel(): ByteReadChannel? = byteContent?.let { ByteReadChannel(it) }
 
@@ -123,9 +147,11 @@ public class TestApplicationResponse(
         responseJob?.join()
     }
 
-    // Websockets & upgrade
-    private val webSocketCompleted: CompletableJob = Job()
+    internal fun completeResponse() {
+        responseChannel.complete(_byteContent.value?.let { ByteReadChannel(it) })
+    }
 
+    // Websockets & upgrade
     internal val webSocketEstablished: CompletableJob = Job()
 
     override suspend fun respondUpgrade(upgrade: OutgoingContent.ProtocolUpgrade) {
@@ -134,25 +160,18 @@ public class TestApplicationResponse(
             responseChannel(),
             call.application.coroutineContext,
             Dispatchers.Default
-        ).invokeOnCompletion {
-            webSocketCompleted.complete()
-        }
+        )
         webSocketEstablished.complete()
     }
 
     /**
-     * Waits for a websocket session completion.
-     */
-    public fun awaitWebSocket(durationMillis: Long): Unit = maybeRunBlocking {
-        withTimeout(durationMillis) {
-            responseChannelDeferred.join()
-            responseJob?.join()
-            webSocketCompleted.join()
-        }
-    }
-
-    /**
      * A websocket session's channel.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationResponse.websocketChannel)
      */
-    public fun websocketChannel(): ByteReadChannel? = responseChannel
+    @OptIn(ExperimentalCoroutinesApi::class)
+    public fun websocketChannel(): ByteReadChannel? {
+        if (readResponse || !responseChannel.isCompleted || responseChannel.isCancelled) return null
+        return responseChannel.getCompleted()
+    }
 }

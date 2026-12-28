@@ -9,60 +9,76 @@ import io.ktor.network.util.*
 import io.ktor.utils.io.core.*
 import io.ktor.utils.io.errors.*
 import io.ktor.utils.io.pool.*
-import kotlinx.atomicfu.*
-import kotlinx.cinterop.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.*
-import kotlinx.coroutines.selects.*
-import kotlinx.coroutines.sync.*
-import kotlinx.io.*
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
-import kotlinx.io.unsafe.*
-
-private val CLOSED: (Throwable?) -> Unit = {}
-private val CLOSED_INVOKED: (Throwable?) -> Unit = {}
+import kotlinx.io.InternalIoApi
+import kotlinx.io.UnsafeIoApi
+import kotlinx.io.readTo
+import kotlinx.io.unsafe.UnsafeBufferOperations
 
 internal class DatagramSendChannel(
-    val descriptor: Int,
-    val socket: DatagramSocketNative,
-    val remote: SocketAddress?
-) : SendChannel<Datagram> {
-    private val onCloseHandler = atomic<((Throwable?) -> Unit)?>(null)
-    private val closed = atomic(false)
-    private val closedCause = atomic<Throwable?>(null)
-    private val lock = Mutex()
-
-    @DelicateCoroutinesApi
-    override val isClosedForSend: Boolean
-        get() = socket.isClosed
-
-    override fun close(cause: Throwable?): Boolean {
-        if (!closed.compareAndSet(false, true)) {
-            return false
+    private val descriptor: Int,
+    private val socket: DatagramSocketNative,
+    remote: SocketAddress?,
+) : DatagramSendChannelBase(socket, remote) {
+    @OptIn(InternalIoApi::class, UnsafeIoApi::class)
+    override fun trySendImpl(element: Datagram): Boolean {
+        val packetSize = element.packet.remaining
+        if (packetSize == 0L) {
+            return DefaultDatagramByteArrayPool.useInstance { buffer ->
+                sendto(element, buffer, 0, 0) != WOULD_BLOCK
+            }
         }
+        var writeWithPool = false
+        UnsafeBufferOperations.readFromHead(element.packet.buffer) { bytes, startIndex, endIndex ->
+            val length = endIndex - startIndex
+            if (length < packetSize) {
+                // Packet is too large to read directly.
+                writeWithPool = true
+                return@readFromHead 0
+            }
 
-        closedCause.value = cause
-
-        if (!socket.isClosed) {
-            socket.close()
+            when (sendto(element, bytes, startIndex, length)) {
+                0 -> throw IOException("Failed writing to closed socket")
+                WOULD_BLOCK -> 0
+                else -> length
+            }
         }
+        if (writeWithPool) {
+            DefaultDatagramByteArrayPool.useInstance { buffer ->
+                val length = element.packet.remaining.toInt()
+                element.packet.peek().readTo(buffer, endIndex = length)
 
-        closeAndCheckHandler()
+                when (sendto(element, buffer, 0, length)) {
+                    0 -> throw IOException("Failed writing to closed socket")
 
+                    WOULD_BLOCK -> {
+                        // would block: drop on best-effort trySend
+                    }
+
+                    else -> element.packet.discard()
+                }
+            }
+        }
         return true
     }
 
-    @OptIn(InternalCoroutinesApi::class, InternalIoApi::class, UnsafeIoApi::class)
-    override fun trySend(element: Datagram): ChannelResult<Unit> {
-        if (!lock.tryLock()) return ChannelResult.failure()
-        if (remote != null) {
-            check(element.address == remote) {
-                "Datagram address ${element.address} doesn't match the connected address $remote"
-            }
-        }
-
-        try {
+    @OptIn(InternalIoApi::class, UnsafeIoApi::class)
+    override suspend fun sendImpl(element: Datagram) {
+        withContext(Dispatchers.IO) {
             val packetSize = element.packet.remaining
+            if (packetSize == 0L) {
+                DefaultDatagramByteArrayPool.useInstance { buffer ->
+                    sendSuspend(element, buffer, 0, 0)
+                }
+                return@withContext
+            }
             var writeWithPool = false
             UnsafeBufferOperations.readFromHead(element.packet.buffer) { bytes, startIndex, endIndex ->
                 val length = endIndex - startIndex
@@ -71,87 +87,29 @@ internal class DatagramSendChannel(
                     writeWithPool = true
                     return@readFromHead 0
                 }
-
-                val bytesWritten = sendto(element, bytes, startIndex, length)
-
-                when (bytesWritten) {
-                    0 -> throw IOException("Failed writing to closed socket")
-                    -1 -> {
-                        if (isWouldBlockError(getSocketError())) {
-                            0
-                        } else {
-                            throw PosixException.forSocketError()
-                        }
-                    }
-
-                    else -> length
-                }
+                sendSuspend(element, bytes, startIndex, length)
+                length
             }
             if (writeWithPool) {
                 DefaultDatagramByteArrayPool.useInstance { buffer ->
                     val length = element.packet.remaining.toInt()
-                    element.packet.peek().readTo(buffer, endIndex = length)
+                    element.packet.readTo(buffer, endIndex = length)
 
-                    val bytesWritten = sendto(element, buffer, 0, length)
-
-                    when (bytesWritten) {
-                        0 -> throw IOException("Failed writing to closed socket")
-                        -1 -> {
-                            if (isWouldBlockError(getSocketError())) {
-                            } else {
-                                throw PosixException.forSocketError()
-                            }
-                        }
-
-                        else -> {
-                            element.packet.discard()
-                        }
-                    }
-                }
-            }
-        } finally {
-            lock.unlock()
-        }
-
-        return ChannelResult.success(Unit)
-    }
-
-    @OptIn(InternalIoApi::class, UnsafeIoApi::class)
-    override suspend fun send(element: Datagram) {
-        if (remote != null) {
-            check(element.address == remote) {
-                "Datagram address ${element.address} doesn't match the connected address $remote"
-            }
-        }
-
-        lock.withLock {
-            withContext(Dispatchers.IO) {
-                val packetSize = element.packet.remaining
-                var writeWithPool = false
-                UnsafeBufferOperations.readFromHead(element.packet.buffer) { bytes, startIndex, endIndex ->
-                    val length = endIndex - startIndex
-                    if (length < packetSize) {
-                        // Packet is too large to read directly.
-                        writeWithPool = true
-                        return@readFromHead 0
-                    }
-                    sendSuspend(element, bytes, startIndex, length)
-                    length
-                }
-                if (writeWithPool) {
-                    DefaultDatagramByteArrayPool.useInstance { buffer ->
-                        val length = element.packet.remaining.toInt()
-                        element.packet.readTo(buffer, endIndex = length)
-
-                        sendSuspend(element, buffer, 0, length)
-                    }
+                    sendSuspend(element, buffer, 0, length)
                 }
             }
         }
     }
 
+    /**
+     * Returns the number of bytes sent, or [WOULD_BLOCK] if the socket is not writable.
+     * The socket error is read before the descriptor is released, because closing the socket can overwrite it.
+     *
+     * @throws PosixException if the send failed for any other reason.
+     * @throws IOException if the descriptor is already closed.
+     */
     @OptIn(ExperimentalForeignApi::class)
-    private fun sendto(datagram: Datagram, buffer: ByteArray, offset: Int, length: Int): Int {
+    private fun sendto(datagram: Datagram, buffer: ByteArray, offset: Int, length: Int): Int = socket.useDescriptor {
         var bytesWritten: Int? = null
         buffer.usePinned { pinned ->
             if (remote == null) {
@@ -163,7 +121,7 @@ internal class DatagramSendChannel(
                         0,
                         address,
                         addressSize
-                    ).toInt()
+                    )
                 }
             } else {
                 bytesWritten = ktor_sendto(
@@ -173,10 +131,15 @@ internal class DatagramSendChannel(
                     0,
                     null,
                     0.convert()
-                ).toInt()
+                )
             }
         }
-        return bytesWritten ?: error("bytesWritten cannot be null")
+        val result = bytesWritten ?: error("bytesWritten cannot be null")
+        if (result == -1) {
+            val error = getSocketError()
+            if (!isWouldBlockError(error)) throw PosixException.forSocketError(error)
+        }
+        result
     }
 
     private tailrec suspend fun sendSuspend(
@@ -185,61 +148,19 @@ internal class DatagramSendChannel(
         offset: Int,
         length: Int
     ) {
-        val bytesWritten: Int = sendto(datagram, buffer, offset, length)
-
-        when (bytesWritten) {
-            0 -> throw IOException("Failed writing to closed socket")
-            -1 -> {
-                if (isWouldBlockError(getSocketError())) {
-                    socket.selector.select(socket.selectable, SelectInterest.WRITE)
-                    sendSuspend(datagram, buffer, offset, length)
-                } else {
-                    throw PosixException.forSocketError()
+        when (sendto(datagram, buffer, offset, length)) {
+            0 -> {
+                if (length != 0) {
+                    throw IOException("Failed writing to closed socket")
                 }
             }
-        }
-    }
 
-    override val onSend: SelectClause2<Datagram, SendChannel<Datagram>>
-        get() = TODO("[DatagramSendChannel] doesn't support [onSend] select clause")
-
-    @ExperimentalCoroutinesApi
-    override fun invokeOnClose(handler: (cause: Throwable?) -> Unit) {
-        if (onCloseHandler.compareAndSet(null, handler)) {
-            return
-        }
-
-        if (onCloseHandler.value === CLOSED) {
-            require(onCloseHandler.compareAndSet(CLOSED, CLOSED_INVOKED))
-            handler(closedCause.value)
-            return
-        }
-
-        failInvokeOnClose(onCloseHandler.value)
-    }
-
-    private fun closeAndCheckHandler() {
-        while (true) {
-            val handler = onCloseHandler.value
-            if (handler === CLOSED_INVOKED) break
-            if (handler == null) {
-                if (onCloseHandler.compareAndSet(null, CLOSED)) break
-                continue
+            WOULD_BLOCK -> {
+                socket.selector.select(socket, SelectInterest.WRITE)
+                sendSuspend(datagram, buffer, offset, length)
             }
-
-            require(onCloseHandler.compareAndSet(handler, CLOSED_INVOKED))
-            handler(closedCause.value)
-            break
         }
     }
 }
 
-private fun failInvokeOnClose(handler: ((cause: Throwable?) -> Unit)?) {
-    val message = if (handler === CLOSED_INVOKED) {
-        "Another handler was already registered and successfully invoked"
-    } else {
-        "Another handler was already registered: $handler"
-    }
-
-    throw IllegalStateException(message)
-}
+private const val WOULD_BLOCK = -1

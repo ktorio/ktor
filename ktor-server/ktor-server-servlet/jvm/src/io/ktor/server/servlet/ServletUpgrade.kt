@@ -15,10 +15,14 @@ import kotlin.coroutines.*
 
 /**
  * Servlet upgrade processing
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.ServletUpgrade)
  */
 public interface ServletUpgrade {
     /**
      * Perform HTTP upgrade using engine's native API
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.ServletUpgrade.performUpgrade)
      */
     public suspend fun performUpgrade(
         upgrade: OutgoingContent.ProtocolUpgrade,
@@ -32,6 +36,8 @@ public interface ServletUpgrade {
 /**
  * The default servlet upgrade implementation using Servlet API.
  * Please note that some servlet containers may not support it or it may be broken.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.DefaultServletUpgrade)
  */
 public object DefaultServletUpgrade : ServletUpgrade {
     @OptIn(InternalAPI::class)
@@ -78,13 +84,14 @@ public class ServletUpgradeHandler : HttpUpgradeHandler, CoroutineScope {
 
     override val coroutineContext: CoroutineContext get() = upgradeJob
 
+    @OptIn(InternalCoroutinesApi::class)
     override fun init(webConnection: WebConnection?) {
         if (webConnection == null) {
             throw IllegalArgumentException("Upgrade processing requires WebConnection instance")
         }
 
         upgradeJob = Job(up.engineContext[Job])
-        upgradeJob.invokeOnCompletion {
+        upgradeJob.invokeOnCompletion(onCancelling = true) {
             webConnection.close()
         }
 
@@ -93,6 +100,7 @@ public class ServletUpgradeHandler : HttpUpgradeHandler, CoroutineScope {
                 context = up.userContext + upgradeJob,
                 pool = KtorDefaultPool
             )
+
             else -> servletReader(webConnection.inputStream, Int.MAX_VALUE).channel
         }
 

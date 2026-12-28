@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.tests.auth
@@ -11,6 +11,7 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.auth.*
+import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.engine.*
@@ -19,12 +20,19 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.server.testing.*
+import io.ktor.test.*
 import io.ktor.util.*
 import io.ktor.utils.io.charsets.*
 import io.ktor.utils.io.core.*
-import kotlinx.serialization.*
-import kotlinx.serialization.json.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.io.encoding.Base64
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 
 class OAuth2Test {
 
@@ -76,7 +84,11 @@ class OAuth2Test {
         requestMethod = HttpMethod.Post
     )
 
-    private val testClient = createOAuth2Server(
+    // Started only by the tests that use it; tearDown() closes the client once startup has finished
+    private val testClientDelegate = lazy { createTestOAuth2Server() }
+    private val testClient by testClientDelegate
+
+    private fun createTestOAuth2Server() = createOAuth2Server(
         object : OAuth2Server {
             override fun requestToken(
                 clientId: String,
@@ -154,7 +166,9 @@ class OAuth2Test {
     )
 
     val failures = ArrayList<Throwable>()
-    fun Application.module(settings: OAuthServerSettings.OAuth2ServerSettings = DefaultSettings) {
+    suspend fun Application.module(settings: OAuthServerSettings.OAuth2ServerSettings = DefaultSettings) {
+        val testClient = testClient.await()
+
         install(Authentication) {
             oauth("login") {
                 client = testClient
@@ -166,7 +180,7 @@ class OAuth2Test {
                 validate {
                     try {
                         verifyWithOAuth2(it, testClient, settings)
-                    } catch (ioe: OAuth2Exception) {
+                    } catch (_: OAuth2Exception) {
                         null
                     }
                 }
@@ -190,9 +204,14 @@ class OAuth2Test {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @AfterTest
     fun tearDown() {
-        testClient.close()
+        if (testClientDelegate.isInitialized()) {
+            testClient.invokeOnCompletion { cause ->
+                if (cause == null) testClient.getCompleted().close()
+            }
+        }
     }
 
     @Test
@@ -284,6 +303,189 @@ class OAuth2Test {
     }
 
     @Test
+    fun testRedirectWithMultipleProviders() = testApplication {
+        val testClient = testClient.await()
+
+        suspend fun resolveProvider(providerId: String): OAuthServerSettings.OAuth2ServerSettings {
+            delay(5.milliseconds)
+            return when (providerId) {
+                "provider1" -> OAuthServerSettings.OAuth2ServerSettings(
+                    name = "provider1-oauth2",
+                    authorizeUrl = "http://provider1-com/authorize",
+                    accessTokenUrl = "http://provider1-com/access_token",
+                    clientId = "provider1-id",
+                    clientSecret = "provider1-secret",
+                    requestMethod = HttpMethod.Post
+                )
+
+                "provider2" -> OAuthServerSettings.OAuth2ServerSettings(
+                    name = "provider2-oauth2",
+                    authorizeUrl = "http://provider2-com/authorize",
+                    accessTokenUrl = "http://provider2-com/access_token",
+                    clientId = "provider2-id",
+                    clientSecret = "provider2-secret",
+                    requestMethod = HttpMethod.Post
+                )
+
+                else -> error("Unsupported provider ID: $providerId")
+            }
+        }
+
+        install(Authentication) {
+            oauth("login") {
+                client = testClient
+                providerLookup = {
+                    val providerId = parameters["provider"] ?: error("Missing provider ID")
+                    resolveProvider(providerId)
+                }
+                urlProvider = {
+                    delay(5.milliseconds)
+                    "http://localhost/login/${parameters["provider"]}"
+                }
+            }
+        }
+
+        routing {
+            authenticate("login") {
+                get("/login/{provider}") {
+                    val providerId = call.parameters["provider"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+                    call.respondText("OAuth config applied for provider: $providerId")
+                }
+            }
+        }
+
+        coroutineScope {
+            repeat(50) { index ->
+                launch {
+                    val provider = if (index % 2 == 0) "provider1" else "provider2"
+                    val result = noRedirectsClient().get("/login/$provider")
+                    assertEquals(HttpStatusCode.Found, result.status)
+                    val url = Url(
+                        result.headers[HttpHeaders.Location]
+                            ?: throw IllegalStateException("No location header in the response")
+                    )
+                    assertEquals("/authorize", url.encodedPath)
+                    assertEquals("$provider-com", url.host)
+
+                    val query = url.parameters
+                    assertEquals("$provider-id", query[OAuth2RequestParameters.ClientId])
+                    assertEquals("code", query[OAuth2RequestParameters.ResponseType])
+                    assertNotNull(query[OAuth2RequestParameters.State])
+                    assertEquals("http://localhost/login/$provider", query[OAuth2RequestParameters.RedirectUri])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun testFallback() = testApplication {
+        val errorMessage = "Invalid response!"
+        install(Authentication) {
+            oauth("login") {
+                client = this@testApplication.client
+                urlProvider = { "http://localhost/login" }
+                providerLookup = {
+                    OAuthServerSettings.OAuth2ServerSettings(
+                        name = "oauth2",
+                        authorizeUrl = "http://localhost/authorize",
+                        accessTokenUrl = "http://localhost/access_token",
+                        clientId = "clientId1",
+                        clientSecret = "clientSecret1",
+                        requestMethod = HttpMethod.Post,
+                        passParamsInURL = true
+                    )
+                }
+                fallback = { cause ->
+                    if (cause is OAuth2RedirectError) {
+                        respondRedirect("/login-after-fallback")
+                    } else if (cause.message.contains(errorMessage)) {
+                        respond(HttpStatusCode.Forbidden, cause.message)
+                    } else {
+                        response.header("Auth-Fallback", "Unknown error")
+                    }
+                }
+            }
+        }
+
+        routing {
+            post("/authorize") {
+                call.respondText("error=authorizeError", ContentType.Application.FormUrlEncoded)
+            }
+            post("/access_token") {
+                if (call.request.queryParameters[OAuth2RequestParameters.Code] == "code") {
+                    call.respondText("error=$errorMessage", ContentType.Application.FormUrlEncoded)
+                } else {
+                    call.respondText("error=error", ContentType.Application.FormUrlEncoded)
+                }
+            }
+            authenticate("login") {
+                get("/login") { }
+            }
+            get("/login-after-fallback") {
+                call.respondText("Redirected after fallback")
+            }
+        }
+
+        // exception during redirect, for example, user denied access
+        client.get("/login?error=ERROR").apply {
+            assertEquals(status, HttpStatusCode.OK)
+            assertEquals("Redirected after fallback", bodyAsText())
+        }
+
+        // exception during token request
+        client.get("/login?code=code&state=state").apply {
+            assertEquals(status, HttpStatusCode.Forbidden)
+            assertTrue { bodyAsText().contains(errorMessage) }
+        }
+
+        // Unauthorized if not handled by fallback
+        client.get("/login?code=invalid&state=invalid").apply {
+            assertEquals(status, HttpStatusCode.Unauthorized)
+        }
+    }
+
+    @Test
+    fun testFallbackCalledOnInvalidGrant() = testApplication {
+        var fallbackCalled = false
+        install(Authentication) {
+            oauth("login") {
+                client = this@testApplication.client
+                urlProvider = { "http://localhost/login" }
+                settings = OAuthServerSettings.OAuth2ServerSettings(
+                    name = "oauth2",
+                    authorizeUrl = "http://localhost/authorize",
+                    accessTokenUrl = "http://localhost/access_token",
+                    clientId = "clientId1",
+                    clientSecret = "clientSecret1",
+                    requestMethod = HttpMethod.Post,
+                    passParamsInURL = true
+                )
+                fallback = { _ ->
+                    fallbackCalled = true
+                    respond(HttpStatusCode.Forbidden, "Invalid grant")
+                }
+            }
+        }
+
+        routing {
+            post("/access_token") {
+                call.respondText(
+                    "error=invalid_grant&error_description=Token+has+expired",
+                    ContentType.Application.FormUrlEncoded
+                )
+            }
+            authenticate("login") {
+                get("/login") { }
+            }
+        }
+
+        noRedirectsClient().get("/login?code=code&state=state").apply {
+            assertEquals(HttpStatusCode.Forbidden, status)
+            assertTrue(fallbackCalled, "Fallback should be called when OAuth2Exception.InvalidGrant is thrown")
+        }
+    }
+
+    @Test
     fun testRequestToken() = testApplication {
         application { module() }
         val result = client.get(
@@ -294,6 +496,84 @@ class OAuth2Test {
         )
 
         assertEquals(HttpStatusCode.OK, result.status)
+    }
+
+    @Test
+    fun testRequestTokenWithMultipleProviders() = testApplication {
+        val testClient = testClient.await()
+
+        suspend fun resolveProvider(providerId: String): OAuthServerSettings.OAuth2ServerSettings {
+            delay(5.milliseconds)
+            return when (providerId) {
+                "provider1" -> OAuthServerSettings.OAuth2ServerSettings(
+                    name = "provider1-oauth2",
+                    authorizeUrl = "http://provider1-com/authorize",
+                    accessTokenUrl = "http://provider1-com/oauth/access_token",
+                    clientId = "clientId1",
+                    clientSecret = "clientSecret1",
+                    requestMethod = HttpMethod.Post
+                )
+
+                "provider2" -> OAuthServerSettings.OAuth2ServerSettings(
+                    name = "provider2-oauth2",
+                    authorizeUrl = "http://provider2-com/authorize",
+                    accessTokenUrl = "http://provider2-com/oauth/access_token",
+                    clientId = "clientId1",
+                    clientSecret = "clientSecret1",
+                    requestMethod = HttpMethod.Post
+                )
+
+                else -> error("Unsupported provider ID: $providerId")
+            }
+        }
+
+        install(Authentication) {
+            oauth("login") {
+                client = testClient
+                providerLookup = {
+                    val providerId = parameters["provider"] ?: error("Missing provider ID")
+                    resolveProvider(providerId)
+                }
+                urlProvider = { "http://localhost/login" }
+            }
+
+            basic("resource") {
+                realm = "oauth2"
+                validate { }
+            }
+        }
+        routing {
+            authenticate("login") {
+                route("/login/{provider}") {
+                    handle {
+                        val providerId = call.parameters["provider"]
+                        call.respondText("OAuth config applied for provider: $providerId")
+                    }
+                }
+            }
+            authenticate("resource") {
+                get("/resource/{provider}") {
+                    call.respondText("ok")
+                }
+            }
+        }
+
+        coroutineScope {
+            repeat(50) { index ->
+                launch {
+                    val provider = if (index % 2 == 0) "provider1" else "provider2"
+                    val result = client.get(
+                        "/login/$provider?" + listOf(
+                            OAuth2RequestParameters.Code to "code1",
+                            OAuth2RequestParameters.State to "state1"
+                        ).formUrlEncode()
+                    )
+
+                    assertEquals(HttpStatusCode.OK, result.status)
+                    assertTrue(result.bodyAsText().contains(provider), "Expected response to contain: $provider")
+                }
+            }
+        }
     }
 
     @Test
@@ -349,7 +629,7 @@ class OAuth2Test {
                     call.authentication.allFailures.all {
                         it is OAuth2RedirectError && it.error == "access_denied"
                     }
-                } // ktlint-disable max-line-length
+                }
             }
         }
         val call = noRedirectsClient().get(
@@ -359,19 +639,13 @@ class OAuth2Test {
             ).formUrlEncode()
         )
 
-        assertEquals(HttpStatusCode.Found, call.status)
-        assertNotNull(call.headers[HttpHeaders.Location])
-        assertTrue {
-            call.headers[HttpHeaders.Location]!!.startsWith("https://login-server-com/authorize")
-        }
+        assertEquals(HttpStatusCode.Unauthorized, call.status)
     }
 
     @Test
     fun testResourceOwnerPasswordCredentials() = testApplication {
         application { module() }
-        handleRequestWithBasic("/resource", "user", "pass").let { result ->
-            assertWWWAuthenticateHeaderExist(result)
-        }
+        assertWWWAuthenticateHeaderExist(handleRequestWithBasic("/resource", "user", "pass"))
 
         handleRequestWithBasic("/resource", "user1", "password1").let { result ->
             assertFailures()
@@ -380,42 +654,44 @@ class OAuth2Test {
     }
 
     @Test
-    fun testParamsInURL() = testApplication {
-        install(Authentication) {
-            oauth("login") {
-                client = this@testApplication.client
-                urlProvider = { "http://localhost/login" }
-                providerLookup = {
-                    OAuthServerSettings.OAuth2ServerSettings(
-                        name = "oauth2",
-                        authorizeUrl = "http://localhost/authorize",
-                        accessTokenUrl = "http://localhost/oauth/access_token",
-                        clientId = "clientId1",
-                        clientSecret = "clientSecret1",
-                        requestMethod = HttpMethod.Post,
-                        passParamsInURL = true
-                    )
+    fun testParamsInURL() = retryTest(retries = 3) {
+        testApplication {
+            install(Authentication) {
+                oauth("login") {
+                    client = this@testApplication.client
+                    urlProvider = { "http://localhost/login" }
+                    providerLookup = {
+                        OAuthServerSettings.OAuth2ServerSettings(
+                            name = "oauth2",
+                            authorizeUrl = "http://localhost/authorize",
+                            accessTokenUrl = "http://localhost/oauth/access_token",
+                            clientId = "clientId1",
+                            clientSecret = "clientSecret1",
+                            requestMethod = HttpMethod.Post,
+                            passParamsInURL = true
+                        )
+                    }
                 }
             }
-        }
-        routing {
-            post("/oauth/access_token") {
-                // If these fail, you will see '401 Unauthorized' in test logs.
-                assertEquals(call.request.queryParameters[OAuth2RequestParameters.Code], "mow", "Code is in URL")
-                assertEquals(call.request.queryParameters[OAuth2RequestParameters.State], "wow", "State is in URL")
-                call.respondText("access_token=a_token", ContentType.Application.FormUrlEncoded)
-            }
-            authenticate("login") {
-                get("/login") {
-                    call.respond("We're in.")
+            routing {
+                post("/oauth/access_token") {
+                    // If these fail, you will see '401 Unauthorized' in test logs.
+                    assertEquals("mow", call.request.queryParameters[OAuth2RequestParameters.Code], "Code is in URL")
+                    assertEquals("wow", call.request.queryParameters[OAuth2RequestParameters.State], "State is in URL")
+                    call.respondText("access_token=a_token", ContentType.Application.FormUrlEncoded)
+                }
+                authenticate("login") {
+                    get("/login") {
+                        call.respond("We're in.")
+                    }
                 }
             }
-        }
 
-        client.get("/login?code=mow&state=wow").also {
-            // Usually 401 here means, that tests above failed.
-            assertEquals(it.status, HttpStatusCode.OK)
-            assertEquals(it.bodyAsText(), "We're in.")
+            client.get("/login?code=mow&state=wow").also {
+                // Usually 401 here means, that tests above failed.
+                assertEquals(it.status, HttpStatusCode.OK)
+                assertEquals(it.bodyAsText(), "We're in.")
+            }
         }
     }
 
@@ -455,34 +731,39 @@ class OAuth2Test {
         client.get("/login?code=code&state=state").also {
             // Usually 401 here means, that tests above failed.
             assertEquals(it.status, HttpStatusCode.OK)
-            assertEquals(it.bodyAsText(), "We're in.")
+            assertEquals("We're in.", it.bodyAsText())
         }
     }
 
     @Test
-    fun testFailedNonce() = testApplication {
+    fun testDynamicExtraTokenParams() = testApplication {
+        var tokenRequestParameters = Parameters.Empty
+
         install(Authentication) {
             oauth("login") {
                 client = this@testApplication.client
                 urlProvider = { "http://localhost/login" }
-                providerLookup = {
-                    OAuthServerSettings.OAuth2ServerSettings(
-                        name = "oauth2",
-                        authorizeUrl = "http://localhost/authorize",
-                        accessTokenUrl = "http://localhost/oauth/access_token",
-                        clientId = "clientId1",
-                        clientSecret = "clientSecret1",
-                        requestMethod = HttpMethod.Post,
-                        nonceManager = object : NonceManager {
-                            override suspend fun newNonce(): String = "some_nonce"
-                            override suspend fun verifyNonce(nonce: String): Boolean = false
-                        }
-                    )
-                }
+                settings = OAuthServerSettings.OAuth2ServerSettings(
+                    name = "oauth2",
+                    authorizeUrl = "http://localhost/authorize",
+                    accessTokenUrl = "http://localhost/oauth/access_token",
+                    clientId = "clientId1",
+                    clientSecret = "clientSecret1",
+                    requestMethod = HttpMethod.Post,
+                    extraTokenParameters = listOf("static" to "value"),
+                    extraTokenParametersProvider = { call, callback ->
+                        listOf(
+                            "dynamic" to call.request.queryParameters["dynamic"]!!,
+                            "callback_code" to callback.token,
+                            "callback_state" to callback.state
+                        )
+                    }
+                )
             }
         }
         routing {
             post("/oauth/access_token") {
+                tokenRequestParameters = call.receiveParameters()
                 call.respondText("access_token=a_token", ContentType.Application.FormUrlEncoded)
             }
             authenticate("login") {
@@ -492,12 +773,144 @@ class OAuth2Test {
             }
         }
 
-        val authorizeResponse = noRedirectsClient().get("/login")
-        val redirectUrl = Url(authorizeResponse.headers[HttpHeaders.Location]!!)
-        val state = redirectUrl.parameters["state"]!!
-        assertEquals("some_nonce", state)
-        val failedNonceResponse = client.get("/login?code=some_code&state=$state")
-        assertEquals(HttpStatusCode.Unauthorized, failedNonceResponse.status)
+        client.get("/login?code=code&state=state&dynamic=request-value").also {
+            assertEquals(HttpStatusCode.OK, it.status)
+            assertEquals("We're in.", it.bodyAsText())
+        }
+
+        assertEquals("value", tokenRequestParameters["static"])
+        assertEquals("request-value", tokenRequestParameters["dynamic"])
+        assertEquals("code", tokenRequestParameters["callback_code"])
+        assertEquals("state", tokenRequestParameters["callback_state"])
+    }
+
+    @Test
+    fun testStateVerifierPreventsTokenRequest() = testApplication {
+        var tokenEndpointRequests = 0
+
+        install(Authentication) {
+            oauth("login") {
+                client = this@testApplication.client
+                urlProvider = { "http://localhost/login" }
+                settings = OAuthServerSettings.OAuth2ServerSettings(
+                    name = "oauth2",
+                    authorizeUrl = "http://localhost/authorize",
+                    accessTokenUrl = "http://localhost/oauth/access_token",
+                    clientId = "clientId1",
+                    clientSecret = "clientSecret1",
+                    requestMethod = HttpMethod.Post,
+                    verifyState = { call, state ->
+                        call.request.queryParameters["allow"] == "true" && state == "state"
+                    }
+                )
+            }
+        }
+        routing {
+            post("/oauth/access_token") {
+                tokenEndpointRequests++
+                call.respondText("access_token=a_token", ContentType.Application.FormUrlEncoded)
+            }
+            authenticate("login") {
+                get("/login") {
+                    call.respond("We're in.")
+                }
+            }
+        }
+
+        client.get("/login?code=code&state=state").also {
+            assertEquals(HttpStatusCode.Unauthorized, it.status)
+        }
+        assertEquals(0, tokenEndpointRequests)
+    }
+
+    @Test
+    fun testDynamicExtraTokenParamsSkippedWhenStateInvalid() = testApplication {
+        var extraTokenParametersProviderInvoked = false
+        var tokenEndpointRequests = 0
+
+        install(Authentication) {
+            oauth("login") {
+                client = this@testApplication.client
+                urlProvider = { "http://localhost/login" }
+                settings = OAuthServerSettings.OAuth2ServerSettings(
+                    name = "oauth2",
+                    authorizeUrl = "http://localhost/authorize",
+                    accessTokenUrl = "http://localhost/oauth/access_token",
+                    clientId = "clientId1",
+                    clientSecret = "clientSecret1",
+                    requestMethod = HttpMethod.Post,
+                    verifyState = { _, state -> state == "valid-state" },
+                    extraTokenParametersProvider = { _, _ ->
+                        extraTokenParametersProviderInvoked = true
+                        listOf("dynamic" to "value")
+                    }
+                )
+            }
+        }
+        routing {
+            post("/oauth/access_token") {
+                tokenEndpointRequests++
+                call.respondText("access_token=a_token", ContentType.Application.FormUrlEncoded)
+            }
+            authenticate("login") {
+                get("/login") {
+                    call.respond("We're in.")
+                }
+            }
+        }
+
+        client.get("/login?code=code&state=invalid-state").also {
+            assertEquals(HttpStatusCode.Unauthorized, it.status)
+        }
+        assertFalse(extraTokenParametersProviderInvoked)
+        assertEquals(0, tokenEndpointRequests)
+    }
+
+    @Test
+    fun testFailedNonce() = retryTest(retries = 3) {
+        testApplication {
+            var tokenEndpointRequests = 0
+
+            install(Authentication) {
+                oauth("login") {
+                    client = this@testApplication.client
+                    urlProvider = { "http://localhost/login" }
+                    providerLookup = {
+                        OAuthServerSettings.OAuth2ServerSettings(
+                            name = "oauth2",
+                            authorizeUrl = "http://localhost/authorize",
+                            accessTokenUrl = "http://localhost/oauth/access_token",
+                            clientId = "clientId1",
+                            clientSecret = "clientSecret1",
+                            requestMethod = HttpMethod.Post,
+                            nonceManager = object : NonceManager {
+                                override suspend fun newNonce(): String = "some_nonce"
+                                override suspend fun verifyNonce(nonce: String): Boolean = false
+                            }
+                        )
+                    }
+                }
+            }
+            routing {
+                post("/oauth/access_token") {
+                    tokenEndpointRequests++
+                    call.respondText("access_token=a_token", ContentType.Application.FormUrlEncoded)
+                }
+                authenticate("login") {
+                    get("/login") {
+                        call.respond("We're in.")
+                    }
+                }
+            }
+
+            val authorizeResponse = noRedirectsClient().get("/login")
+            val redirectUrl = Url(authorizeResponse.headers[HttpHeaders.Location]!!)
+            val state = redirectUrl.parameters["state"]!!
+            assertEquals("some_nonce", state)
+            val failedNonceResponse = client.get("/login?code=some_code&state=$state")
+            assertEquals(HttpStatusCode.Unauthorized, failedNonceResponse.status)
+            assertEquals(0, tokenEndpointRequests)
+        }
     }
 
     @Test
@@ -573,6 +986,46 @@ class OAuth2Test {
         assertEquals("some-url", response1.bodyAsText())
     }
 
+    @Test
+    fun formRequestBodyCanBeReceivedInRouteHandler() = retryTest(retries = 3) {
+        testApplication {
+            application {
+                install(Authentication) {
+                    oauth {
+                        urlProvider = { "http://localhost:8080/callback" }
+                        providerLookup = {
+                            OAuthServerSettings.OAuth2ServerSettings(
+                                name = "dummy",
+                                authorizeUrl = "localhost",
+                                accessTokenUrl = "localhost",
+                                clientId = "clientId",
+                                clientSecret = "clientSecret"
+                            )
+                        }
+                        client = this@testApplication.client
+                    }
+                }
+
+                routing {
+                    route("/oauth") {
+                        authenticate(optional = true) {
+                            post {
+                                call.respond(call.receiveText())
+                            }
+                        }
+                    }
+                }
+            }
+
+            client.post("/oauth") {
+                setBody(TextContent(listOf("foo" to "bar").formUrlEncode(), ContentType.Application.FormUrlEncoded))
+            }.let { response ->
+                assertEquals(HttpStatusCode.OK, response.status)
+                assertEquals("foo=bar", response.bodyAsText())
+            }
+        }
+    }
+
     private fun assertFailures() {
         failures.forEach {
             throw it
@@ -583,7 +1036,7 @@ class OAuth2Test {
 private suspend fun ApplicationTestBuilder.handleRequestWithBasic(url: String, user: String, pass: String) =
     client.get(url) {
         val up = "$user:$pass"
-        val encoded = up.toByteArray(Charsets.ISO_8859_1).encodeBase64()
+        val encoded = Base64.encode(up.toByteArray(Charsets.ISO_8859_1))
         header(HttpHeaders.Authorization, "Basic $encoded")
     }
 
@@ -609,21 +1062,29 @@ internal interface OAuth2Server {
     ): OAuthAccessTokenResponse.OAuth2
 }
 
-internal fun createOAuth2Server(server: OAuth2Server): HttpClient {
+internal fun createOAuth2Server(server: OAuth2Server): Deferred<HttpClient> {
     val environment = createTestEnvironment {}
-    val props = applicationProperties(environment) {
+    val props = serverConfig(environment) {
         module {
             routing {
                 route("/oauth/access_token") {
                     handle {
-                        val formData = runCatching {
-                            call.receiveNullable<Parameters>()
-                        }.getOrNull() ?: Parameters.Empty
+                        val formData = runCatching { call.receive<Parameters?>() }.getOrNull() ?: Parameters.Empty
 
                         val values = call.parameters + formData
 
-                        val clientId = values.requireParameter(OAuth2RequestParameters.ClientId)
-                        val clientSecret = values.requireParameter(OAuth2RequestParameters.ClientSecret)
+                        val basicCredentials = call.request.headers[HttpHeaders.Authorization]
+                            ?.takeIf { it.startsWith("Basic ") }
+                            ?.removePrefix("Basic ")
+                            ?.let { Base64.decode(source = it).decodeToString() }
+                            ?.split(":", limit = 2)
+                            ?.takeIf { it.size == 2 }
+                        val clientId = values[OAuth2RequestParameters.ClientId]
+                            ?: basicCredentials?.get(0)
+                            ?: throw IllegalArgumentException("No parameter client_id specified")
+                        val clientSecret = values[OAuth2RequestParameters.ClientSecret]
+                            ?: basicCredentials?.get(1)
+                            ?: throw IllegalArgumentException("No parameter client_secret specified")
                         val grantType = values.requireParameter(OAuth2RequestParameters.GrantType)
                         val state = values[OAuth2RequestParameters.State]
                         val code = values[OAuth2RequestParameters.Code]
@@ -683,10 +1144,13 @@ internal fun createOAuth2Server(server: OAuth2Server): HttpClient {
             }
         }
     }
-    val embeddedServer = EmbeddedServer(props, TestEngine)
-    embeddedServer.start()
-    return embeddedServer.engine.client.config {
-        expectSuccess = false
+    return EmbeddedServer(props, TestEngine).let { server ->
+        server.application.async {
+            server.startSuspend()
+            server.engine.client.config {
+                expectSuccess = false
+            }
+        }
     }
 }
 

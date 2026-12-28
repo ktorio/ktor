@@ -13,8 +13,7 @@ public actual abstract class Charset(internal val _name: String) {
     public actual abstract fun newDecoder(): CharsetDecoder
 
     actual override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        return other is Charset && (_name == other._name)
+        return this === other || (other is Charset && _name == other._name)
     }
 
     actual override fun hashCode(): Int = _name.hashCode()
@@ -38,11 +37,15 @@ public actual abstract class Charset(internal val _name: String) {
 
 /**
  * Check if a charset is supported by the current platform.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.charsets.isSupported)
  */
 public actual fun Charsets.isSupported(name: String): Boolean = Charset.isSupported(name)
 
 /**
  * Find a charset by name.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.charsets.forName)
  */
 public actual fun Charsets.forName(name: String): Charset = Charset.forName(name)
 
@@ -56,6 +59,8 @@ public actual val CharsetEncoder.charset: Charset
 
 /**
  * Decoder's charset it is created for.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.charsets.charset)
  */
 public actual val CharsetDecoder.charset: Charset
     get() = _charset

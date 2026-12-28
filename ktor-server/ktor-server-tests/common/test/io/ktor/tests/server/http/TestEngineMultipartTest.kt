@@ -6,6 +6,7 @@ package io.ktor.tests.server.http
 
 import io.ktor.client.request.*
 import io.ktor.client.request.forms.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.content.*
 import io.ktor.server.application.*
@@ -17,9 +18,11 @@ import io.ktor.util.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.charsets.*
 import io.ktor.utils.io.core.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.test.*
-import kotlinx.io.*
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.test.TestResult
+import kotlinx.io.IOException
+import kotlinx.io.readByteArray
 import kotlin.test.*
 
 class TestEngineMultipartTest {
@@ -39,8 +42,8 @@ class TestEngineMultipartTest {
             provider = { ByteReadChannel(bytes) },
             extraFileAssertions = { file ->
                 assertEquals(
-                    hex(bytes),
-                    hex(file.provider().readRemaining().readByteArray())
+                    bytes.toHexString(),
+                    file.provider().readBuffer().readByteArray().toHexString()
                 )
             }
         )
@@ -52,7 +55,7 @@ class TestEngineMultipartTest {
         return testMultiPartsFileItemBase(
             filename = "file.txt",
             provider = { ByteReadChannel(string.toByteArray()) },
-            extraFileAssertions = { file -> assertEquals(string, file.provider().readRemaining().readText()) }
+            extraFileAssertions = { file -> assertEquals(string, file.provider().readBuffer().readText()) }
         )
     }
 
@@ -62,16 +65,13 @@ class TestEngineMultipartTest {
 
         return testMultiParts({
             assertNotNull(it, "it should be multipart data")
-            val parts = it.readAllParts()
-
-            assertEquals(1, parts.size)
-            val file = parts[0] as PartData.FileItem
+            val file = it.readPart() as PartData.FileItem
 
             assertEquals("fileField", file.name)
             assertEquals("file.bin", file.originalFileName)
-            assertEquals(hex(bytes), hex(file.provider().readRemaining().readByteArray()))
+            assertEquals(bytes.toHexString(), file.provider().readBuffer().readByteArray().toHexString())
 
-            file.dispose()
+            file.release()
         }) {
             header(HttpHeaders.ContentType, contentType.toString())
             val partHeaders = headersOf(
@@ -99,16 +99,50 @@ class TestEngineMultipartTest {
         application {
             intercept(ApplicationCallPipeline.Call) {
                 try {
-                    call.receiveMultipart().readAllParts()
+                    call.receiveMultipart().forEachPart { }
                 } catch (error: Throwable) {
                     fail("This pipeline shouldn't finish successfully")
                 }
             }
         }
 
-        assertFailsWith<AssertionError> {
-            client.post("/")
+        assertEquals(HttpStatusCode.InternalServerError, client.post("/").status)
+    }
+
+    @Test
+    fun testReceiveMultipartFormItem() = testApplication {
+        routing {
+            post {
+                val part = call.receiveMultipart().readPart() as PartData.FormItem
+                val name = part.name
+                val value = part.value
+                part.release()
+                call.respondText("$name=$value")
+            }
         }
+
+        val response = client.post {
+            setBody(MultiPartFormDataContent(formData { append("data", "value") }))
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("data=value", response.bodyAsText())
+    }
+
+    @Test
+    fun testReceiveParametersFromMultipart() = testApplication {
+        routing {
+            post {
+                call.respondText(call.receiveParameters()["data"] ?: "missing")
+            }
+        }
+
+        val response = client.post {
+            setBody(MultiPartFormDataContent(formData { append("data", "value") }))
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("value", response.bodyAsText())
     }
 
     @Test
@@ -123,7 +157,7 @@ class TestEngineMultipartTest {
                         val part = multipart.readPart() ?: break
                         when (part) {
                             is PartData.FileItem -> {
-                                part.provider().readRemaining().readText()
+                                part.provider().readBuffer().readText()
                             }
 
                             is PartData.FormItem -> {
@@ -131,14 +165,14 @@ class TestEngineMultipartTest {
                             }
 
                             is PartData.BinaryChannelItem -> {
-                                part.provider().readRemaining().readText()
+                                part.provider().readBuffer().readText()
                             }
 
                             is PartData.BinaryItem -> {
                                 part.provider().readByteArray()
                             }
                         }
-                        part.dispose()
+                        part.release()
                     }
                     call.respondText("OK")
                 }
@@ -162,34 +196,11 @@ class TestEngineMultipartTest {
     }
 
     @Test
-    fun testMultipartBigger65536Fails() {
-        if (!PlatformUtils.IS_JVM) return
-
+    fun testMultipartBiggerThanLimitFails() {
         testApplication {
             routing {
                 post {
-                    val multipart = call.receiveMultipart()
-                    while (true) {
-                        val part = multipart.readPart() ?: break
-                        when (part) {
-                            is PartData.FileItem -> {
-                                part.provider().readRemaining().readText()
-                            }
-
-                            is PartData.FormItem -> {
-                                part.value
-                            }
-
-                            is PartData.BinaryChannelItem -> {
-                                part.provider().readRemaining().readText()
-                            }
-
-                            is PartData.BinaryItem -> {
-                                part.provider().readByteArray()
-                            }
-                        }
-                        part.dispose()
-                    }
+                    call.receiveMultipart(formFieldLimit = 999).readPart()
                 }
             }
 
@@ -198,9 +209,10 @@ class TestEngineMultipartTest {
                     setBody(
                         MultiPartFormDataContent(
                             formData {
-                                append("data", "a".repeat(42 * 1024 * 1024))
+                                append("data", "a".repeat(1000))
                             }
                         )
+
                     )
                 }
             }
@@ -230,16 +242,14 @@ class TestEngineMultipartTest {
         extraFileAssertions: suspend (file: PartData.FileItem) -> Unit
     ) = testMultiParts({
         assertNotNull(it, "it should be multipart data")
-        val parts = it.readAllParts()
 
-        assertEquals(1, parts.size)
-        val file = parts[0] as PartData.FileItem
+        val file = it.readPart() as PartData.FileItem
 
         assertEquals("fileField", file.name)
         assertEquals(filename, file.originalFileName)
         extraFileAssertions(file)
 
-        file.dispose()
+        file.release()
     }, setup = {
         header(HttpHeaders.ContentType, contentType.toString())
         setBody(
@@ -284,7 +294,7 @@ internal fun buildMultipart(
                     append(
                         when (it) {
                             is PartData.FileItem -> {
-                                channel.writeFully(it.provider().readRemaining().readByteArray())
+                                channel.writeFully(it.provider().readBuffer().readByteArray())
                                 ""
                             }
 
@@ -294,6 +304,7 @@ internal fun buildMultipart(
                             }
 
                             is PartData.FormItem -> it.value
+
                             is PartData.BinaryChannelItem -> {
                                 it.provider().copyTo(channel)
                                 ""
@@ -305,7 +316,7 @@ internal fun buildMultipart(
 
                 append("--$boundary--\r\n")
             } finally {
-                parts.forEach { it.dispose() }
+                parts.forEach { it.release() }
             }
         }.channel
 

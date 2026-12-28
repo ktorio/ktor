@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2022 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.plugins.cors
@@ -12,7 +12,7 @@ import io.ktor.server.response.*
 import io.ktor.util.*
 import io.ktor.util.logging.*
 
-private val LOGGER = KtorSimpleLogger("io.ktor.server.plugins.cors.CORS")
+internal val LOGGER = KtorSimpleLogger("io.ktor.server.plugins.cors.CORS")
 
 /**
  * A plugin that allows you to configure handling cross-origin requests.
@@ -27,6 +27,8 @@ private val LOGGER = KtorSimpleLogger("io.ktor.server.plugins.cors.CORS")
  * ```
  *
  * You can learn more from [CORS](https://ktor.io/docs/cors.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.cors.CORS)
  */
 @Deprecated(
     message = "This plugin was moved to io.ktor.server.plugins.cors.routing",
@@ -38,7 +40,6 @@ public val CORS: ApplicationPlugin<CORSConfig> = createApplicationPlugin("CORS",
 }
 
 internal fun PluginBuilder<CORSConfig>.buildPlugin() {
-    val numberRegex = "[0-9]+".toRegex()
     val allowSameOrigin: Boolean = pluginConfig.allowSameOrigin
     val allowsAnyHost: Boolean = "*" in pluginConfig.hosts
     val allowCredentials: Boolean = pluginConfig.allowCredentials
@@ -53,10 +54,7 @@ internal fun PluginBuilder<CORSConfig>.buildPlugin() {
     val allowNonSimpleContentTypes: Boolean = pluginConfig.allowNonSimpleContentTypes
     val headersList = pluginConfig.headers.filterNot { it in CORSConfig.CorsSimpleRequestHeaders }
         .let { if (allowNonSimpleContentTypes) it + HttpHeaders.ContentType else it }
-    val methodsListHeaderValue = methods.filterNot { it in CORSConfig.CorsDefaultMethods }
-        .map { it.value }
-        .sorted()
-        .joinToString(", ")
+    val methodsListHeaderValue = methods.map { it.value }.sorted().joinToString(", ")
     val maxAgeHeaderValue = pluginConfig.maxAgeInSeconds.let { if (it > 0) it.toString() else null }
     val exposedHeaders = when {
         pluginConfig.exposedHeaders.isNotEmpty() -> pluginConfig.exposedHeaders.sorted().joinToString(", ")
@@ -65,48 +63,60 @@ internal fun PluginBuilder<CORSConfig>.buildPlugin() {
     val hostsNormalized = HashSet(
         pluginConfig.hosts
             .filterNot { it.contains('*') }
-            .map { normalizeOrigin(it, numberRegex) }
+            .map { normalizeOrigin(it) }
     )
     val hostsWithWildcard = HashSet(
         pluginConfig.hosts
             .filter { it.contains('*') }
             .map {
-                val normalizedOrigin = normalizeOrigin(it, numberRegex)
+                val normalizedOrigin = normalizeOrigin(it)
                 val (prefix, suffix) = normalizedOrigin.split('*')
                 prefix to suffix
             }
     )
 
-    /**
+    /*
      * A plugin's [call] interceptor that does all the job. Usually there is no need to install it as it is done during
      * a plugin installation.
      */
-    onCall { call ->
+    onCallValidators { call ->
+        if (call.response.isCommitted) {
+            return@onCallValidators
+        }
+
+        LOGGER.trace { "${call.request.id()}: Start handler" }
+
         if (!allowsAnyHost || allowCredentials) {
             call.corsVary()
         }
 
-        val origin = call.request.headers.getAll(HttpHeaders.Origin)?.singleOrNull() ?: return@onCall
+        val origin = call.request.headers.getAll(HttpHeaders.Origin)?.singleOrNull()
+
+        if (origin == null) {
+            LOGGER.trace { "${call.request.id()}: Skip CORS handler because request lacks the Origin header" }
+            return@onCallValidators
+        }
 
         val checkOrigin = checkOrigin(
             origin,
-            call.request.origin,
+            call.request,
             allowSameOrigin,
             allowsAnyHost,
             hostsNormalized,
             hostsWithWildcard,
-            originPredicates,
-            numberRegex
+            pluginConfig.hosts,
+            originPredicates
         )
         when (checkOrigin) {
             OriginCheckResult.OK -> {
             }
 
-            OriginCheckResult.SkipCORS -> return@onCall
+            OriginCheckResult.SkipCORS -> return@onCallValidators
+
             OriginCheckResult.Failed -> {
-                LOGGER.trace("Respond forbidden ${call.request.uri}: origin doesn't match ${call.request.origin}")
+                LOGGER.trace { "${call.request.id()}: CORS check fails because Origin $origin does not match" }
                 call.respondCorsFailed()
-                return@onCall
+                return@onCallValidators
             }
         }
 
@@ -114,15 +124,18 @@ internal fun PluginBuilder<CORSConfig>.buildPlugin() {
             val contentType = call.request.header(HttpHeaders.ContentType)?.let { ContentType.parse(it) }
             if (contentType != null) {
                 if (contentType.withoutParameters() !in CORSConfig.CorsSimpleContentTypes) {
-                    LOGGER.trace("Respond forbidden ${call.request.uri}: Content-Type isn't allowed $contentType")
+                    LOGGER.trace {
+                        "${call.request.id()}: CORS check fails because the requested content type $contentType " +
+                            "is not in the list of the only allowed simple types ${CORSConfig.CorsSimpleContentTypes}"
+                    }
                     call.respondCorsFailed()
-                    return@onCall
+                    return@onCallValidators
                 }
             }
         }
 
         if (call.request.httpMethod == HttpMethod.Options) {
-            LOGGER.trace("Respond preflight on OPTIONS for ${call.request.uri}")
+            LOGGER.trace { "${call.request.id()}: Start preflight handler" }
             call.respondPreflight(
                 origin,
                 methodsListHeaderValue,
@@ -134,14 +147,19 @@ internal fun PluginBuilder<CORSConfig>.buildPlugin() {
                 headerPredicates,
                 allHeadersSet
             )
-            return@onCall
+            return@onCallValidators
         }
 
         if (!call.corsCheckCurrentMethod(methods)) {
-            LOGGER.trace("Respond forbidden ${call.request.uri}: method doesn't match ${call.request.httpMethod}")
+            LOGGER.trace {
+                "${call.request.id()}: CORS check fails because HTTP method ${call.request.httpMethod.value} " +
+                    "is not allowed. Allowed methods: $methods"
+            }
             call.respondCorsFailed()
-            return@onCall
+            return@onCallValidators
         }
+
+        LOGGER.trace { "${call.request.id()}: CORS check is succeeded" }
 
         call.accessControlAllowOrigin(origin, allowsAnyHost, allowCredentials)
         call.accessControlAllowCredentials(allowCredentials)
@@ -152,29 +170,48 @@ internal fun PluginBuilder<CORSConfig>.buildPlugin() {
     }
 }
 
+internal fun ApplicationRequest.id(): String {
+    return "${httpMethod.value} $uri"
+}
+
 private enum class OriginCheckResult {
-    OK, SkipCORS, Failed
+    OK,
+    SkipCORS,
+    Failed,
 }
 
 private fun checkOrigin(
     origin: String,
-    point: RequestConnectionPoint,
+    request: ApplicationRequest,
     allowSameOrigin: Boolean,
     allowsAnyHost: Boolean,
     hostsNormalized: Set<String>,
     hostsWithWildcard: Set<Pair<String, String>>,
-    originPredicates: List<(String) -> Boolean>,
-    numberRegex: Regex
+    allowedHosts: Set<String>,
+    originPredicates: List<(String) -> Boolean>
 ): OriginCheckResult = when {
-    !isValidOrigin(origin) -> OriginCheckResult.SkipCORS
-    allowSameOrigin && isSameOrigin(origin, point, numberRegex) -> OriginCheckResult.SkipCORS
+    !isValidOrigin(origin) -> {
+        LOGGER.trace { "${request.id()}: Skip CORS handler because Origin $origin is malformed" }
+        OriginCheckResult.SkipCORS
+    }
+
+    allowSameOrigin && isSameOrigin(origin, request.origin) -> {
+        if (request.isCorsPreflightRequest()) {
+            LOGGER.trace { "${request.id()}: Handle same-origin CORS preflight" }
+            return OriginCheckResult.OK
+        }
+        LOGGER.trace { "${request.id()}: Skip CORS handler because Origin $origin matches the server origin exactly" }
+        OriginCheckResult.SkipCORS
+    }
+
     !corsCheckOrigins(
+        request,
         origin,
         allowsAnyHost,
         hostsNormalized,
         hostsWithWildcard,
-        originPredicates,
-        numberRegex
+        allowedHosts,
+        originPredicates
     ) -> OriginCheckResult.Failed
 
     else -> OriginCheckResult.OK
@@ -200,13 +237,23 @@ private suspend fun ApplicationCall.respondPreflight(
         } ?: emptyList()
 
     if (!corsCheckRequestMethod(methods)) {
-        LOGGER.trace("Return Forbidden for ${this.request.uri}: CORS method doesn't match ${request.httpMethod}")
+        LOGGER.trace { "${request.id()}: Preflight: Request method check fails" }
         respond(HttpStatusCode.Forbidden)
         return
     }
 
     if (!corsCheckRequestHeaders(requestHeaders, allHeadersSet, headerPredicates)) {
-        LOGGER.trace("Return Forbidden for ${this.request.uri}: request has not allowed headers.")
+        LOGGER.trace {
+            val disallowedHeaders = requestHeaders.filterNot { header ->
+                header in allHeadersSet || headerMatchesAPredicate(header, headerPredicates)
+            }
+
+            "${request.id()}: Preflight: Headers $disallowedHeaders are not allowed. " +
+                "Allowed headers: $allHeadersSet. " +
+                if (headerPredicates.isNotEmpty()) "Allowed Header predicates: $headerPredicates" else ""
+        }
+
+        LOGGER.trace { "${request.id()}: Preflight: Check on headers from Access-Control-Request-Headers fails" }
         respond(HttpStatusCode.Forbidden)
         return
     }

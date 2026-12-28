@@ -151,7 +151,7 @@ internal class RequestBodyHandler(
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class, InternalAPI::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun consumeAndReleaseQueue() {
         while (!queue.isEmpty) {
             val e = try {
@@ -162,7 +162,9 @@ internal class RequestBodyHandler(
 
             when (e) {
                 is ByteChannel -> e.close()
+
                 is ReferenceCounted -> e.release()
+
                 else -> {
                 }
             }

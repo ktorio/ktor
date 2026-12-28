@@ -23,7 +23,7 @@ public final class io/ktor/http/cio/ChunkedTransferEncodingKt {
 	public static final fun decodeChunked (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/utils/io/ByteReadChannel;)Lio/ktor/utils/io/WriterJob;
 	public static final fun decodeChunked (Lkotlinx/coroutines/CoroutineScope;Lio/ktor/utils/io/ByteReadChannel;J)Lio/ktor/utils/io/WriterJob;
 	public static final fun encodeChunked (Lio/ktor/utils/io/ByteWriteChannel;Lio/ktor/utils/io/ByteReadChannel;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static final fun encodeChunked (Lio/ktor/utils/io/ByteWriteChannel;Lkotlin/coroutines/CoroutineContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun encodeChunked (Lio/ktor/utils/io/ByteWriteChannel;Lkotlin/coroutines/CoroutineContext;)Lio/ktor/utils/io/ReaderJob;
 }
 
 public final class io/ktor/http/cio/ConnectionOptions {
@@ -64,10 +64,15 @@ public final class io/ktor/http/cio/HttpHeadersMap {
 	public final fun getAll (Ljava/lang/String;)Lkotlin/sequences/Sequence;
 	public final fun getSize ()I
 	public final fun nameAt (I)Ljava/lang/CharSequence;
+	public final fun nameAtOffset (I)Ljava/lang/CharSequence;
+	public final fun offsets ()Lkotlin/sequences/Sequence;
+	public final fun put (IIII)V
 	public final fun put (IIIIII)V
 	public final fun release ()V
+	public final fun singleOrNull (Ljava/lang/String;)Ljava/lang/CharSequence;
 	public fun toString ()Ljava/lang/String;
 	public final fun valueAt (I)Ljava/lang/CharSequence;
+	public final fun valueAtOffset (I)Ljava/lang/CharSequence;
 }
 
 public abstract class io/ktor/http/cio/HttpMessage : java/io/Closeable {
@@ -84,12 +89,14 @@ public final class io/ktor/http/cio/HttpParserKt {
 
 public abstract class io/ktor/http/cio/MultipartEvent {
 	public abstract fun release ()V
+	public abstract fun releaseSuspend (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/http/cio/MultipartEvent$Epilogue : io/ktor/http/cio/MultipartEvent {
 	public fun <init> (Lkotlinx/io/Source;)V
 	public final fun getBody ()Lkotlinx/io/Source;
 	public fun release ()V
+	public fun releaseSuspend (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/http/cio/MultipartEvent$MultipartPart : io/ktor/http/cio/MultipartEvent {
@@ -97,12 +104,14 @@ public final class io/ktor/http/cio/MultipartEvent$MultipartPart : io/ktor/http/
 	public final fun getBody ()Lio/ktor/utils/io/ByteReadChannel;
 	public final fun getHeaders ()Lkotlinx/coroutines/Deferred;
 	public fun release ()V
+	public fun releaseSuspend (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/http/cio/MultipartEvent$Preamble : io/ktor/http/cio/MultipartEvent {
 	public fun <init> (Lkotlinx/io/Source;)V
 	public final fun getBody ()Lkotlinx/io/Source;
 	public fun release ()V
+	public fun releaseSuspend (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/ktor/http/cio/MultipartKt {
@@ -153,5 +162,9 @@ public final class io/ktor/http/cio/internals/MutableRange {
 	public final fun setEnd (I)V
 	public final fun setStart (I)V
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/ktor/http/cio/internals/UnsupportedMediaTypeExceptionCIO : java/io/IOException {
+	public fun <init> (Ljava/lang/String;)V
 }
 

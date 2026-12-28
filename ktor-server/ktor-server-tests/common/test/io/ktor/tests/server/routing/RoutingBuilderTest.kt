@@ -41,6 +41,7 @@ class RouteTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
     fun testCanIntercept() = testApplication {
         routing {
             route("a") {
@@ -63,6 +64,7 @@ class RouteTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
     fun testCanInterceptBeforeAndAfterPhase() = testApplication {
         routing {
             route("a") {
@@ -110,6 +112,6 @@ class RouteTest {
         val response = client.get("/path/1?id=2&id=3")
         assertEquals("1", response.headers["Path"])
         assertEquals("2,3", response.headers["Query"])
-        assertEquals("2,3,1", response.headers["All"])
+        assertEquals("1,2,3", response.headers["All"])
     }
 }

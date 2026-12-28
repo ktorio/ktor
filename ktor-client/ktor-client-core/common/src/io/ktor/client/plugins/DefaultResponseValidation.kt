@@ -11,7 +11,6 @@ import io.ktor.util.*
 import io.ktor.util.logging.*
 import io.ktor.utils.io.charsets.*
 import kotlin.jvm.*
-import kotlin.native.concurrent.*
 
 private val ValidateMark = AttributeKey<Unit>("ValidateMark")
 private val LOGGER = KtorSimpleLogger("io.ktor.client.plugins.DefaultResponseValidation")
@@ -19,6 +18,8 @@ private val LOGGER = KtorSimpleLogger("io.ktor.client.plugins.DefaultResponseVal
 /**
  * Default response validation.
  * Check the response status code in range (0..299).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.addDefaultResponseValidation)
  */
 public fun HttpClientConfig<*>.addDefaultResponseValidation() {
     HttpResponseValidator {
@@ -27,7 +28,7 @@ public fun HttpClientConfig<*>.addDefaultResponseValidation() {
         validateResponse { response ->
             val expectSuccess = response.call.attributes[ExpectSuccessAttributeKey]
             if (!expectSuccess) {
-                LOGGER.trace("Skipping default response validation for ${response.call.request.url}")
+                LOGGER.trace { "Skipping default response validation for ${response.call.request.url}" }
                 return@validateResponse
             }
 
@@ -53,7 +54,9 @@ public fun HttpClientConfig<*>.addDefaultResponseValidation() {
                 in 500..599 -> ServerResponseException(exceptionResponse, exceptionResponseText)
                 else -> ResponseException(exceptionResponse, exceptionResponseText)
             }
-            LOGGER.trace("Default response validation for ${response.call.request.url} failed with $exception")
+            LOGGER.trace(exception) {
+                "Default response validation for ${response.call.request.url} failed with exception"
+            }
             throw exception
         }
     }
@@ -65,6 +68,9 @@ private const val DEPRECATED_EXCEPTION_CTOR: String = "Please, provide response 
 
 /**
  * Base for default response exceptions.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.ResponseException)
+ *
  * @param [response]: origin response
  */
 public open class ResponseException(
@@ -78,6 +84,8 @@ public open class ResponseException(
 
 /**
  * Unhandled redirect exception.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.RedirectResponseException)
  */
 public class RedirectResponseException(response: HttpResponse, cachedResponseText: String) :
     ResponseException(response, cachedResponseText) {
@@ -89,6 +97,8 @@ public class RedirectResponseException(response: HttpResponse, cachedResponseTex
 
 /**
  * Server error exception.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.ServerResponseException)
  */
 public class ServerResponseException(
     response: HttpResponse,
@@ -101,6 +111,8 @@ public class ServerResponseException(
 
 /**
  * Bad client request exception.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.ClientRequestException)
  */
 public class ClientRequestException(
     response: HttpResponse,

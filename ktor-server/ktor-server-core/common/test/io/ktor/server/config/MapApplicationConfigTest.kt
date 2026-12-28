@@ -4,6 +4,7 @@
 
 package io.ktor.server.config
 
+import kotlinx.serialization.*
 import kotlin.test.*
 
 class MapApplicationConfigTest {
@@ -138,4 +139,36 @@ class MapApplicationConfigTest {
         @Suppress("UNCHECKED_CAST")
         assertEquals("a1", (map["nested"] as Map<String, Map<String, String>>)["config"]!!["value"])
     }
+
+    @Test
+    fun `nested config with a list converts to map`() {
+        val config = MapApplicationConfig()
+        config.put("auth.salt", "ktor")
+        config.put("auth.values", listOf("a", "b"))
+
+        val auth = mapOf("salt" to "ktor", "values" to listOf("a", "b"))
+
+        assertEquals(auth, config.config("auth").toMap())
+        assertEquals(auth, config.property("auth").getMap())
+        assertEquals(mapOf("auth" to auth), config.toMap())
+    }
+
+    @Test
+    fun testGetAsFromRoot() {
+        val config = MapApplicationConfig(
+            "host" to "0.0.0.0",
+            "port" to "8080"
+        )
+
+        assertEquals(
+            RootConfig(host = "0.0.0.0", port = 8080),
+            config.getAs<RootConfig>()
+        )
+    }
+
+    @Serializable
+    data class RootConfig(
+        val host: String,
+        val port: Int
+    )
 }

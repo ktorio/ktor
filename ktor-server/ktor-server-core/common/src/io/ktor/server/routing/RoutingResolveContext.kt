@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2022 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.routing
@@ -15,6 +15,9 @@ private const val MIN_QUALITY = -Double.MAX_VALUE
 
 /**
  * Represents a context in which routing resolution is being performed
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingResolveContext)
+ *
  * @param routing root node for resolution to start at
  * @param call instance of [PipelineCall] to use during resolution
  */
@@ -25,71 +28,159 @@ public class RoutingResolveContext(
 ) {
     /**
      * List of path segments parsed out of a [call]
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingResolveContext.segments)
      */
     public val segments: List<String>
 
     /**
-     * Flag showing if path ends with slash
+     * Cached segment count to avoid repeated O(n) `size` calls on the [SegmentedPath] view.
+     * Exposed `internal` so that hot selectors (in [RouteSelector] et al.) can compare
+     * `segmentIndex` against this value without re-traversing the path on every step.
      */
-    public val hasTrailingSlash: Boolean = call.request.path().endsWith('/')
+    internal val segmentsSize: Int
+
+    /**
+     * Flag showing if path ends with slash
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingResolveContext.hasTrailingSlash)
+     */
+    public val hasTrailingSlash: Boolean
 
     private val trace: RoutingResolveTrace?
 
-    private val resolveResult: ArrayList<RoutingResolveResult.Success> = ArrayList(ROUTING_DEFAULT_CAPACITY)
+    // Lazily allocated by the DFS slow path. Skipped entirely when the constant-path fast
+    // path resolves the request (the overwhelmingly common case for static endpoints), which
+    // saves an ArrayList + backing Object[16] allocation per call. All slow-path helpers must
+    // go through [resolveResult] (a non-null getter that asserts the list is initialized).
+    private var resolveResultOrNull: ArrayList<RoutingResolveResult.Success>? = null
+    private val resolveResult: ArrayList<RoutingResolveResult.Success>
+        get() = resolveResultOrNull ?: error(
+            "Slow-path scratch list accessed before slow-path entry; " +
+                "this indicates a bug in the routing resolver."
+        )
 
     private var failedEvaluation: RouteSelectorEvaluation.Failure? = RouteSelectorEvaluation.FailedPath
     private var failedEvaluationDepth = 0
 
     init {
         try {
-            segments = parse(call.request.path())
-            trace = if (tracers.isEmpty()) null else RoutingResolveTrace(call, segments)
+            // [ApplicationRequest.path()] allocates a fresh substring on every call. Compute it
+            // once here and feed it to both [parse] and the trailing-slash flag below.
+            val path = call.request.path()
+            hasTrailingSlash = path.endsWith('/')
+            val parsed = SegmentedPath.parse(path, call.ignoreTrailingSlash)
+            segments = parsed
+            segmentsSize = parsed.size
+            trace = if (tracers.isEmpty()) null else RoutingResolveTrace(call, parsed)
         } catch (cause: URLDecodeException) {
             throw BadRequestException("Url decode failed for ${call.request.uri}", cause)
         }
     }
 
-    private fun parse(path: String): List<String> {
-        if (path.isEmpty() || path == "/") return emptyList()
-        val length = path.length
-        var beginSegment = 0
-        var nextSegment = 0
-        val segmentCount = path.count { it == '/' }
-        val segments = ArrayList<String>(segmentCount)
-        while (nextSegment < length) {
-            nextSegment = path.indexOf('/', beginSegment)
-            if (nextSegment == -1) {
-                nextSegment = length
-            }
-            if (nextSegment == beginSegment) {
-                // empty path segment, skip it
-                beginSegment = nextSegment + 1
-                continue
-            }
-            val segment = path.decodeURLPart(beginSegment, nextSegment)
-            segments.add(segment)
-            beginSegment = nextSegment + 1
+    /**
+     * Executes resolution procedure in this context and returns [RoutingResolveResult]
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingResolveContext.resolve)
+     */
+    public suspend fun resolve(): RoutingResolveResult {
+        // Only allocate the DFS scratch lists once the slow path is actually entered.
+        resolveResultOrNull = ArrayList(ROUTING_DEFAULT_CAPACITY)
+
+        // Try the synchronous DFS first when tracing is disabled.
+        val syncResolved = trace == null &&
+            handleRouteSync(routing, 0, ArrayList(), MIN_QUALITY) != null
+
+        if (!syncResolved) {
+            // Reset slow-path state and rerun via the suspending DFS to capture results from
+            // any custom user selector that genuinely requires suspension. If the sync DFS
+            // didn't run at all (tracing enabled) this is just a regular slow-path resolve.
+            resolveResultOrNull = ArrayList(ROUTING_DEFAULT_CAPACITY)
+            failedEvaluation = RouteSelectorEvaluation.FailedPath
+            failedEvaluationDepth = 0
+            handleRoute(routing, 0, ArrayList(), MIN_QUALITY)
         }
-        if (!call.ignoreTrailingSlash && path.endsWith("/")) {
-            segments.add("")
-        }
-        return segments
+
+        val finalResult = findBestRoute()
+
+        trace?.registerFinalResult(finalResult)
+        trace?.apply { tracers.forEach { it(this) } }
+        return finalResult
     }
 
     /**
-     * Executes resolution procedure in this context and returns [RoutingResolveResult]
+     * Non-suspending counterpart of [handleRoute].
+     *
+     * Returns the resolved quality (mirroring [handleRoute]) when the entire DFS sub-walk
+     * could be performed using [RouteSelector.tryEvaluate], or `null` when any selector in
+     * the visited subtree does not provide a synchronous evaluation and the caller must
+     * therefore re-run resolution using the suspending [handleRoute]. The function bails out
+     * eagerly — once it sees a selector without a sync form, it short-circuits and unwinds
+     * without touching [resolveResult] or [failedEvaluation], so the caller can safely reset
+     * state before re-running.
      */
-    public fun resolve(): RoutingResolveResult {
-        handleRoute(routing, 0, ArrayList(), MIN_QUALITY)
+    private fun handleRouteSync(
+        entry: RoutingNode,
+        segmentIndex: Int,
+        trait: ArrayList<RoutingResolveResult.Success>,
+        matchedQuality: Double
+    ): Double? {
+        val evaluation = entry.selector.tryEvaluate(this, segmentIndex) ?: return null
 
-        val resolveResult = findBestRoute()
+        if (evaluation is RouteSelectorEvaluation.Failure) {
+            if (segmentIndex == segmentsSize) {
+                updateFailedEvaluation(evaluation, trait)
+            }
+            return MIN_QUALITY
+        }
 
-        trace?.registerFinalResult(resolveResult)
-        trace?.apply { tracers.forEach { it(this) } }
-        return resolveResult
+        check(evaluation is RouteSelectorEvaluation.Success)
+
+        if (evaluation.quality != RouteSelectorEvaluation.qualityTransparent &&
+            evaluation.quality < matchedQuality
+        ) {
+            return MIN_QUALITY
+        }
+
+        val newIndex = segmentIndex + evaluation.segmentIncrement
+
+        if (entry.children.isEmpty() && newIndex != segmentsSize) {
+            return MIN_QUALITY
+        }
+
+        // Allocating the `Success` result is deferred until after the early-exit checks
+        // above: previously these branches built a `Success` and immediately discarded it.
+        val result = RoutingResolveResult.Success(entry, evaluation.parameters, evaluation.quality)
+
+        trait.add(result)
+
+        val hasHandlers = entry.handlers.isNotEmpty()
+        var bestSucceedChildQuality: Double = MIN_QUALITY
+
+        if (hasHandlers && newIndex == segmentsSize) {
+            if (resolveResult.isEmpty() || isBetterResolve(trait)) {
+                bestSucceedChildQuality = evaluation.quality
+                resolveResult.clear()
+                resolveResult.addAll(trait)
+                failedEvaluation = null
+            }
+        }
+
+        for (childIndex in entry.children.indices) {
+            val child = entry.children[childIndex]
+            val childQuality = handleRouteSync(child, newIndex, trait, bestSucceedChildQuality)
+                ?: return null
+            if (childQuality > 0) {
+                bestSucceedChildQuality = max(bestSucceedChildQuality, childQuality)
+            }
+        }
+
+        trait.removeLast()
+
+        return if (bestSucceedChildQuality > 0) evaluation.quality else MIN_QUALITY
     }
 
-    private fun handleRoute(
+    private suspend fun handleRoute(
         entry: RoutingNode,
         segmentIndex: Int,
         trait: ArrayList<RoutingResolveResult.Success>,
@@ -103,7 +194,7 @@ public class RoutingResolveContext(
                 segmentIndex,
                 RoutingResolveResult.Failure(entry, "Selector didn't match", evaluation.failureStatusCode)
             )
-            if (segmentIndex == segments.size) {
+            if (segmentIndex == segmentsSize) {
                 updateFailedEvaluation(evaluation, trait)
             }
             return MIN_QUALITY
@@ -125,7 +216,7 @@ public class RoutingResolveContext(
         val result = RoutingResolveResult.Success(entry, evaluation.parameters, evaluation.quality)
         val newIndex = segmentIndex + evaluation.segmentIncrement
 
-        if (entry.children.isEmpty() && newIndex != segments.size) {
+        if (entry.children.isEmpty() && newIndex != segmentsSize) {
             trace?.skip(
                 entry,
                 newIndex,
@@ -141,7 +232,7 @@ public class RoutingResolveContext(
         val hasHandlers = entry.handlers.isNotEmpty()
         var bestSucceedChildQuality: Double = MIN_QUALITY
 
-        if (hasHandlers && newIndex == segments.size) {
+        if (hasHandlers && newIndex == segmentsSize) {
             if (resolveResult.isEmpty() || isBetterResolve(trait)) {
                 bestSucceedChildQuality = evaluation.quality
                 resolveResult.clear()
@@ -181,13 +272,15 @@ public class RoutingResolveContext(
         val parameters = ParametersBuilder()
         var quality = Double.MAX_VALUE
 
-        for (index in 0..finalResolve.lastIndex) {
+        for (index in finalResolve.indices) {
             val part = finalResolve[index]
             parameters.appendAll(part.parameters)
 
             val partQuality = if (part.quality == RouteSelectorEvaluation.qualityTransparent) {
                 RouteSelectorEvaluation.qualityConstant
-            } else part.quality
+            } else {
+                part.quality
+            }
 
             quality = minOf(quality, partQuality)
         }

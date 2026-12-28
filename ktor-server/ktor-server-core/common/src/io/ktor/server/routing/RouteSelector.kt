@@ -1,24 +1,29 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.server.routing
 
 import io.ktor.http.*
 import io.ktor.server.plugins.*
 import io.ktor.server.request.*
+import io.ktor.utils.io.*
 
 /**
  * A result of a route evaluation against a call.
  *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation)
+ *
  * @param succeeded indicates if a route matches the current [RoutingResolveContext]
  */
-@Suppress("RemoveRedundantQualifierName", "PublicApiImplicitType")
+@Suppress("RemoveRedundantQualifierName")
 public sealed class RouteSelectorEvaluation(
     public val succeeded: Boolean
 ) {
     /**
      * A success result of a route evaluation against a call.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Success)
      *
      * @param quality indicates a quality of this route as compared to other sibling routes
      * @param parameters is an instance of [Parameters] with parameters filled by [RouteSelector]
@@ -33,6 +38,8 @@ public sealed class RouteSelectorEvaluation(
     /**
      * A failed result of a route evaluation against a call.
      *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Failure)
+     *
      * @param quality indicates a quality of this route as compared to other sibling routes
      * @param failureStatusCode response status code in case of failure.
      * Usually one of 400, 404, 405. Ignored on successful evaluation
@@ -42,6 +49,7 @@ public sealed class RouteSelectorEvaluation(
         public val failureStatusCode: HttpStatusCode
     ) : RouteSelectorEvaluation(false)
 
+    @Suppress("ConstPropertyName")
     public companion object {
         @Deprecated(
             "Please use RouteSelectorEvaluation.Failure() or RouteSelectorEvaluation.Success() constructors",
@@ -59,97 +67,140 @@ public sealed class RouteSelectorEvaluation(
 
         /**
          * Quality of [RouteSelectorEvaluation] when a constant value is matched.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityConstant)
          */
         public const val qualityConstant: Double = 1.0
 
         /**
          * Quality of [RouteSelectorEvaluation] when a query parameter is matched.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityQueryParameter)
          */
         public const val qualityQueryParameter: Double = 1.0
 
         /**
          * Quality of [RouteSelectorEvaluation] when a parameter with prefix or suffix is matched.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityParameterWithPrefixOrSuffix)
          */
         public const val qualityParameterWithPrefixOrSuffix: Double = 0.9
 
         /**
          * Generic quality of [RouteSelectorEvaluation] to use as reference when some specific parameter is matched.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityParameter)
          */
         public const val qualityParameter: Double = 0.8
 
         /**
          * Quality of [RouteSelectorEvaluation] when a path parameter is matched.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityPathParameter)
          */
         public const val qualityPathParameter: Double = qualityParameter
 
         /**
          * Quality of [RouteSelectorEvaluation] when a HTTP method parameter is matched.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityMethodParameter)
          */
-        @Suppress("unused")
         public const val qualityMethodParameter: Double = qualityParameter
 
         /**
          * Quality of [RouteSelectorEvaluation] when a wildcard is matched.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityWildcard)
          */
         public const val qualityWildcard: Double = 0.5
 
         /**
          * Quality of [RouteSelectorEvaluation] when an optional parameter is missing.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityMissing)
          */
         public const val qualityMissing: Double = 0.2
 
         /**
          * Quality of [RouteSelectorEvaluation] when a tailcard match is occurred.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityTailcard)
          */
         public const val qualityTailcard: Double = 0.1
 
         /**
          * Quality of [RouteSelectorEvaluation] that doesn't have its own quality but uses quality of its children.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityTransparent)
          */
         public const val qualityTransparent: Double = -1.0
 
         /**
          * Quality of [RouteSelectorEvaluation] when an HTTP method doesn't match.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityFailedMethod)
          */
         public const val qualityFailedMethod: Double = 0.02
 
         /**
          * Quality of [RouteSelectorEvaluation] when parameter (query, header, etc) doesn't match.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.qualityFailedParameter)
          */
         public const val qualityFailedParameter: Double = 0.01
 
         /**
          * Routing evaluation failed to succeed, route doesn't match a context.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.Failed)
          */
         public val Failed: RouteSelectorEvaluation.Failure =
             RouteSelectorEvaluation.Failure(0.0, HttpStatusCode.NotFound)
 
         /**
          * Routing evaluation failed to succeed on a path selector.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.FailedPath)
          */
         public val FailedPath: RouteSelectorEvaluation.Failure =
             RouteSelectorEvaluation.Failure(0.0, HttpStatusCode.NotFound)
 
         /**
          * Routing evaluation failed to succeed on a method selector.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.FailedMethod)
          */
         public val FailedMethod: RouteSelectorEvaluation.Failure =
             RouteSelectorEvaluation.Failure(qualityFailedMethod, HttpStatusCode.MethodNotAllowed)
 
         /**
          * Routing evaluation failed to succeed on a query, header, or other parameter selector.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.FailedParameter)
          */
         public val FailedParameter: RouteSelectorEvaluation.Failure =
             RouteSelectorEvaluation.Failure(qualityFailedParameter, HttpStatusCode.BadRequest)
 
         /**
+         * Routing evaluation failed to succeed on Accept header.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.FailedAcceptHeader)
+         */
+        public val FailedAcceptHeader: RouteSelectorEvaluation.Failure =
+            RouteSelectorEvaluation.Failure(qualityFailedParameter, HttpStatusCode.NotAcceptable)
+
+        /**
          * Routing evaluation succeeded for a missing optional value.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.Missing)
          */
         public val Missing: RouteSelectorEvaluation =
             RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityMissing)
 
         /**
          * Routing evaluation succeeded for a constant value.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.Constant)
          */
         public val Constant: RouteSelectorEvaluation =
             RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityConstant)
@@ -157,18 +208,24 @@ public sealed class RouteSelectorEvaluation(
         /**
          * Routing evaluation succeeded for a [qualityTransparent] value. Useful for helper DSL methods that may wrap
          * routes but should not change priority of routing.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.Transparent)
          */
         public val Transparent: RouteSelectorEvaluation =
             RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityTransparent)
 
         /**
          * Routing evaluation succeeded for a single path segment with a constant value.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.ConstantPath)
          */
         public val ConstantPath: RouteSelectorEvaluation =
             RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityConstant, segmentIncrement = 1)
 
         /**
          * Routing evaluation succeeded for a wildcard path segment.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelectorEvaluation.Companion.WildcardPath)
          */
         public val WildcardPath: RouteSelectorEvaluation =
             RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityWildcard, segmentIncrement = 1)
@@ -178,20 +235,94 @@ public sealed class RouteSelectorEvaluation(
 /**
  * Serves as the base type for routing selectors.
  *
- * @param quality indicates how good this selector is compared to siblings
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelector)
  */
 public abstract class RouteSelector {
 
     /**
      * Evaluates this selector against [context] and a path segment at [segmentIndex].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteSelector.evaluate)
      */
-    public abstract fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation
+    public abstract suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation
+
+    /**
+     * Synchronous evaluation hook used by the routing resolver to avoid allocating a coroutine
+     * continuation on every recursive resolution step.
+     *
+     * Built-in selectors override this method to perform their evaluation without suspending.
+     * When this method returns `null`, the resolver falls back to the `suspend` [evaluate]
+     * function, which preserves compatibility with custom selectors (and plugin-provided
+     * selectors such as `AuthenticationRouteSelector`, `WebSocketRouteSelector`, etc.) that
+     * either need suspension or live in modules without access to this internal hook.
+     *
+     * Returning a non-null result MUST be equivalent to returning the same result from
+     * [evaluate] (i.e., implementations must not change behavior based on which entry point is
+     * used).
+     */
+    internal open fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation? = null
+}
+
+@InternalAPI
+public abstract class TransparentRouteSelector : RouteSelector() {
+
+    override suspend fun evaluate(
+        context: RoutingResolveContext,
+        segmentIndex: Int
+    ): RouteSelectorEvaluation = tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(
+        context: RoutingResolveContext,
+        segmentIndex: Int
+    ): RouteSelectorEvaluation = RouteSelectorEvaluation.Transparent
+}
+
+/**
+ * Exposes a textual representation of the path fragment contributed by this selector.
+ * Used for tooling (e.g., documentation generation).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutePathComponent)
+ */
+public sealed interface RoutePathComponent
+
+/**
+ * Exposes the parameter name contributed by this selector (query, header, or path).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteParameterComponent)
+ */
+public interface RouteParameterComponent {
+    /**
+     * Represents the name, typically as a string value.
+     * This variable can be used to store or retrieve a name, identifier, or label.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RouteParameterComponent.name)
+     */
+    public val name: String
+}
+
+/**
+ * Exposes child selectors composing this selector (e.g., Or/And).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.CompositeRouteSelector)
+ */
+public interface CompositeRouteSelector {
+    /**
+     * Provides a list of child route selectors that compose this composite route selector.
+     * This is useful for accessing individual components of a composite route, such as in cases of logical "and" or "or" operations.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.CompositeRouteSelector.subSelectors)
+     *
+     * @return a list of [RouteSelector] instances representing the child selectors.
+     */
+    public fun subSelectors(): List<RouteSelector>
 }
 
 /**
  * A selector for a routing root.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RootRouteSelector)
  */
-public class RootRouteSelector(rootPath: String = "") : RouteSelector() {
+public class RootRouteSelector(rootPath: String = "") : RouteSelector(), RoutePathComponent {
 
     private val parts = RoutingPath.parse(rootPath).parts.map {
         require(it.kind == RoutingPathSegmentKind.Constant) {
@@ -200,12 +331,24 @@ public class RootRouteSelector(rootPath: String = "") : RouteSelector() {
         it.value
     }
 
+    /**
+     * Constant path segments declared by this root selector, in order. Used by the routing
+     * fast-path index ([RoutingPathTree]) to seed the tree below the application root prefix.
+     */
+    internal val rootParts: List<String> get() = parts
+
     private val successEvaluationResult = RouteSelectorEvaluation.Success(
         RouteSelectorEvaluation.qualityConstant,
         segmentIncrement = parts.size
     )
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        evaluateInternal(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        evaluateInternal(context, segmentIndex)
+
+    private fun evaluateInternal(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         check(segmentIndex == 0) { "Root selector should be evaluated first." }
         if (parts.isEmpty()) {
             return RouteSelectorEvaluation.Constant
@@ -213,7 +356,7 @@ public class RootRouteSelector(rootPath: String = "") : RouteSelector() {
 
         val parts = parts
         val segments = context.segments
-        if (segments.size < parts.size) {
+        if (context.segmentsSize < parts.size) {
             return RouteSelectorEvaluation.FailedPath
         }
 
@@ -226,11 +369,15 @@ public class RootRouteSelector(rootPath: String = "") : RouteSelector() {
         return successEvaluationResult
     }
 
-    override fun toString(): String = parts.joinToString("/")
+    override fun toString(): String =
+        parts.joinToString("/")
 }
 
 /**
  * Evaluates a route against a constant query parameter value.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.ConstantParameterRouteSelector)
+ *
  * @param name is a name of the query parameter
  * @param value is a value of the query parameter
  */
@@ -239,7 +386,10 @@ public data class ConstantParameterRouteSelector(
     val value: String
 ) : RouteSelector() {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         if (context.call.parameters.contains(name, value)) {
             return RouteSelectorEvaluation.Constant
         }
@@ -251,13 +401,19 @@ public data class ConstantParameterRouteSelector(
 
 /**
  * Evaluates a route against a query parameter value and captures its value.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.ParameterRouteSelector)
+ *
  * @param name is a name of the query parameter
  */
 public data class ParameterRouteSelector(
-    val name: String
-) : RouteSelector() {
+    override val name: String
+) : RouteSelector(), RouteParameterComponent {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val param = context.call.parameters.getAll(name)
         if (param != null) {
             return RouteSelectorEvaluation.Success(
@@ -273,13 +429,19 @@ public data class ParameterRouteSelector(
 
 /**
  * Evaluates a route against an optional query parameter value and captures its value, if found.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.OptionalParameterRouteSelector)
+ *
  * @param name is a name of the query parameter
  */
 public data class OptionalParameterRouteSelector(
-    val name: String
-) : RouteSelector() {
+    override val name: String
+) : RouteSelector(), RouteParameterComponent {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val param = context.call.parameters.getAll(name)
         if (param != null) {
             return RouteSelectorEvaluation.Success(
@@ -295,14 +457,20 @@ public data class OptionalParameterRouteSelector(
 
 /**
  * Evaluates a route against a constant path segment.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.PathSegmentConstantRouteSelector)
+ *
  * @param value is a value of the path segment
  */
 public data class PathSegmentConstantRouteSelector(
     val value: String
-) : RouteSelector() {
+) : RouteSelector(), RoutePathComponent {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation = when {
-        segmentIndex < context.segments.size && context.segments[segmentIndex] == value ->
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation = when {
+        segmentIndex < context.segmentsSize && context.segments[segmentIndex] == value ->
             RouteSelectorEvaluation.ConstantPath
 
         else -> RouteSelectorEvaluation.FailedPath
@@ -313,10 +481,15 @@ public data class PathSegmentConstantRouteSelector(
 
 /**
  * Evaluates a route against a single trailing slash.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.TrailingSlashRouteSelector)
  */
-public object TrailingSlashRouteSelector : RouteSelector() {
+public object TrailingSlashRouteSelector : RouteSelector(), RoutePathComponent {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation = when {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation = when {
         context.call.ignoreTrailingSlash -> RouteSelectorEvaluation.Transparent
         context.segments.isEmpty() -> RouteSelectorEvaluation.Constant
         segmentIndex < context.segments.lastIndex -> RouteSelectorEvaluation.Transparent
@@ -331,17 +504,23 @@ public object TrailingSlashRouteSelector : RouteSelector() {
 
 /**
  * Evaluates a route against a parameter path segment and captures its value.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.PathSegmentParameterRouteSelector)
+ *
  * @param name is the name of the parameter to capture values to
  * @param prefix is an optional suffix
  * @param suffix is an optional prefix
  */
 public data class PathSegmentParameterRouteSelector(
-    val name: String,
+    override val name: String,
     val prefix: String? = null,
     val suffix: String? = null
-) : RouteSelector() {
+) : RouteSelector(), RoutePathComponent, RouteParameterComponent {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         return evaluatePathSegmentParameter(
             segments = context.segments,
             segmentIndex = segmentIndex,
@@ -357,17 +536,23 @@ public data class PathSegmentParameterRouteSelector(
 
 /**
  * Evaluates a route against an optional parameter path segment and captures its value, if any.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.PathSegmentOptionalParameterRouteSelector)
+ *
  * @param name is the name of the parameter to capture values to
  * @param prefix is an optional suffix
  * @param suffix is an optional prefix
  */
 public data class PathSegmentOptionalParameterRouteSelector(
-    val name: String,
+    override val name: String,
     val prefix: String? = null,
     val suffix: String? = null
-) : RouteSelector() {
+) : RouteSelector(), RoutePathComponent, RouteParameterComponent {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         return evaluatePathSegmentParameter(
             segments = context.segments,
             segmentIndex = segmentIndex,
@@ -383,10 +568,15 @@ public data class PathSegmentOptionalParameterRouteSelector(
 
 /**
  * Evaluates a route against any single path segment.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.PathSegmentWildcardRouteSelector)
  */
-public object PathSegmentWildcardRouteSelector : RouteSelector() {
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
-        if (segmentIndex < context.segments.size && context.segments[segmentIndex].isNotEmpty()) {
+public object PathSegmentWildcardRouteSelector : RouteSelector(), RoutePathComponent {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+        if (segmentIndex < context.segmentsSize && context.segments[segmentIndex].isNotEmpty()) {
             return RouteSelectorEvaluation.WildcardPath
         }
         return RouteSelectorEvaluation.FailedPath
@@ -397,19 +587,25 @@ public object PathSegmentWildcardRouteSelector : RouteSelector() {
 
 /**
  * Evaluates a route against any number of trailing path segments, and captures their values.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.PathSegmentTailcardRouteSelector)
+ *
  * @param name is the name of the parameter to capture values to
  * @property prefix before the tailcard (static text)
  */
 public data class PathSegmentTailcardRouteSelector(
     val name: String = "",
     val prefix: String = ""
-) : RouteSelector() {
+) : RouteSelector(), RoutePathComponent {
 
     init {
         require(prefix.none { it == '/' }) { "Multisegment prefix is not supported" }
     }
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val segments = context.segments
         if (prefix.isNotEmpty()) {
             val segmentText = segments.getOrNull(segmentIndex)
@@ -420,6 +616,7 @@ public data class PathSegmentTailcardRouteSelector(
 
         val values = when {
             name.isEmpty() -> parametersOf()
+
             else -> parametersOf(
                 name,
                 segments.drop(segmentIndex).mapIndexed { index, segment ->
@@ -431,14 +628,15 @@ public data class PathSegmentTailcardRouteSelector(
                 }
             )
         }
+        val segmentsSize = context.segmentsSize
         val quality = when {
-            segmentIndex < segments.size -> RouteSelectorEvaluation.qualityTailcard
+            segmentIndex < segmentsSize -> RouteSelectorEvaluation.qualityTailcard
             else -> RouteSelectorEvaluation.qualityMissing
         }
         return RouteSelectorEvaluation.Success(
             quality,
             values,
-            segmentIncrement = segments.size - segmentIndex
+            segmentIncrement = segmentsSize - segmentIndex
         )
     }
 
@@ -447,16 +645,18 @@ public data class PathSegmentTailcardRouteSelector(
 
 /**
  * Evaluates a route as a result of the OR operation using two other selectors.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.OrRouteSelector)
+ *
  * @param first is a first selector
  * @param second is a second selector
  */
-@Suppress("unused")
 public data class OrRouteSelector(
     val first: RouteSelector,
     val second: RouteSelector
-) : RouteSelector() {
+) : RouteSelector(), CompositeRouteSelector {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val result = first.evaluate(context, segmentIndex)
         return if (result.succeeded) {
             result
@@ -465,21 +665,37 @@ public data class OrRouteSelector(
         }
     }
 
+    /**
+     * Synchronous evaluation. Returns `null` if either sub-selector itself doesn't expose a
+     * synchronous form, in which case the resolver falls back to the `suspend` [evaluate].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.OrRouteSelector.tryEvaluate)
+     */
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation? {
+        val result = first.tryEvaluate(context, segmentIndex) ?: return null
+        return if (result.succeeded) result else second.tryEvaluate(context, segmentIndex)
+    }
+
+    override fun subSelectors(): List<RouteSelector> =
+        listOf(first, second)
+
     override fun toString(): String = "{$first | $second}"
 }
 
 /**
  * Evaluates a route as a result of the AND operation using two other selectors.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.AndRouteSelector)
+ *
  * @param first is a first selector
  * @param second is a second selector
  */
-@Suppress("unused")
 public data class AndRouteSelector(
     val first: RouteSelector,
     val second: RouteSelector
-) : RouteSelector() {
+) : RouteSelector(), CompositeRouteSelector {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val result1 = first.evaluate(context, segmentIndex)
         if (result1 !is RouteSelectorEvaluation.Success) {
             return result1
@@ -496,18 +712,50 @@ public data class AndRouteSelector(
         )
     }
 
+    /**
+     * Synchronous evaluation. Returns `null` if either sub-selector itself doesn't expose a
+     * synchronous form, in which case the resolver falls back to the `suspend` [evaluate].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.AndRouteSelector.tryEvaluate)
+     */
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation? {
+        val result1 = first.tryEvaluate(context, segmentIndex) ?: return null
+        if (result1 !is RouteSelectorEvaluation.Success) {
+            return result1
+        }
+        val result2 = second.tryEvaluate(context, segmentIndex + result1.segmentIncrement) ?: return null
+        if (result2 !is RouteSelectorEvaluation.Success) {
+            return result2
+        }
+        val resultValues = result1.parameters + result2.parameters
+        return RouteSelectorEvaluation.Success(
+            result1.quality * result2.quality,
+            resultValues,
+            result1.segmentIncrement + result2.segmentIncrement
+        )
+    }
+
+    override fun subSelectors(): List<RouteSelector> =
+        listOf(first, second)
+
     override fun toString(): String = "{$first & $second}"
 }
 
 /**
  * Evaluates a route against an [HttpMethod].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.HttpMethodRouteSelector)
+ *
  * @param method is an instance of [HttpMethod]
  */
 public data class HttpMethodRouteSelector(
     val method: HttpMethod
 ) : RouteSelector() {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         if (context.call.request.httpMethod == method) {
             return RouteSelectorEvaluation.Constant
         }
@@ -519,15 +767,21 @@ public data class HttpMethodRouteSelector(
 
 /**
  * Evaluates a route against a header in the request.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.HttpHeaderRouteSelector)
+ *
  * @param name is the name of the header
  * @param value is the value of the header
  */
 public data class HttpHeaderRouteSelector(
-    val name: String,
+    override val name: String,
     val value: String
-) : RouteSelector() {
+) : RouteSelector(), RouteParameterComponent {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val headers = context.call.request.headers[name]
         val parsedHeaders = parseAndSortHeader(headers)
         val header = parsedHeaders.firstOrNull { it.value.equals(value, ignoreCase = true) }
@@ -541,10 +795,10 @@ public data class HttpHeaderRouteSelector(
 
 /**
  * Evaluates a route against a `Content-Type` in the [HttpHeaders.ContentType] request header.
- * @param contentType is an instance of [ContentType]
+ * @param contentTypes a list of [ContentType]
  */
 internal data class ContentTypeHeaderRouteSelector(
-    val contentType: ContentType
+    val contentTypes: List<ContentType>
 ) : RouteSelector() {
 
     private val failedEvaluation = RouteSelectorEvaluation.Failure(
@@ -552,21 +806,28 @@ internal data class ContentTypeHeaderRouteSelector(
         HttpStatusCode.UnsupportedMediaType
     )
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val headers = context.call.request.header(HttpHeaders.ContentType)
         val parsedHeaders = parseAndSortContentTypeHeader(headers)
 
-        val header = parsedHeaders.firstOrNull { ContentType.parse(it.value).match(contentType) }
-            ?: return failedEvaluation
+        val header = parsedHeaders.firstOrNull { header ->
+            contentTypes.any { header.toContentType().match(it) }
+        } ?: return failedEvaluation
 
         return RouteSelectorEvaluation.Success(header.quality)
     }
 
-    override fun toString(): String = "(contentType = $contentType)"
+    override fun toString(): String = "(contentTypes = $contentTypes)"
 }
 
 /**
  * Evaluates a route against a `Content-Type` in the [HttpHeaders.Accept] request header.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.HttpAcceptRouteSelector)
+ *
  * @param contentType is an instance of [ContentType]
  */
 public data class HttpAcceptRouteSelector(
@@ -575,22 +836,31 @@ public data class HttpAcceptRouteSelector(
 
     private val delegate = HttpMultiAcceptRouteSelector(listOf(contentType))
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         return delegate.evaluate(context, segmentIndex)
     }
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation? =
+        delegate.tryEvaluate(context, segmentIndex)
 
     override fun toString(): String = "(contentType:$contentType)"
 }
 
 /**
  * Evaluates a route against a `Content-Type` in the [HttpHeaders.Accept] request header.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.HttpMultiAcceptRouteSelector)
+ *
  * @param contentTypes a list of [ContentType] to accept
  */
 public data class HttpMultiAcceptRouteSelector(
     val contentTypes: List<ContentType>
 ) : RouteSelector() {
 
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        tryEvaluate(context, segmentIndex)
+
+    override fun tryEvaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val acceptHeaderContent = context.call.request.headers[HttpHeaders.Accept]
         try {
             val parsedHeaders = parseAndSortContentTypeHeader(acceptHeaderContent)
@@ -599,12 +869,16 @@ public data class HttpMultiAcceptRouteSelector(
                 return RouteSelectorEvaluation.Missing
             }
 
-            val header = parsedHeaders.firstOrNull { header -> contentTypes.any { it.match(header.value) } }
+            // A qvalue of 0 means "not acceptable", so such an entry must never match (RFC 9110, 12.5.1).
+            // The list is sorted by quality, so the first match is also the most preferred one.
+            val header = parsedHeaders.firstOrNull { header ->
+                header.quality > 0.0 && contentTypes.any { it.isCompatibleWith(header.toContentType()) }
+            }
             if (header != null) {
                 return RouteSelectorEvaluation.Success(header.quality)
             }
 
-            return RouteSelectorEvaluation.FailedParameter
+            return RouteSelectorEvaluation.FailedAcceptHeader
         } catch (failedToParse: BadContentTypeFormatException) {
             throw BadRequestException("Illegal Accept header format: $acceptHeaderContent", failedToParse)
         }
@@ -624,7 +898,9 @@ internal fun evaluatePathSegmentParameter(
     fun failedEvaluation(failedPart: String?): RouteSelectorEvaluation {
         return when {
             !isOptional -> RouteSelectorEvaluation.FailedPath
+
             failedPart == null -> RouteSelectorEvaluation.Missing
+
             failedPart.isEmpty() -> // trailing slash
                 RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityMissing, segmentIncrement = 1)
 
@@ -660,4 +936,24 @@ internal fun evaluatePathSegmentParameter(
         parameters = values,
         segmentIncrement = 1
     )
+}
+
+private fun ContentType.isCompatibleWith(other: ContentType): Boolean = when {
+    this.contentType == "*" && this.contentSubtype == "*" -> true
+    other.contentType == "*" && other.contentSubtype == "*" -> true
+    this.contentSubtype == "*" -> other.match(this)
+    else -> this.match(other)
+}
+
+private fun HeaderValue.toContentType(): ContentType {
+    val contentType = ContentType.parse(value)
+    return if (params.isEmpty()) {
+        contentType
+    } else {
+        ContentType(
+            contentType.contentType,
+            contentType.contentSubtype,
+            params.filter { !it.name.equals("q", ignoreCase = true) }
+        )
+    }
 }
