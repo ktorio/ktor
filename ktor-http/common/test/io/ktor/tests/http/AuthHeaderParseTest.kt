@@ -5,6 +5,7 @@
 package io.ktor.tests.http
 
 import io.ktor.http.auth.*
+import io.ktor.http.parsing.*
 import kotlin.test.*
 
 class AuthHeaderParseTest {
@@ -85,5 +86,23 @@ class AuthHeaderParseTest {
         assertTrue(result is HttpAuthHeader.Parameterized)
         assertEquals("oauth2", result.parameter("realm"))
         assertEquals("UTF-8", result.parameter("charset"))
+    }
+
+    @Test
+    fun `parameter name can contain any token character`() {
+        val result = parseAuthorizationHeader("Digest username*=UTF-8''J%C3%A4s, realm=\"test\"")
+
+        assertIs<HttpAuthHeader.Parameterized>(result)
+        assertEquals("UTF-8''J%C3%A4s", result.parameter("username*"))
+        assertEquals("test", result.parameter("realm"))
+    }
+
+    @Test
+    fun `parameter name that is not a token is rejected`() {
+        for (name in listOf("", "user name", "user,name", "user=name", "user\"name")) {
+            assertFailsWith<ParseException>("name '$name'") {
+                HttpAuthHeader.Parameterized("Digest", mapOf(name to "value"))
+            }
+        }
     }
 }

@@ -8,10 +8,13 @@ import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.http.auth.*
 import io.ktor.server.auth.*
+import io.ktor.server.plugins.PayloadTooLargeException
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
 import io.ktor.utils.io.charsets.Charset
+import kotlinx.coroutines.test.runTest
 import java.security.MessageDigest
 import kotlin.test.*
 import kotlin.text.Charsets
@@ -558,5 +561,219 @@ class DigestRFC7616Test {
         }
 
         assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    private val completeParameters = mapOf(
+        "username" to "\"user\"",
+        "realm" to "\"test\"",
+        "nonce" to "\"testnonce\"",
+        "uri" to "\"/\"",
+        "response" to "\"00\"",
+        "algorithm" to "SHA-256",
+        "qop" to "auth",
+        "nc" to "00000001",
+        "cnonce" to "\"testcnonce\"",
+    )
+
+    private fun digestHeader(parameters: Map<String, String>): String =
+        parameters.entries.joinToString(prefix = "Digest ") { (name, value) -> "$name=$value" }
+
+    private fun credentialWithoutNonceCount(): DigestCredential =
+        createCredential("test", "user", "/", "testnonce", "SHA-256", "testcnonce").copy(nonceCount = null)
+
+    private fun credentialWithoutClientNonce(): DigestCredential =
+        createCredential("test", "user", "/", "testnonce", "SHA-256", "testcnonce").copy(cnonce = null)
+
+    @Test
+    fun `malformed Digest header is rejected with a challenge`() = testApplication {
+        setupDigestAuth(qop = listOf(DigestQop.AUTH, DigestQop.AUTH_INT))
+        routing {
+            authenticate(optional = true) {
+                get("/optional") { call.respondText("OK") }
+            }
+        }
+
+        val malformedHeaders = mapOf(
+            "missing nc" to digestHeader(completeParameters - "nc"),
+            "missing cnonce" to digestHeader(completeParameters - "cnonce"),
+            "missing nc and cnonce" to digestHeader(completeParameters - "nc" - "cnonce"),
+            "missing nc with auth-int" to digestHeader(completeParameters - "nc" + ("qop" to "auth-int")),
+            "missing username" to digestHeader(completeParameters - "username"),
+            "missing realm" to digestHeader(completeParameters - "realm"),
+            "missing nonce" to digestHeader(completeParameters - "nonce"),
+            "missing uri" to digestHeader(completeParameters - "uri"),
+            "missing response" to digestHeader(completeParameters - "response"),
+            "unknown algorithm" to digestHeader(completeParameters + ("algorithm" to "UNKNOWN")),
+            "unsupported charset" to digestHeader(completeParameters + ("charset" to "ISO-8859-1")),
+            "malformed username*" to digestHeader(completeParameters - "username" + ("username*" to "UTF-8''%zz")),
+            "no parameters" to "Digest dG9rZW4=",
+        )
+
+        for ((description, authorization) in malformedHeaders) {
+            for (path in listOf("/", "/optional")) {
+                val response = client.get(path) { header(HttpHeaders.Authorization, authorization) }
+                assertEquals(HttpStatusCode.Unauthorized, response.status, "$description at $path")
+                assertNotNull(response.headers[HttpHeaders.WWWAuthenticate], "$description at $path")
+            }
+        }
+
+        assertEquals(HttpStatusCode.OK, client.get("/optional").status)
+    }
+
+    @Test
+    fun `digest provider is not called when nc or cnonce is missing`() = testApplication {
+        var digestProviderCalls = 0
+        install(Authentication) {
+            digest {
+                realm = "test"
+                algorithms = listOf(DigestAlgorithm.SHA_256)
+                digestProvider { userName, providerRealm, algorithm ->
+                    digestProviderCalls++
+                    computeHA1(userName, providerRealm, "pass", algorithm)
+                }
+            }
+        }
+        routing {
+            authenticate {
+                get("/") { call.respondText("OK") }
+            }
+        }
+
+        for (missing in listOf("nc", "cnonce")) {
+            val authorization = digestHeader(completeParameters - missing)
+            val response = client.get("/") { header(HttpHeaders.Authorization, authorization) }
+            assertEquals(HttpStatusCode.Unauthorized, response.status, "missing $missing")
+        }
+
+        assertEquals(0, digestProviderCalls)
+    }
+
+    @Test
+    fun `verifier rejects credential with qop but without nc or cnonce`() = runTest {
+        val ha1 = computeHA1("user", "test", "pass", DigestAlgorithm.SHA_256)
+
+        assertFalse(credentialWithoutNonceCount().verifier(HttpMethod.Get) { _, _ -> ha1 })
+        assertFalse(credentialWithoutClientNonce().verifier(HttpMethod.Get) { _, _ -> ha1 })
+    }
+
+    @Test
+    fun `expectedDigest fails for credential with qop but without nc or cnonce`() {
+        val ha1 = computeHA1("user", "test", "pass", DigestAlgorithm.SHA_256)
+
+        assertFailsWith<IllegalArgumentException> {
+            credentialWithoutNonceCount().expectedDigest(HttpMethod.Get, ha1)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            credentialWithoutClientNonce().expectedDigest(HttpMethod.Get, ha1)
+        }
+    }
+
+    @Test
+    fun `request without qop is authenticated without nc and cnonce`() = testApplication {
+        setupDigestAuth()
+
+        val ha1 = computeHA1("user", "test", "pass", DigestAlgorithm.SHA_256)
+        val ha2 = digest(DigestAlgorithm.SHA_256, "GET:/")
+        val digestResponse = digest(DigestAlgorithm.SHA_256, "${ha1.toHexString()}:testnonce:${ha2.toHexString()}")
+        val legacyParameters = completeParameters - "qop" - "nc" - "cnonce"
+        val authorization = digestHeader(legacyParameters + ("response" to "\"${digestResponse.toHexString()}\""))
+
+        val response = client.get("/") { header(HttpHeaders.Authorization, authorization) }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `encoded username parameter is decoded`() = testApplication {
+        val userName = "Jäsøn Doe"
+        setupDigestAuth(users = mapOf(userName to "pass"))
+
+        val ha1 = computeHA1(userName, "test", "pass", DigestAlgorithm.SHA_256)
+        val credential = createCredential("test", userName, "/", "testnonce", "SHA-256", "testcnonce")
+        val digestResponse = credential.expectedDigest(HttpMethod.Get, ha1).toHexString()
+        val encodedUserName = "username*" to "UTF-8''J%C3%A4s%C3%B8n%20Doe"
+        val parameters = completeParameters - "username" + encodedUserName + ("response" to "\"$digestResponse\"")
+
+        val response = client.get("/") { header(HttpHeaders.Authorization, digestHeader(parameters)) }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    private fun bodyIntegrityCredential(): DigestCredential =
+        createCredential("test", "user", "/api/data", "testnonce", "SHA-256", "testcnonce", qop = "auth-int")
+
+    private fun bodyIntegrityHeader(body: String): String {
+        val ha1 = computeHA1("user", "test", "pass", DigestAlgorithm.SHA_256)
+        val bodyHash = digest(DigestAlgorithm.SHA_256, body)
+        val digestResponse = bodyIntegrityCredential().expectedDigest(HttpMethod.Post, ha1, bodyHash).toHexString()
+        val integrityParameters = mapOf(
+            "uri" to "\"/api/data\"",
+            "qop" to "auth-int",
+            "response" to "\"$digestResponse\"",
+        )
+        return digestHeader(completeParameters + integrityParameters)
+    }
+
+    @Test
+    fun `failure to receive the body is not hidden by auth-int verification`() = testApplication {
+        setupDigestAuth(qop = listOf(DigestQop.AUTH_INT))
+        application {
+            receivePipeline.intercept(ApplicationReceivePipeline.Before) { throw PayloadTooLargeException(1) }
+        }
+
+        val response = client.post("/api/data") {
+            header(HttpHeaders.Authorization, bodyIntegrityHeader("body"))
+            setBody("body")
+        }
+
+        assertEquals(HttpStatusCode.PayloadTooLarge, response.status)
+    }
+
+    @Test
+    fun `several digest providers verify the same body with auth-int`() = testApplication {
+        val usersByProvider = mapOf("first" to emptyMap(), "second" to mapOf("user" to "pass"))
+        install(Authentication) {
+            for ((providerName, users) in usersByProvider) {
+                digest(providerName) {
+                    realm = "test"
+                    algorithms = listOf(DigestAlgorithm.SHA_256)
+                    supportedQop = listOf(DigestQop.AUTH_INT)
+                    digestProvider { userName, providerRealm, algorithm ->
+                        users[userName]?.let { computeHA1(userName, providerRealm, it, algorithm) }
+                    }
+                }
+            }
+        }
+        routing {
+            authenticate("first", "second") {
+                post("/api/data") { call.respondText("OK") }
+            }
+        }
+
+        val response = client.post("/api/data") {
+            header(HttpHeaders.Authorization, bodyIntegrityHeader("body"))
+            setBody("body")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `verifier without a body hash rejects auth-int credential`() = runTest {
+        val ha1 = computeHA1("user", "test", "pass", DigestAlgorithm.SHA_256)
+
+        assertFalse(bodyIntegrityCredential().verifier(HttpMethod.Post) { _, _ -> ha1 })
+        assertFailsWith<IllegalArgumentException> {
+            bodyIntegrityCredential().expectedDigest(HttpMethod.Post, ha1)
+        }
+    }
+
+    @Test
+    fun `verifier accepts session algorithm credential`() = runTest {
+        val userDigest = computeHA1("user", "test", "pass", DigestAlgorithm.SHA_256)
+        val credential = createCredential("test", "user", "/", "testnonce", "SHA-256-sess", "testcnonce")
+        val digestResponse = credential.expectedDigest(HttpMethod.Get, userDigest).toHexString()
+
+        assertTrue(credential.copy(response = digestResponse).verifier(HttpMethod.Get) { _, _ -> userDigest })
     }
 }

@@ -56,14 +56,9 @@ public class DigestAuthenticationProvider internal constructor(
 
     override suspend fun onAuthenticate(context: AuthenticationContext) {
         val call = context.call
-        val authorizationHeader = call.request.parseAuthorizationHeader()
-        val credentials = authorizationHeader?.let { authHeader ->
-            if (authHeader.authScheme == AuthScheme.Digest && authHeader is HttpAuthHeader.Parameterized) {
-                authHeader.toDigestCredential(defaultCharset = charset)
-            } else {
-                null
-            }
-        }
+        val digestHeader = call.request.parseAuthorizationHeader()?.takeIf { it.authScheme == AuthScheme.Digest }
+        val parameterizedHeader = digestHeader as? HttpAuthHeader.Parameterized
+        val credentials = parameterizedHeader?.toDigestCredentialOrNull(defaultCharset = charset)
 
         // Store HA1 for use in the Authentication-Info header
         var verifiedHa1: ByteArray? = null
@@ -94,6 +89,7 @@ public class DigestAuthenticationProvider internal constructor(
                 credential.realm == realm &&
                 nonceManager.verifyNonce(credential.nonce) &&
                 validateQop(credential.qop) &&
+                credential.hasParametersRequiredByQop() &&
                 verify(credential)
             ) {
                 call.authenticationFunction(credential)
@@ -104,7 +100,7 @@ public class DigestAuthenticationProvider internal constructor(
 
         when (principal) {
             null -> {
-                val cause = when (credentials) {
+                val cause = when (digestHeader) {
                     null -> AuthenticationFailedCause.NoCredentials
                     else -> AuthenticationFailedCause.InvalidCredentials
                 }
@@ -159,8 +155,8 @@ public class DigestAuthenticationProvider internal constructor(
      */
     private suspend fun ApplicationCall.computeBodyHash(digester: MessageDigest): ByteArray {
         // Note: This consumes the body. Users should install the DoubleReceive plugin.
-        val bodyBytes = runCatching { receive<ByteArray>() }.getOrNull()
-            ?: ByteArray(0)
+        val bodyBytes = attributes.getOrNull(digestRequestBodyKey)
+            ?: receive<ByteArray>().also { attributes.put(digestRequestBodyKey, it) }
         digester.reset()
         return digester.digest(bodyBytes)
     }
@@ -396,6 +392,8 @@ public fun AuthenticationConfig.digest(
 }
 
 private val digestAuthenticationChallengeKey: Any = "DigestAuth"
+
+private val digestRequestBodyKey = AttributeKey<ByteArray>("DigestAuthRequestBody")
 
 /**
  * Retrieves [DigestCredential] for this call.

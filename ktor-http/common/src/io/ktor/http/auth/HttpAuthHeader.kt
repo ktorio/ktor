@@ -290,7 +290,7 @@ public sealed class HttpAuthHeader(public val authScheme: String) {
 
         init {
             parameters.forEach {
-                if (!it.name.matches(token68Pattern)) {
+                if (it.name.isEmpty() || !it.name.all { character -> character.isToken() }) {
                     throw ParseException("Parameter name should be a token")
                 }
             }
