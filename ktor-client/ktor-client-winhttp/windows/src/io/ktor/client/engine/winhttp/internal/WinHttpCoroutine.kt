@@ -21,11 +21,12 @@ internal suspend inline fun <T> Closeable.closeableCoroutine(
         return@suspendCancellableCoroutine
     }
 
+    val callback = WinHttpContinuation(continuation) { state.unregister(it) }
     continuation.invokeOnCancellation {
+        state.unregister(callback)
         close()
     }
-
-    val callback = WinHttpContinuation(continuation)
+    state.register(callback)
 
     state.on(WinHttpCallbackStatus.RequestError) { statusInfo, _ ->
         val result = statusInfo!!.reinterpret<WINHTTP_ASYNC_RESULT>().pointed

@@ -46,6 +46,8 @@ actual abstract class ClientLoader actual constructor(private val timeoutSeconds
         for (engine in filteredEngines) {
             if (onlyWithEngine != null && onlyWithEngine != engine.toString()) continue
 
+            // Native has no coroutine debug probes: identify the engine even when a test hangs.
+            println("Running client test with engine: $engine")
             val result = runCatching {
                 testWithEngine(engine, timeoutMillis = timeoutSeconds.toLong() * 1000L) {
                     block()

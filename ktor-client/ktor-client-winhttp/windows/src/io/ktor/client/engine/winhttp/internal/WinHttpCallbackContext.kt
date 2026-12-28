@@ -13,9 +13,9 @@ import platform.winhttp.*
 @OptIn(ExperimentalForeignApi::class)
 internal class WinHttpCallbackContext {
     private val reference = StableRef.create(this)
-    private val closing = atomic(false)
     private val disposed = atomic(false)
     private val handlers = atomic<Map<UInt, WinHttpStatusHandler>>(emptyMap())
+    private val operations = WinHttpOperations()
 
     val contextValue: DWORD_PTR get() = reference.asCPointer().rawValue.toLong().convert()
     val isDisposed: Boolean get() = disposed.value
@@ -34,28 +34,39 @@ internal class WinHttpCallbackContext {
         }
 
         val notifications = (WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS or WINHTTP_CALLBACK_FLAG_HANDLES).convert<UInt>()
-        val previous = WinHttpSetStatusCallback(hRequest, staticCFunction(::winHttpCallback), notifications, 0.convert())
+        val previous = WinHttpSetStatusCallback(
+            hRequest,
+            staticCFunction(::winHttpCallback),
+            notifications,
+            0.convert()
+        )
         if (previous?.rawValue?.toLong() == -1L) {
             throw getWinHttpException("Unable to set request callback")
         }
     }
 
     fun on(status: WinHttpCallbackStatus, handler: WinHttpStatusHandler) {
+        if (operations.isClosed) return
         handlers.update { it + (status.value to handler) }
+        if (operations.isClosed) handlers.value = emptyMap()
     }
+
+    fun register(operation: WinHttpContinuation<*>) = operations.register(operation)
+
+    fun unregister(operation: WinHttpContinuation<*>) = operations.unregister(operation)
 
     fun dispatch(status: DWORD, info: LPVOID?, length: DWORD) {
         if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING.convert<UInt>()) {
             dispose()
             return
         }
-        if (closing.value) return
+        if (operations.isClosed) return
 
         handlers.value[status]?.invoke(info, length)
     }
 
     fun close() {
-        closing.value = true
+        operations.close()
         handlers.value = emptyMap()
     }
 

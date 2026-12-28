@@ -9,7 +9,8 @@ import kotlin.coroutines.*
 
 /** Allows only one of the racing native completion/error callbacks to complete an operation. */
 internal class WinHttpContinuation<T>(
-    private val continuation: CancellableContinuation<T>
+    private val continuation: CancellableContinuation<T>,
+    private val onComplete: (WinHttpContinuation<T>) -> Unit = {}
 ) : Continuation<T> {
     override val context: CoroutineContext get() = continuation.context
 
@@ -22,6 +23,12 @@ internal class WinHttpContinuation<T>(
             onFailure = { continuation.tryResumeWithException(it) }
         ) ?: return
 
+        onComplete(this)
         continuation.completeResume(token)
+    }
+
+    fun cancel() {
+        continuation.cancel(CancellationException("WinHttp handle closed"))
+        onComplete(this)
     }
 }

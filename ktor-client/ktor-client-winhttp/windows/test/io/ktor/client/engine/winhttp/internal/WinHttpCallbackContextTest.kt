@@ -77,9 +77,36 @@ class WinHttpCallbackContextTest {
     }
 
     @Test
+    fun closingCancelsAllPendingOperations() = runBlocking {
+        val context = WinHttpCallbackContext()
+        try {
+            val readers = List(2) {
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    suspendCancellableCoroutine<Unit> { continuation ->
+                        val operation = WinHttpContinuation(continuation) { context.unregister(it) }
+                        continuation.invokeOnCancellation { context.unregister(operation) }
+                        context.register(operation)
+                    }
+                }
+            }
+            context.close()
+            withTimeout(1_000) { readers.joinAll() }
+            assertTrue(readers.all { it.isCancelled })
+            // Kotlin waiters are cancelled immediately; the native context is still retained.
+            assertFalse(context.isDisposed)
+        } finally {
+            context.dispose()
+        }
+    }
+
+    @Test
     fun closingUnsentNativeRequestReleasesContext() = runBlocking {
         val session = WinHttpOpen(
-            null, WINHTTP_ACCESS_TYPE_NO_PROXY.convert(), null, null, WINHTTP_FLAG_ASYNC.convert()
+            null,
+            WINHTTP_ACCESS_TYPE_NO_PROXY.convert(),
+            null,
+            null,
+            WINHTTP_FLAG_ASYNC.convert()
         ) ?: error("Unable to create WinHttp session")
         val hConnect = platform.winhttp.WinHttpConnect(session, "localhost", 80u.toUShort(), 0u)
             ?: run {
