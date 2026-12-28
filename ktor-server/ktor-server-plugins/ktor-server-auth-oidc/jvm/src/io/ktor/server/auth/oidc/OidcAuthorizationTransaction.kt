@@ -6,6 +6,7 @@
 
 package io.ktor.server.auth.oidc
 
+import io.ktor.http.*
 import io.ktor.http.auth.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -21,7 +22,7 @@ internal const val OidcStateCookiePrefix = "KTOR_OIDC_STATE"
  * to lowercase letters, digits, and hyphens, so the name is always cookie-safe.
  */
 internal fun oidcStateCookieName(providerName: String): String =
-    "${OidcStateCookiePrefix}_${providerName.uppercase()}"
+    "${OidcStateCookiePrefix}_${providerName.uppercase()}".assertCookieName()
 
 internal class OidcAuthorizationTransaction(
     val nonce: String,

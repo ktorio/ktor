@@ -418,6 +418,17 @@ public final class io/ktor/server/auth/OAuth1aException$MissingTokenException : 
 	public fun <init> ()V
 }
 
+public abstract interface class io/ktor/server/auth/OAuth2ClientAuthentication {
+}
+
+public final class io/ktor/server/auth/OAuth2ClientAuthentication$Basic : io/ktor/server/auth/OAuth2ClientAuthentication {
+	public static final field INSTANCE Lio/ktor/server/auth/OAuth2ClientAuthentication$Basic;
+}
+
+public final class io/ktor/server/auth/OAuth2ClientAuthentication$Parameters : io/ktor/server/auth/OAuth2ClientAuthentication {
+	public static final field INSTANCE Lio/ktor/server/auth/OAuth2ClientAuthentication$Parameters;
+}
+
 public abstract class io/ktor/server/auth/OAuth2Exception : java/lang/Exception {
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getErrorCode ()Ljava/lang/String;
@@ -502,6 +513,37 @@ public final class io/ktor/server/auth/OAuth2ResponseParameters {
 	public static final field TokenType Ljava/lang/String;
 }
 
+public final class io/ktor/server/auth/OAuth2ServerSettingsConfig {
+	public final fun authorizeParameter (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun getAccessTokenUrl ()Ljava/lang/String;
+	public final fun getAuthorizeUrl ()Ljava/lang/String;
+	public final fun getClientAuthentication ()Lio/ktor/server/auth/OAuth2ClientAuthentication;
+	public final fun getClientId ()Ljava/lang/String;
+	public final fun getClientSecret ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getRefreshUrl ()Ljava/lang/String;
+	public final fun getStateBinding ()Lio/ktor/server/auth/OAuth2StateBinding;
+	public final fun getTokenRequestEncoding ()Lio/ktor/server/auth/OAuth2TokenRequestEncoding;
+	public final fun interceptAccessTokenRequest (Lkotlin/jvm/functions/Function1;)V
+	public final fun interceptAuthorizeUrl (Lkotlin/jvm/functions/Function2;)V
+	public final fun provideTokenParameters (Lkotlin/jvm/functions/Function3;)V
+	public final fun scope (Ljava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun scope$default (Lio/ktor/server/auth/OAuth2ServerSettingsConfig;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun setAccessTokenUrl (Ljava/lang/String;)V
+	public final fun setAuthorizeUrl (Ljava/lang/String;)V
+	public final fun setClientAuthentication (Lio/ktor/server/auth/OAuth2ClientAuthentication;)V
+	public final fun setClientId (Ljava/lang/String;)V
+	public final fun setClientSecret (Ljava/lang/String;)V
+	public final fun setRefreshUrl (Ljava/lang/String;)V
+	public final fun setStateBinding (Lio/ktor/server/auth/OAuth2StateBinding;)V
+	public final fun setTokenRequestEncoding (Lio/ktor/server/auth/OAuth2TokenRequestEncoding;)V
+	public final fun tokenParameter (Ljava/lang/String;Ljava/lang/String;)V
+}
+
+public final class io/ktor/server/auth/OAuth2ServerSettingsConfigKt {
+	public static final fun oauth2Settings (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/ktor/server/auth/OAuthServerSettings$OAuth2ServerSettings;
+}
+
 public final class io/ktor/server/auth/OAuth2SessionFlow {
 	public static final field Companion Lio/ktor/server/auth/OAuth2SessionFlow$Companion;
 	public final fun getName ()Ljava/lang/String;
@@ -517,6 +559,33 @@ public class io/ktor/server/auth/OAuth2SessionsConfig : io/ktor/server/auth/Type
 	public final fun getSessionCreator ()Lkotlin/jvm/functions/Function3;
 	public final fun setName (Ljava/lang/String;)V
 	public final fun setSessionCreator (Lkotlin/jvm/functions/Function3;)V
+}
+
+public abstract interface class io/ktor/server/auth/OAuth2StateBinding {
+	public abstract fun bind (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun verify (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/ktor/server/auth/OAuth2StateBinding$Cookie : io/ktor/server/auth/OAuth2StateBinding {
+	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun bind (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun verify (Lio/ktor/server/application/ApplicationCall;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class io/ktor/server/auth/OAuth2TokenRequestEncoding {
+}
+
+public final class io/ktor/server/auth/OAuth2TokenRequestEncoding$FormBody : io/ktor/server/auth/OAuth2TokenRequestEncoding {
+	public static final field INSTANCE Lio/ktor/server/auth/OAuth2TokenRequestEncoding$FormBody;
+}
+
+public final class io/ktor/server/auth/OAuth2TokenRequestEncoding$PostQuery : io/ktor/server/auth/OAuth2TokenRequestEncoding {
+	public static final field INSTANCE Lio/ktor/server/auth/OAuth2TokenRequestEncoding$PostQuery;
+}
+
+public final class io/ktor/server/auth/OAuth2TokenRequestEncoding$Query : io/ktor/server/auth/OAuth2TokenRequestEncoding {
+	public static final field INSTANCE Lio/ktor/server/auth/OAuth2TokenRequestEncoding$Query;
 }
 
 public abstract class io/ktor/server/auth/OAuthAccessTokenResponse {
@@ -635,6 +704,7 @@ public abstract class io/ktor/server/auth/OAuthFlowConfigBase {
 	public final fun setOnUnauthorized (Lio/ktor/server/auth/UnauthorizedHandler;)V
 	public final fun setProviderLookup (Lkotlin/jvm/functions/Function2;)V
 	public final fun setSettings (Lio/ktor/server/auth/OAuthServerSettings$OAuth2ServerSettings;)V
+	public final fun settings (Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class io/ktor/server/auth/OAuthFlowKt {
@@ -705,7 +775,7 @@ public final class io/ktor/server/auth/OAuthServerSettings$OAuth2ServerSettings 
 }
 
 public final class io/ktor/server/auth/OAuthSessionFlowConfig : io/ktor/server/auth/OAuthFlowConfigBase {
-	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;)V
 	public final fun callback (Ljava/lang/String;Lkotlin/jvm/functions/Function4;)V
 	public final fun getSessionsConfig ()Lio/ktor/server/auth/OAuth2SessionsConfig;
 	public final fun sessions (Lkotlin/jvm/functions/Function1;)V

@@ -92,6 +92,32 @@ abstract interface io.ktor.server.auth/AuthenticationRole { // io.ktor.server.au
 
 abstract interface io.ktor.server.auth/Credential // io.ktor.server.auth/Credential|null[0]
 
+abstract interface io.ktor.server.auth/OAuth2ClientAuthentication { // io.ktor.server.auth/OAuth2ClientAuthentication|null[0]
+    final object Basic : io.ktor.server.auth/OAuth2ClientAuthentication // io.ktor.server.auth/OAuth2ClientAuthentication.Basic|null[0]
+
+    final object Parameters : io.ktor.server.auth/OAuth2ClientAuthentication // io.ktor.server.auth/OAuth2ClientAuthentication.Parameters|null[0]
+}
+
+abstract interface io.ktor.server.auth/OAuth2StateBinding { // io.ktor.server.auth/OAuth2StateBinding|null[0]
+    abstract suspend fun bind(io.ktor.server.application/ApplicationCall, kotlin/String) // io.ktor.server.auth/OAuth2StateBinding.bind|bind(io.ktor.server.application.ApplicationCall;kotlin.String){}[0]
+    abstract suspend fun verify(io.ktor.server.application/ApplicationCall, kotlin/String?): kotlin/Boolean // io.ktor.server.auth/OAuth2StateBinding.verify|verify(io.ktor.server.application.ApplicationCall;kotlin.String?){}[0]
+
+    final class Cookie : io.ktor.server.auth/OAuth2StateBinding { // io.ktor.server.auth/OAuth2StateBinding.Cookie|null[0]
+        constructor <init>(kotlin/String, kotlin.time/Duration = ..., kotlin/String = ...) // io.ktor.server.auth/OAuth2StateBinding.Cookie.<init>|<init>(kotlin.String;kotlin.time.Duration;kotlin.String){}[0]
+
+        final suspend fun bind(io.ktor.server.application/ApplicationCall, kotlin/String) // io.ktor.server.auth/OAuth2StateBinding.Cookie.bind|bind(io.ktor.server.application.ApplicationCall;kotlin.String){}[0]
+        final suspend fun verify(io.ktor.server.application/ApplicationCall, kotlin/String?): kotlin/Boolean // io.ktor.server.auth/OAuth2StateBinding.Cookie.verify|verify(io.ktor.server.application.ApplicationCall;kotlin.String?){}[0]
+    }
+}
+
+abstract interface io.ktor.server.auth/OAuth2TokenRequestEncoding { // io.ktor.server.auth/OAuth2TokenRequestEncoding|null[0]
+    final object FormBody : io.ktor.server.auth/OAuth2TokenRequestEncoding // io.ktor.server.auth/OAuth2TokenRequestEncoding.FormBody|null[0]
+
+    final object PostQuery : io.ktor.server.auth/OAuth2TokenRequestEncoding // io.ktor.server.auth/OAuth2TokenRequestEncoding.PostQuery|null[0]
+
+    final object Query : io.ktor.server.auth/OAuth2TokenRequestEncoding // io.ktor.server.auth/OAuth2TokenRequestEncoding.Query|null[0]
+}
+
 abstract interface io.ktor.server.auth/Principal // io.ktor.server.auth/Principal|null[0]
 
 sealed interface <#A: io.ktor.server.auth/AuthenticationRole> io.ktor.server.auth/RoleRequirement { // io.ktor.server.auth/RoleRequirement|null[0]
@@ -145,6 +171,8 @@ abstract class io.ktor.server.auth/OAuthFlowConfigBase { // io.ktor.server.auth/
     final var settings // io.ktor.server.auth/OAuthFlowConfigBase.settings|{}settings[0]
         final fun <get-settings>(): io.ktor.server.auth/OAuthServerSettings.OAuth2ServerSettings? // io.ktor.server.auth/OAuthFlowConfigBase.settings.<get-settings>|<get-settings>(){}[0]
         final fun <set-settings>(io.ktor.server.auth/OAuthServerSettings.OAuth2ServerSettings?) // io.ktor.server.auth/OAuthFlowConfigBase.settings.<set-settings>|<set-settings>(io.ktor.server.auth.OAuthServerSettings.OAuth2ServerSettings?){}[0]
+
+    final fun settings(kotlin/Function1<io.ktor.server.auth/OAuth2ServerSettingsConfig, kotlin/Unit>) // io.ktor.server.auth/OAuthFlowConfigBase.settings|settings(kotlin.Function1<io.ktor.server.auth.OAuth2ServerSettingsConfig,kotlin.Unit>){}[0]
 }
 
 final class <#A: kotlin/Any, #B: io.ktor.server.auth/AuthenticationRole, #C: kotlin/Any?, #D: io.ktor.server.auth/AuthenticationScheme<#A, #C>> io.ktor.server.auth/AuthenticationSchemeWithRoles { // io.ktor.server.auth/AuthenticationSchemeWithRoles|null[0]
@@ -171,7 +199,7 @@ final class <#A: kotlin/Any, #B: kotlin/Any> io.ktor.server.auth/OAuth2SessionFl
 }
 
 final class <#A: kotlin/Any, #B: kotlin/Any> io.ktor.server.auth/OAuthSessionFlowConfig : io.ktor.server.auth/OAuthFlowConfigBase { // io.ktor.server.auth/OAuthSessionFlowConfig|null[0]
-    constructor <init>() // io.ktor.server.auth/OAuthSessionFlowConfig.<init>|<init>(){}[0]
+    constructor <init>(kotlin/String) // io.ktor.server.auth/OAuthSessionFlowConfig.<init>|<init>(kotlin.String){}[0]
 
     final var sessionsConfig // io.ktor.server.auth/OAuthSessionFlowConfig.sessionsConfig|{}sessionsConfig[0]
         final fun <get-sessionsConfig>(): io.ktor.server.auth/OAuth2SessionsConfig<#A, #B>? // io.ktor.server.auth/OAuthSessionFlowConfig.sessionsConfig.<get-sessionsConfig>|<get-sessionsConfig>(){}[0]
@@ -502,6 +530,43 @@ final class io.ktor.server.auth/OAuth2RedirectError : io.ktor.server.auth/Authen
         final fun <get-error>(): kotlin/String // io.ktor.server.auth/OAuth2RedirectError.error.<get-error>|<get-error>(){}[0]
     final val errorDescription // io.ktor.server.auth/OAuth2RedirectError.errorDescription|{}errorDescription[0]
         final fun <get-errorDescription>(): kotlin/String? // io.ktor.server.auth/OAuth2RedirectError.errorDescription.<get-errorDescription>|<get-errorDescription>(){}[0]
+}
+
+final class io.ktor.server.auth/OAuth2ServerSettingsConfig { // io.ktor.server.auth/OAuth2ServerSettingsConfig|null[0]
+    final val name // io.ktor.server.auth/OAuth2ServerSettingsConfig.name|{}name[0]
+        final fun <get-name>(): kotlin/String // io.ktor.server.auth/OAuth2ServerSettingsConfig.name.<get-name>|<get-name>(){}[0]
+
+    final var accessTokenUrl // io.ktor.server.auth/OAuth2ServerSettingsConfig.accessTokenUrl|{}accessTokenUrl[0]
+        final fun <get-accessTokenUrl>(): kotlin/String? // io.ktor.server.auth/OAuth2ServerSettingsConfig.accessTokenUrl.<get-accessTokenUrl>|<get-accessTokenUrl>(){}[0]
+        final fun <set-accessTokenUrl>(kotlin/String?) // io.ktor.server.auth/OAuth2ServerSettingsConfig.accessTokenUrl.<set-accessTokenUrl>|<set-accessTokenUrl>(kotlin.String?){}[0]
+    final var authorizeUrl // io.ktor.server.auth/OAuth2ServerSettingsConfig.authorizeUrl|{}authorizeUrl[0]
+        final fun <get-authorizeUrl>(): kotlin/String? // io.ktor.server.auth/OAuth2ServerSettingsConfig.authorizeUrl.<get-authorizeUrl>|<get-authorizeUrl>(){}[0]
+        final fun <set-authorizeUrl>(kotlin/String?) // io.ktor.server.auth/OAuth2ServerSettingsConfig.authorizeUrl.<set-authorizeUrl>|<set-authorizeUrl>(kotlin.String?){}[0]
+    final var clientAuthentication // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientAuthentication|{}clientAuthentication[0]
+        final fun <get-clientAuthentication>(): io.ktor.server.auth/OAuth2ClientAuthentication // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientAuthentication.<get-clientAuthentication>|<get-clientAuthentication>(){}[0]
+        final fun <set-clientAuthentication>(io.ktor.server.auth/OAuth2ClientAuthentication) // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientAuthentication.<set-clientAuthentication>|<set-clientAuthentication>(io.ktor.server.auth.OAuth2ClientAuthentication){}[0]
+    final var clientId // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientId|{}clientId[0]
+        final fun <get-clientId>(): kotlin/String? // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientId.<get-clientId>|<get-clientId>(){}[0]
+        final fun <set-clientId>(kotlin/String?) // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientId.<set-clientId>|<set-clientId>(kotlin.String?){}[0]
+    final var clientSecret // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientSecret|{}clientSecret[0]
+        final fun <get-clientSecret>(): kotlin/String? // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientSecret.<get-clientSecret>|<get-clientSecret>(){}[0]
+        final fun <set-clientSecret>(kotlin/String?) // io.ktor.server.auth/OAuth2ServerSettingsConfig.clientSecret.<set-clientSecret>|<set-clientSecret>(kotlin.String?){}[0]
+    final var refreshUrl // io.ktor.server.auth/OAuth2ServerSettingsConfig.refreshUrl|{}refreshUrl[0]
+        final fun <get-refreshUrl>(): kotlin/String? // io.ktor.server.auth/OAuth2ServerSettingsConfig.refreshUrl.<get-refreshUrl>|<get-refreshUrl>(){}[0]
+        final fun <set-refreshUrl>(kotlin/String?) // io.ktor.server.auth/OAuth2ServerSettingsConfig.refreshUrl.<set-refreshUrl>|<set-refreshUrl>(kotlin.String?){}[0]
+    final var stateBinding // io.ktor.server.auth/OAuth2ServerSettingsConfig.stateBinding|{}stateBinding[0]
+        final fun <get-stateBinding>(): io.ktor.server.auth/OAuth2StateBinding // io.ktor.server.auth/OAuth2ServerSettingsConfig.stateBinding.<get-stateBinding>|<get-stateBinding>(){}[0]
+        final fun <set-stateBinding>(io.ktor.server.auth/OAuth2StateBinding) // io.ktor.server.auth/OAuth2ServerSettingsConfig.stateBinding.<set-stateBinding>|<set-stateBinding>(io.ktor.server.auth.OAuth2StateBinding){}[0]
+    final var tokenRequestEncoding // io.ktor.server.auth/OAuth2ServerSettingsConfig.tokenRequestEncoding|{}tokenRequestEncoding[0]
+        final fun <get-tokenRequestEncoding>(): io.ktor.server.auth/OAuth2TokenRequestEncoding // io.ktor.server.auth/OAuth2ServerSettingsConfig.tokenRequestEncoding.<get-tokenRequestEncoding>|<get-tokenRequestEncoding>(){}[0]
+        final fun <set-tokenRequestEncoding>(io.ktor.server.auth/OAuth2TokenRequestEncoding) // io.ktor.server.auth/OAuth2ServerSettingsConfig.tokenRequestEncoding.<set-tokenRequestEncoding>|<set-tokenRequestEncoding>(io.ktor.server.auth.OAuth2TokenRequestEncoding){}[0]
+
+    final fun authorizeParameter(kotlin/String, kotlin/String) // io.ktor.server.auth/OAuth2ServerSettingsConfig.authorizeParameter|authorizeParameter(kotlin.String;kotlin.String){}[0]
+    final fun interceptAccessTokenRequest(kotlin/Function1<io.ktor.client.request/HttpRequestBuilder, kotlin/Unit>) // io.ktor.server.auth/OAuth2ServerSettingsConfig.interceptAccessTokenRequest|interceptAccessTokenRequest(kotlin.Function1<io.ktor.client.request.HttpRequestBuilder,kotlin.Unit>){}[0]
+    final fun interceptAuthorizeUrl(kotlin/Function2<io.ktor.http/URLBuilder, io.ktor.server.request/ApplicationRequest, kotlin/Unit>) // io.ktor.server.auth/OAuth2ServerSettingsConfig.interceptAuthorizeUrl|interceptAuthorizeUrl(kotlin.Function2<io.ktor.http.URLBuilder,io.ktor.server.request.ApplicationRequest,kotlin.Unit>){}[0]
+    final fun provideTokenParameters(kotlin.coroutines/SuspendFunction2<io.ktor.server.application/ApplicationCall, io.ktor.server.auth/OAuthCallback.TokenSingle, kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>>>) // io.ktor.server.auth/OAuth2ServerSettingsConfig.provideTokenParameters|provideTokenParameters(kotlin.coroutines.SuspendFunction2<io.ktor.server.application.ApplicationCall,io.ktor.server.auth.OAuthCallback.TokenSingle,kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>>){}[0]
+    final fun scope(kotlin/String, kotlin/String? = ...) // io.ktor.server.auth/OAuth2ServerSettingsConfig.scope|scope(kotlin.String;kotlin.String?){}[0]
+    final fun tokenParameter(kotlin/String, kotlin/String) // io.ktor.server.auth/OAuth2ServerSettingsConfig.tokenParameter|tokenParameter(kotlin.String;kotlin.String){}[0]
 }
 
 final class io.ktor.server.auth/OAuthAuthenticationProvider : io.ktor.server.auth/AuthenticationProvider { // io.ktor.server.auth/OAuthAuthenticationProvider|null[0]
@@ -972,6 +1037,7 @@ final fun <#A: kotlin/Any> (io.ktor.server.auth/AuthenticationConfig).io.ktor.se
 final fun <#A: kotlin/Any> (io.ktor.server.routing/Route).io.ktor.server.auth/authenticateWithAnyOf(kotlin.collections/List<io.ktor.server.auth/AuthenticationScheme<out #A, *>>, io.ktor.util.reflect/TypeInfo, io.ktor.server.auth/MultiUnauthorizedHandler? = ..., kotlin/Function2<io.ktor.server.auth/PrincipalContext<#A>, io.ktor.server.routing/Route, kotlin/Unit>): io.ktor.server.routing/Route // io.ktor.server.auth/authenticateWithAnyOf|authenticateWithAnyOf@io.ktor.server.routing.Route(kotlin.collections.List<io.ktor.server.auth.AuthenticationScheme<out|0:0,*>>;io.ktor.util.reflect.TypeInfo;io.ktor.server.auth.MultiUnauthorizedHandler?;kotlin.Function2<io.ktor.server.auth.PrincipalContext<0:0>,io.ktor.server.routing.Route,kotlin.Unit>){0§<kotlin.Any>}[0]
 final fun <#A: kotlin/Any> (io.ktor.server.routing/Route).io.ktor.server.auth/install(io.ktor.server.auth/AuthenticationScheme<*, io.ktor.server.auth/SessionContext<#A>>) // io.ktor.server.auth/install|install@io.ktor.server.routing.Route(io.ktor.server.auth.AuthenticationScheme<*,io.ktor.server.auth.SessionContext<0:0>>){0§<kotlin.Any>}[0]
 final fun io.ktor.server.auth/oauth2(kotlin/String, kotlin/Function1<io.ktor.server.auth/OAuth2FlowConfig, kotlin/Unit>): io.ktor.server.auth/OAuth2Flow // io.ktor.server.auth/oauth2|oauth2(kotlin.String;kotlin.Function1<io.ktor.server.auth.OAuth2FlowConfig,kotlin.Unit>){}[0]
+final fun io.ktor.server.auth/oauth2Settings(kotlin/String, kotlin/Function1<io.ktor.server.auth/OAuth2ServerSettingsConfig, kotlin/Unit>): io.ktor.server.auth/OAuthServerSettings.OAuth2ServerSettings // io.ktor.server.auth/oauth2Settings|oauth2Settings(kotlin.String;kotlin.Function1<io.ktor.server.auth.OAuth2ServerSettingsConfig,kotlin.Unit>){}[0]
 final inline fun <#A: kotlin/Any, #B: reified kotlin/Any, #C: kotlin/Any?> (io.ktor.server.auth/AuthenticationScheme<#A, #C>).io.ktor.server.auth/mapPrincipal(noinline kotlin.coroutines/SuspendFunction2<io.ktor.server.routing/RoutingContext, #A, #B?>): io.ktor.server.auth/AuthenticationScheme<#B, #C> // io.ktor.server.auth/mapPrincipal|mapPrincipal@io.ktor.server.auth.AuthenticationScheme<0:0,0:2>(kotlin.coroutines.SuspendFunction2<io.ktor.server.routing.RoutingContext,0:0,0:1?>){0§<kotlin.Any>;1§<kotlin.Any>;2§<kotlin.Any?>}[0]
 final inline fun <#A: kotlin/Any> (io.ktor.server.auth/AuthenticationConfig).io.ktor.server.auth/session(kotlin/String?, kotlin/String?, kotlin.reflect/KClass<#A>, kotlin/Function1<io.ktor.server.auth/SessionAuthenticationProvider.Config<#A>, kotlin/Unit>) // io.ktor.server.auth/session|session@io.ktor.server.auth.AuthenticationConfig(kotlin.String?;kotlin.String?;kotlin.reflect.KClass<0:0>;kotlin.Function1<io.ktor.server.auth.SessionAuthenticationProvider.Config<0:0>,kotlin.Unit>){0§<kotlin.Any>}[0]
 final inline fun <#A: reified kotlin/Any, #B: #C, #C: #A> (io.ktor.server.auth/AuthenticationScheme<#B, kotlin/Unit>).io.ktor.server.auth/orAnonymous(noinline kotlin.coroutines/SuspendFunction1<io.ktor.server.routing/RoutingContext, #C>): io.ktor.server.auth/AuthenticationScheme<#A, kotlin/Unit> // io.ktor.server.auth/orAnonymous|orAnonymous@io.ktor.server.auth.AuthenticationScheme<0:1,kotlin.Unit>(kotlin.coroutines.SuspendFunction1<io.ktor.server.routing.RoutingContext,0:2>){0§<kotlin.Any>;1§<0:2>;2§<0:0>}[0]

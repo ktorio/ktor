@@ -303,6 +303,72 @@ class OAuth2Test {
     }
 
     @Test
+    fun `oauth2Settings builds the redirect from scopes and parameters and interceptor`() = testApplication {
+        val settings = oauth2Settings("oauth2") {
+            authorizeUrl = "https://login-server-com/authorize"
+            accessTokenUrl = "https://login-server-com/oauth/access_token"
+            clientId = "clientId1"
+            clientSecret = "clientSecret1"
+            scope("http://example.com/scope1", description = "First scope")
+            scope("http://example.com/scope2")
+            authorizeParameter("a", "a1")
+            authorizeParameter("a", "a2")
+            interceptAuthorizeUrl { parameters.append("custom", "value1") }
+        }
+        application { module(settings) }
+        val result = noRedirectsClient().get("/login")
+
+        assertEquals(HttpStatusCode.Found, result.status)
+        val location = assertNotNull(result.headers[HttpHeaders.Location])
+        val query = Url(location).parameters
+        assertEquals("clientId1", query[OAuth2RequestParameters.ClientId])
+        assertEquals("http://example.com/scope1 http://example.com/scope2", query[OAuth2RequestParameters.Scope])
+        assertEquals(listOf("a1", "a2"), query.getAll("a"))
+        assertEquals("value1", query["custom"])
+        assertEquals(mapOf("http://example.com/scope1" to "First scope"), settings.defaultScopeDescriptions)
+    }
+
+    @Test
+    fun `oauth2Settings rejects missing required values`() {
+        val missingSecret = assertFailsWith<IllegalArgumentException> {
+            oauth2Settings("provider") {
+                authorizeUrl = "https://login-server-com/authorize"
+                accessTokenUrl = "https://login-server-com/oauth/access_token"
+                clientId = "clientId1"
+            }
+        }
+        assertEquals("OAuth2 settings 'provider' require clientSecret", missingSecret.message)
+    }
+
+    @Test
+    fun `oauth2Settings maps token request encoding and client authentication`() {
+        fun settings(configure: OAuth2ServerSettingsConfig.() -> Unit) = oauth2Settings("provider") {
+            authorizeUrl = "https://login-server-com/authorize"
+            accessTokenUrl = "https://login-server-com/oauth/access_token"
+            clientId = "clientId1"
+            clientSecret = "clientSecret1"
+            configure()
+        }
+
+        val defaults = settings {}
+        assertEquals(HttpMethod.Post, defaults.requestMethod)
+        assertFalse(defaults.passParamsInURL)
+        assertFalse(defaults.accessTokenRequiresBasicAuth)
+
+        val postQueryWithBasic = settings {
+            tokenRequestEncoding = OAuth2TokenRequestEncoding.PostQuery
+            clientAuthentication = OAuth2ClientAuthentication.Basic
+        }
+        assertEquals(HttpMethod.Post, postQueryWithBasic.requestMethod)
+        assertTrue(postQueryWithBasic.passParamsInURL)
+        assertTrue(postQueryWithBasic.accessTokenRequiresBasicAuth)
+
+        val query = settings { tokenRequestEncoding = OAuth2TokenRequestEncoding.Query }
+        assertEquals(HttpMethod.Get, query.requestMethod)
+        assertFalse(query.passParamsInURL)
+    }
+
+    @Test
     fun testRedirectWithMultipleProviders() = testApplication {
         val testClient = testClient.await()
 
@@ -690,7 +756,7 @@ class OAuth2Test {
             client.get("/login?code=mow&state=wow").also {
                 // Usually 401 here means, that tests above failed.
                 assertEquals(it.status, HttpStatusCode.OK)
-                assertEquals(it.bodyAsText(), "We're in.")
+                assertEquals("We're in.", it.bodyAsText())
             }
         }
     }
