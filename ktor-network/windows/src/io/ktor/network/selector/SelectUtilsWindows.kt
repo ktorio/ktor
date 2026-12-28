@@ -10,6 +10,7 @@ import io.ktor.utils.io.*
 import io.ktor.utils.io.errors.*
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
+import kotlinx.io.IOException
 import platform.posix.*
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -149,28 +150,34 @@ internal actual class SelectorHelper {
             closeSet.add(event)
         }
 
-        watchSet.forEach { event ->
-            if (event.descriptor in closeSet) {
-                completed.add(event)
+        watchSet.groupBy { it.descriptor }.forEach { (descriptor, events) ->
+            if (descriptor in closeSet) {
+                for (event in events) {
+                    completed.add(event)
+                    event.fail(IOException("Selectable closed"))
+                }
                 return@forEach
             }
-            val wsaEvent = wsaEvents.getValue(event.descriptor)
+            val wsaEvent = wsaEvents.getValue(descriptor)
+            // WSAEnumNetworkEvents clears the socket's event record, so read it once per descriptor.
             val networkEvents = memScoped {
                 val networkEvents = alloc<WSANETWORKEVENTS>()
-                WSAEnumNetworkEvents(event.descriptor.convert(), wsaEvent, networkEvents.ptr).check()
+                WSAEnumNetworkEvents(descriptor.convert(), wsaEvent, networkEvents.ptr).check()
                 networkEvents.lNetworkEvents
             }
 
-            val set = descriptorSetByInterestKind(event)
+            for (event in events) {
+                val set = descriptorSetByInterestKind(event)
 
-            val isClosed = networkEvents and FD_CLOSE != 0
+                val isClosed = networkEvents and FD_CLOSE != 0
 
-            if (networkEvents and set == 0 && !isClosed) {
-                return@forEach
+                if (networkEvents and set == 0 && !isClosed) {
+                    continue
+                }
+
+                completed.add(event)
+                event.complete()
             }
-
-            completed.add(event)
-            event.complete()
         }
 
         // The wake-up signal was added as the last event, so wsaIndex should be 1 higher than
