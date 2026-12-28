@@ -22,7 +22,7 @@ class DoubleReceiveTest {
         repeat(3) {
             val channel = cache.read()
             val received = channel.readRemaining().readByteArray()
-            assertEquals(content.toList(), received.toList())
+            assertContentEquals(content, received)
         }
     }
 }

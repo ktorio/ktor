@@ -198,7 +198,7 @@ internal actual class SelectorHelper {
     }
 
     private fun closeDescriptor(descriptor: Int) {
-        close(descriptor)
+        closesocket(descriptor.convert())
         allWsaEvents.remove(descriptor)?.let { wsaEvent ->
             WSACloseEvent(wsaEvent)
         }

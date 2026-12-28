@@ -10,8 +10,6 @@ import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.network.selector.*
-import io.ktor.network.sockets.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.routing.*
@@ -20,9 +18,8 @@ import io.ktor.util.logging.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
 import kotlin.coroutines.*
+import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
-
-private val TEST_SELECTOR_MANAGER = SelectorManager()
 
 actual abstract class EngineTestBase<
     TEngine : ApplicationEngine,
@@ -38,10 +35,7 @@ actual constructor(
     @Retention
     protected actual annotation class Http2Only actual constructor()
 
-    protected actual var port: Int = aSocket(TEST_SELECTOR_MANAGER).tcp().bind().use {
-        val inetAddress = it.localAddress as? InetSocketAddress ?: error("Expected inet socket address")
-        inetAddress.port
-    }
+    protected actual var port: Int = 0
 
     protected actual var sslPort: Int = 0
     protected actual var server: EmbeddedServer<TEngine, TConfiguration>? = null
@@ -50,26 +44,31 @@ actual constructor(
     protected actual var enableSsl: Boolean = false
     protected actual var enableCertVerify: Boolean = false
 
+    @AfterTest
+    fun tearDownBase() {
+        try {
+            server?.stop(0L, 500L)
+        } finally {
+            testJob.cancel()
+        }
+    }
+
     protected actual suspend fun createAndStartServer(
         log: Logger?,
         parent: CoroutineContext,
         routingConfigurer: Route.() -> Unit
     ): EmbeddedServer<TEngine, TConfiguration> {
-        var lastFailures = emptyList<Throwable>()
-        for (attempt in 1..5) {
-            val server = createServer(log, parent) {
-                plugins(this, routingConfigurer)
-            }
-
-            lastFailures = startServer(server)
-            if (lastFailures.isEmpty()) {
-                return server
-            }
-
-            server.stop(1L, 1L)
+        val server = createServer(log, parent) {
+            plugins(this, routingConfigurer)
         }
 
-        error(lastFailures)
+        val failures = startServer(server)
+        if (failures.isNotEmpty()) {
+            server.stop(1L, 1L)
+            error(failures)
+        }
+
+        return server
     }
 
     protected open fun createServer(
@@ -77,7 +76,6 @@ actual constructor(
         parent: CoroutineContext = EmptyCoroutineContext,
         module: Application.() -> Unit
     ): EmbeddedServer<TEngine, TConfiguration> {
-        val _port = this.port
         val environment = applicationEnvironment {
             val delegate = KtorSimpleLogger("io.ktor.test")
             this.log = log ?: object : Logger by delegate {
@@ -98,7 +96,7 @@ actual constructor(
         }
 
         return embeddedServer(applicationEngineFactory, properties) {
-            connector { port = _port }
+            connector { port = 0 }
             shutdownGracePeriod = 1000
             shutdownTimeout = 1000
         }
@@ -108,17 +106,24 @@ actual constructor(
     protected actual suspend fun startServer(server: EmbeddedServer<TEngine, TConfiguration>): List<Throwable> {
         this.server = server
 
-        // we start it on the global scope because we don't want it to fail the whole test
-        // as far as we have retry loop on call side
+        // Isolate startup failures so they can be reported by the caller.
         val starting = GlobalScope.async {
             server.start(wait = false)
-            delay(500)
+            server.engine.resolvedConnectors()
         }
 
         return try {
             starting.join()
             @OptIn(ExperimentalCoroutinesApi::class)
-            starting.getCompletionExceptionOrNull()?.let { listOf(it) } ?: emptyList()
+            val failure = starting.getCompletionExceptionOrNull()
+            if (failure != null) {
+                listOf(failure)
+            } else {
+                @OptIn(ExperimentalCoroutinesApi::class)
+                val connectors = starting.getCompleted()
+                port = connectors.first().port
+                emptyList()
+            }
         } catch (t: Throwable) { // InterruptedException?
             starting.cancel()
             listOf(t)
