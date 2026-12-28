@@ -14,7 +14,6 @@ import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.util.*
-import kotlinx.io.IOException
 import java.time.*
 import java.util.*
 import javax.crypto.*
@@ -68,24 +67,24 @@ private suspend fun simpleOAuth1aStep1(
         header(HttpHeaders.Accept, ContentType.Any.toString())
     }
 
-    val body = response.bodyAsText()
-    try {
-        if (response.status != HttpStatusCode.OK) {
-            throw IOException("Bad response: $response")
-        }
-
-        val parameters = body.parseUrlEncodedParameters()
-        require(parameters[HttpAuthHeader.Parameters.OAuthCallbackConfirmed] == "true") {
-            "Response parameter oauth_callback_confirmed should be true"
-        }
-
-        return OAuthCallback.TokenPair(
-            parameters[HttpAuthHeader.Parameters.OAuthToken]!!,
-            parameters[HttpAuthHeader.Parameters.OAuthTokenSecret]!!
+    val requestTokenUrlPath = Url(baseUrl).encodedPath
+    if (response.status != HttpStatusCode.OK) {
+        throw OAuth1aRequestException(
+            "OAuth1a request token request to $requestTokenUrlPath failed with status ${response.status}"
         )
-    } catch (cause: Throwable) {
-        throw IOException("Failed to acquire request token due to $body", cause)
     }
+
+    val parameters = response.bodyAsText().parseOAuth1aResponse(requestTokenUrlPath)
+    if (parameters[HttpAuthHeader.Parameters.OAuthCallbackConfirmed] != "true") {
+        throw OAuth1aRequestException("OAuth1a server at $requestTokenUrlPath did not confirm the callback")
+    }
+    val token = parameters[HttpAuthHeader.Parameters.OAuthToken]
+        ?: throw OAuth1aRequestException("OAuth1a server at $requestTokenUrlPath did not provide a request token")
+    val tokenSecret = parameters[HttpAuthHeader.Parameters.OAuthTokenSecret]
+        ?: throw OAuth1aRequestException(
+            "OAuth1a server at $requestTokenUrlPath did not provide a request token secret"
+        )
+    return OAuthCallback.TokenPair(token, tokenSecret)
 }
 
 internal suspend fun ApplicationCall.redirectAuthenticateOAuth1a(
@@ -151,17 +150,22 @@ private suspend fun requestOAuth1aAccessToken(
         accessTokenInterceptor?.invoke(this)
     }.body<String>()
 
+    val parameters = body.parseOAuth1aResponse(Url(baseUrl).encodedPath)
+    return OAuthAccessTokenResponse.OAuth1a(
+        parameters[HttpAuthHeader.Parameters.OAuthToken] ?: throw OAuth1aException.MissingTokenException(),
+        parameters[HttpAuthHeader.Parameters.OAuthTokenSecret] ?: throw OAuth1aException.MissingTokenException(),
+        parameters
+    )
+}
+
+private fun String.parseOAuth1aResponse(urlPath: String): Parameters {
     try {
-        val parameters = body.parseUrlEncodedParameters()
-        return OAuthAccessTokenResponse.OAuth1a(
-            parameters[HttpAuthHeader.Parameters.OAuthToken] ?: throw OAuth1aException.MissingTokenException(),
-            parameters[HttpAuthHeader.Parameters.OAuthTokenSecret] ?: throw OAuth1aException.MissingTokenException(),
-            parameters
-        )
-    } catch (cause: OAuth1aException) {
-        throw cause
-    } catch (cause: Throwable) {
-        throw IOException("Failed to acquire request token due to $body", cause)
+        return parseUrlEncodedParameters()
+    } catch (cause: URLDecodeException) {
+        throw OAuth1aRequestException("OAuth1a server at $urlPath sent a malformed response", cause)
+    } catch (cause: IllegalArgumentException) {
+        // An unknown `_charset_` parameter in the response fails the charset lookup.
+        throw OAuth1aRequestException("OAuth1a server at $urlPath sent a malformed response", cause)
     }
 }
 
@@ -244,6 +248,11 @@ private fun parametersString(parameters: List<HeaderValueParam>): String =
     parameters.map { it.name.encodeURLParameter() to it.value.encodeURLParameter() }
         .sortedWith(compareBy<Pair<String, String>> { it.first }.then(compareBy { it.second }))
         .joinToString("&") { "${it.first}=${it.second}" }
+
+/**
+ * Thrown when an OAuth1a server rejects a request or answers with a response that can't be used.
+ */
+internal class OAuth1aRequestException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
  * An OAuth1a server error.
