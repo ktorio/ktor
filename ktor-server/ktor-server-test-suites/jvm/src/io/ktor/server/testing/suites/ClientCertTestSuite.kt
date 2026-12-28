@@ -29,7 +29,11 @@ abstract class ClientCertTestSuite<Engine : ApplicationEngine, Configuration : A
 ) {
     open fun sslConnectorBuilder(): EngineSSLConnectorBuilder = EngineSSLConnectorBuilder(
         keyAlias = "mykey",
-        keyStore = ca.generateCertificate(keyType = KeyType.Server),
+        keyStore = ca.generateCertificate(
+            keyType = KeyType.Server,
+            algorithm = TEST_CERTIFICATE_ALGORITHM,
+            keySizeInBits = TEST_CERTIFICATE_KEY_SIZE
+        ),
         keyStorePassword = { "changeit".toCharArray() },
         privateKeyPassword = { "changeit".toCharArray() },
     ).apply {
@@ -38,14 +42,26 @@ abstract class ClientCertTestSuite<Engine : ApplicationEngine, Configuration : A
     }
 
     companion object {
-        val ca = generateCertificate(keyType = KeyType.CA)
+        // Avoid SHA-1 and 1024-bit keys, which are rejected by current JDK TLS security policies.
+        private const val TEST_CERTIFICATE_ALGORITHM = "SHA256withRSA"
+        private const val TEST_CERTIFICATE_KEY_SIZE = 2048
+
+        val ca = generateCertificate(
+            keyType = KeyType.CA,
+            algorithm = TEST_CERTIFICATE_ALGORITHM,
+            keySizeInBits = TEST_CERTIFICATE_KEY_SIZE
+        )
     }
 
     @RetryableTest(2)
     @CoroutinesTimeout(60 * 1000, cancelOnTimeout = true)
     @Test
     open fun `Server requesting Client Certificate from CIO Client`() {
-        val clientKeys = ca.generateCertificate(keyType = KeyType.Client)
+        val clientKeys = ca.generateCertificate(
+            keyType = KeyType.Client,
+            algorithm = TEST_CERTIFICATE_ALGORITHM,
+            keySizeInBits = TEST_CERTIFICATE_KEY_SIZE
+        )
 
         val client = HttpClient(CIO) {
             engine {
