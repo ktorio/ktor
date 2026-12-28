@@ -30,7 +30,7 @@ repositories {
     }
 }
 
-val ktor_version = "3.0.0-eap-852"
+val ktor_version = "3.0.0-rc-1"
 
 dependencies {
     val kotlinVersion = libs.versions.kotlin.version.get()
