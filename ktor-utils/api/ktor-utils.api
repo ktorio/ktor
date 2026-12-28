@@ -643,6 +643,7 @@ public final class io/ktor/util/date/DateKt {
 
 public final class io/ktor/util/date/GMTDate : java/lang/Comparable {
 	public static final field Companion Lio/ktor/util/date/GMTDate$Companion;
+	public fun <init> (IIILio/ktor/util/date/WeekDay;IILio/ktor/util/date/Month;IJ)V
 	public fun compareTo (Lio/ktor/util/date/GMTDate;)I
 	public synthetic fun compareTo (Ljava/lang/Object;)I
 	public final fun component1 ()I
