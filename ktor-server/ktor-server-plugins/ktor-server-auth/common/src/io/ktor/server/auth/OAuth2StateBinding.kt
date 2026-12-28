@@ -4,6 +4,7 @@
 
 package io.ktor.server.auth
 
+import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.sessions.*
 import io.ktor.utils.io.*
@@ -67,7 +68,8 @@ public interface OAuth2StateBinding {
     }
 }
 
-internal fun oauth2StateCookieName(settingsName: String): String = "KTOR_OAUTH_STATE_${settingsName.uppercase()}"
+internal fun oauth2StateCookieName(settingsName: String): String =
+    "KTOR_OAUTH_STATE_${settingsName.uppercase()}".assertCookieName()
 
 private fun isEqualInConstantTime(expected: String, actual: String): Boolean {
     if (expected.length != actual.length) return false

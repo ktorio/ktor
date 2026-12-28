@@ -354,6 +354,7 @@ public final class io/ktor/http/CookieEncoding : java/lang/Enum {
 }
 
 public final class io/ktor/http/CookieKt {
+	public static final fun assertCookieName (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun decodeCookieValue (Ljava/lang/String;Lio/ktor/http/CookieEncoding;)Ljava/lang/String;
 	public static final fun encodeCookieValue (Ljava/lang/String;Lio/ktor/http/CookieEncoding;)Ljava/lang/String;
 	public static final fun parseClientCookies (Ljava/lang/String;Z)Ljava/util/List;

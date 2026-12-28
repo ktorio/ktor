@@ -277,7 +277,11 @@ public fun decodeCookieValue(encodedValue: String, encoding: CookieEncoding): St
     CookieEncoding.BASE64_ENCODING -> Base64.decode(encodedValue).decodeToString()
 }
 
-private fun String.assertCookieName() = when {
+/**
+ * Returns this string if it can be used as a cookie name or throws IllegalArgumentException.
+ */
+@InternalAPI
+public fun String.assertCookieName(): String = when {
     any { it.shouldEscapeInCookies() } -> throw IllegalArgumentException("Cookie name is not valid: $this")
     else -> this
 }
