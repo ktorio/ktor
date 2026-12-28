@@ -148,13 +148,14 @@ public class ByteChannel(public val autoFlush: Boolean = false) : ByteReadChanne
 
     @OptIn(InternalAPI::class)
     private suspend fun sleepForWrite() {
-        while (flushBufferSize >= CHANNEL_MAX_SIZE) {
+        while (flushBufferSize >= CHANNEL_MAX_SIZE && _closedCause.value == null) {
             suspendCancellableCoroutine {
 //                writeContinuation.init(it.intercepted())
-                trySuspendSlot(it) { flushBufferSize >= CHANNEL_MAX_SIZE }
+                trySuspendSlot(it) { flushBufferSize >= CHANNEL_MAX_SIZE && _closedCause.value == null }
 //                writeContinuation.getOrThrow()
             }
         }
+        rethrowCloseCauseIfNeeded()
     }
 
     /**

@@ -122,6 +122,23 @@ class ByteChannelTest {
         assertTrue(writerThrows)
     }
 
+    @OptIn(InternalAPI::class)
+    @Test
+    fun testCloseFullChannelResumesWriter() = testSuspend {
+        val channel = ByteChannel()
+        val writer = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            channel.writeFully(ByteArray(CHANNEL_MAX_SIZE))
+        }
+        assertFalse(writer.isCompleted)
+
+        try {
+            channel.close()
+            withTimeout(1_000) { writer.await() }
+        } finally {
+            writer.cancelAndJoin()
+        }
+    }
+
     @Test
     fun testIsCloseForReadAfterCancel() = testSuspend {
         val packet = buildPacket {
