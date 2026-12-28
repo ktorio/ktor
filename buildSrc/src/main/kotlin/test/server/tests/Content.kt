@@ -79,7 +79,7 @@ internal fun Application.contentTestServer() {
             }
             post("/upload") {
                 val response = StringBuilder()
-                call.receiveMultipart().forEachPart { part ->
+                call.receiveMultipart(formFieldLimit = 1024L * 1024).forEachPart { part ->
                     check(part.contentDisposition?.disposition == "form-data")
                     response.append(part.makeString())
                     part.dispose()

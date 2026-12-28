@@ -19,7 +19,7 @@ internal fun Application.multiPartFormDataTest() {
     routing {
         route("multipart") {
             post {
-                call.receiveMultipart().forEachPart {
+                call.receiveMultipart(formFieldLimit = TEST_FILE_SIZE.toLong()).forEachPart {
                     try {
                         if (it is PartData.FileItem) {
                             val array = ByteArray(TEST_FILE_SIZE)
