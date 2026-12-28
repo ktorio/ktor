@@ -9,11 +9,14 @@ import io.ktor.util.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.io.EOFException
+import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertIs
 import kotlin.time.Duration.Companion.seconds
 
 class EncodersJvmTest {
@@ -64,16 +67,20 @@ class EncodersJvmTest {
         assertGzipDecoded("all fields", flags = 0x1e, extraField + nameField + commentField + headerCrc)
     }
 
+    @OptIn(InternalAPI::class)
     @Test
     fun `gzip header with unterminated file name fails`() = runTest {
         val header = gzipWithOptionalFields(flags = 0x08, fields = byteArrayOf()).copyOf(10)
         val truncated = header + "hello".encodeToByteArray()
+        // The channel wraps any failure into ClosedByteChannelException, so check the root cause
         val truncatedFailure = assertFails { GZip.decodeBytes(truncated) }
         assertEquals("Not enough data available", truncatedFailure.message)
+        assertIs<EOFException>(truncatedFailure.rootCause)
 
         val tooLong = gzipWithOptionalFields(flags = 0x08, fields = ByteArray(100_000) { 1 } + 0)
         val tooLongFailure = assertFails { GZip.decodeBytes(tooLong) }
         assertEquals("Gzip file name is longer than 65535 bytes", tooLongFailure.message)
+        assertIs<IOException>(tooLongFailure.rootCause)
     }
 
     private suspend fun assertGzipDecoded(description: String, flags: Int, fields: ByteArray) {

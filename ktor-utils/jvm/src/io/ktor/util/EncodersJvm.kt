@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.io.EOFException
+import kotlinx.io.IOException
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
 import java.util.zip.Checksum
@@ -174,7 +175,7 @@ private suspend fun ByteReadChannel.discardZeroTerminated(fieldName: String) {
     repeat(GZIP_MAX_HEADER_STRING_SIZE) {
         if (readByte() == 0.toByte()) return
     }
-    error("Gzip $fieldName is longer than $GZIP_MAX_HEADER_STRING_SIZE bytes")
+    throw IOException("Gzip $fieldName is longer than $GZIP_MAX_HEADER_STRING_SIZE bytes")
 }
 
 private suspend fun Inflater.inflateTo(channel: ByteWriteChannel, buffer: ByteBuffer, checksum: Checksum): Int {
