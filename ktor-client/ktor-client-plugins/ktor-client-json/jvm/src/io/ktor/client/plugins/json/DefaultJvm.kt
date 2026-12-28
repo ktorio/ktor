@@ -20,5 +20,5 @@ public actual fun defaultSerializer(): JsonSerializer {
         )
     }
 
-    return serializers.maxByOrNull { it::javaClass.name }!!
+    return serializers.maxByOrNull { it.javaClass.name }!!
 }
