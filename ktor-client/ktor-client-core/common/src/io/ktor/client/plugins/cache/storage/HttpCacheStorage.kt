@@ -299,7 +299,9 @@ private fun Headers.filterExcluded(excluded: List<String>): Headers = Headers.bu
 
 internal fun Headers.merge(other: Headers): Headers = Headers.build {
     appendAll(this@merge)
-    val excluded = other.excludedNamesForCacheStorage() + HttpHeaders.ContentLength
+    // Content-Length and Content-Encoding must match the stored body, which 304 doesn't change.
+    // The body could be decoded before it was stored (RFC 9111, section 3.2).
+    val excluded = other.excludedNamesForCacheStorage() + HttpHeaders.ContentLength + HttpHeaders.ContentEncoding
     for ((name, values) in other.entries()) {
         if (excluded.containsIgnoreCase(name)) continue
         remove(name)

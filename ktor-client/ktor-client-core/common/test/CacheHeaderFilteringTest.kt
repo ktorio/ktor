@@ -65,6 +65,24 @@ class CacheHeaderFilteringTest {
     }
 
     @Test
+    fun mergeDoesNotAddContentEncodingFrom304ToDecodedResponse() {
+        val stored = headersOf(HttpHeaders.ETag, "\"v1\"")
+        val notModified = headersOf(HttpHeaders.ContentEncoding, "gzip")
+
+        val merged = stored.merge(notModified)
+
+        assertNull(merged[HttpHeaders.ContentEncoding])
+    }
+
+    @Test
+    fun mergePreservesStoredContentEncoding() {
+        val stored = headersOf(HttpHeaders.ContentEncoding, "gzip")
+
+        assertEquals("gzip", stored.merge(headersOf())[HttpHeaders.ContentEncoding])
+        assertEquals("gzip", stored.merge(headersOf(HttpHeaders.ContentEncoding, "br"))[HttpHeaders.ContentEncoding])
+    }
+
+    @Test
     fun mergeExcludesConnectionListedFieldNames() {
         val stored = headersOf("X-Custom" to listOf("original"))
         val notModified = headersOf(

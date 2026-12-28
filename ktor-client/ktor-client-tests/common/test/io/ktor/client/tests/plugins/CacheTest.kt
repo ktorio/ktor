@@ -13,6 +13,7 @@ import io.ktor.client.statement.*
 import io.ktor.client.test.base.*
 import io.ktor.client.utils.*
 import io.ktor.http.*
+import kotlin.random.*
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -55,6 +56,29 @@ class CacheTest : ClientLoader() {
             assertEquals(HttpStatusCode.OK, first.status)
             assertEquals(HttpStatusCode.OK, second.status)
             assertEquals(first.body<String>(), second.body<String>())
+        }
+    }
+
+    // Depending on the engine, the stored body is either decoded or still encoded.
+    @Test
+    fun `304 does not change content encoding of cached response`() = clientTests {
+        val cache = CacheTestFixtures.modern()
+        config { install(cache) }
+        test { client ->
+            // Unique URL, so a browser can't reply from its own cache when the test is retried
+            val url = Url("$TEST_SERVER/cache/gzip-etag-304?id=${Random.nextInt()}")
+
+            val original = client.get(url)
+            val revalidated = client.get(url)
+            val cached = client.get(url)
+            val encoding = original.headers[HttpHeaders.ContentEncoding]
+
+            assertEquals("max-age=0", original.headers[HttpHeaders.CacheControl])
+            for (response in listOf(revalidated, cached)) {
+                assertEquals("max-age=60", response.headers[HttpHeaders.CacheControl])
+                assertEquals(encoding, response.headers[HttpHeaders.ContentEncoding])
+                assertContentEquals(original.body<ByteArray>(), response.body<ByteArray>())
+            }
         }
     }
 
