@@ -24,6 +24,7 @@ import java.io.EOFException
 import java.io.File
 import java.net.ConnectException
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
@@ -159,8 +160,11 @@ class ConnectErrorsTest {
 
             ServerSocket(serverSocket.localPort).use { server ->
                 val thread = thread {
+                    // Read the request before closing: close() with unread input sends RST instead of FIN, and
+                    // the client can lose the response
                     val prematureDisconnect = {
                         server.accept().use { socket ->
+                            socket.readRequestHead()
                             socket.getOutputStream().use { out ->
                                 out.write(validResponse.toByteArray(), 0, validResponse.length - 10)
                             }
@@ -168,6 +172,7 @@ class ConnectErrorsTest {
                     }
                     val respondCorrectly = {
                         server.accept().use { socket ->
+                            socket.readRequestHead()
                             socket.getOutputStream().use { out ->
                                 out.write(validResponse.toByteArray())
                             }
@@ -324,6 +329,11 @@ class ConnectErrorsTest {
                 server.stop(0, 0, TimeUnit.MILLISECONDS)
             }
         }
+    }
+
+    private fun Socket.readRequestHead() {
+        val reader = getInputStream().bufferedReader()
+        while (!reader.readLine().isNullOrEmpty()) continue
     }
 
     companion object {
