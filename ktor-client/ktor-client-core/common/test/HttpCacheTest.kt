@@ -281,6 +281,36 @@ class HttpCacheTest {
             client.close()
         }
 
+    /**
+     * RFC 9111 §4.2.3: an Age header larger than max-age means the response was already
+     * stale when it arrived (e.g. served by an upstream cache), so it must not be served
+     * from the local cache on the next request.
+     */
+    @Test
+    fun responseOlderThanMaxAgeIsNotServedFromCache() = runTest {
+        var serverRequests = 0
+        val client = HttpClient(
+            MockEngine {
+                serverRequests++
+                respond(
+                    "ok",
+                    headers = headersOf(
+                        HttpHeaders.CacheControl to listOf("max-age=100"),
+                        HttpHeaders.Age to listOf("110")
+                    )
+                )
+            }
+        ) {
+            install(HttpCache)
+        }
+
+        client.get("http://localhost/")
+        client.get("http://localhost/")
+
+        assertEquals(2, serverRequests, "Age: 110 exceeds max-age=100, so the cached response is already stale")
+        client.close()
+    }
+
     private fun testApplication(block: suspend ApplicationTestBuilder.() -> Unit): TestResult {
         return if (!PlatformUtils.IS_BROWSER) {
             testApplication(EmptyCoroutineContext, block)
