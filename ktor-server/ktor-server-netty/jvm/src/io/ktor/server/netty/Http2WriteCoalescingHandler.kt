@@ -15,12 +15,17 @@ import io.netty.util.concurrent.PromiseNotifier
  * Gathers small outbound buffers (HTTP/2 frame headers and payloads) into one pooled I/O buffer
  * before they reach the TLS handler, so it never has to merge a composite buffer into a heap array.
  * Must be placed between the SSL handler and the HTTP/2 codec.
+ *
+ * Flushes are only forwarded when something was written since the previous flush: the HTTP/2 codec flushes
+ * on every read completion, and an empty flush still makes the SSL handler allocate a promise and wrap.
  */
 internal class Http2WriteCoalescingHandler(private val capacity: Int = READ_CHUNK_SIZE) : ChannelDuplexHandler() {
     private var pending: ByteBuf? = null
     private val promises = ArrayList<ChannelPromise>()
+    private var needsFlush = false
 
     override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
+        needsFlush = true
         if (msg !is ByteBuf || msg.readableBytes() >= capacity) {
             flushPending(ctx)
             ctx.write(msg, promise)
@@ -43,6 +48,8 @@ internal class Http2WriteCoalescingHandler(private val capacity: Int = READ_CHUN
     }
 
     override fun flush(ctx: ChannelHandlerContext) {
+        if (!needsFlush) return
+        needsFlush = false
         flushPending(ctx)
         ctx.flush()
     }
