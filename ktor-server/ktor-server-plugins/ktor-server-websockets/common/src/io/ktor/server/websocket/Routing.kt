@@ -1,6 +1,9 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
+
+@file:kotlin.jvm.JvmMultifileClass
+@file:kotlin.jvm.JvmName("RoutingKt")
 
 package io.ktor.server.websocket
 
@@ -10,10 +13,12 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.util.cio.*
+import io.ktor.util.logging.*
 import io.ktor.utils.io.*
 import io.ktor.websocket.*
-import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 
 /**
  * Binds RAW WebSocket at the current route + [path] optionally checking the for WebSocket [protocol] (ignored if `null`)
@@ -26,13 +31,15 @@ import kotlinx.coroutines.CancellationException
  * When a WebSocket session is created, a [handler] lambda will be called with WebSocket session instance on receiver.
  * Once [handler] function returns, the WebSocket connection will be terminated immediately. For RAW WebSockets
  * it is important to perform close sequence properly.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.webSocketRaw)
  */
 public fun Route.webSocketRaw(
     path: String,
     protocol: String? = null,
     handler: suspend WebSocketServerSession.() -> Unit
-) {
-    webSocketRaw(path, protocol, negotiateExtensions = false, handler)
+): Route {
+    return webSocketRaw(path, protocol, negotiateExtensions = false, handler)
 }
 
 /**
@@ -47,6 +54,8 @@ public fun Route.webSocketRaw(
  * Once [handler] function returns, the WebSocket connection will be terminated immediately. For RAW WebSockets
  * it is important to perform close sequence properly.
  *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.webSocketRaw)
+ *
  * @param negotiateExtensions indicates if the server should negotiate installed WebSocket extensions.
  */
 public fun Route.webSocketRaw(
@@ -54,10 +63,10 @@ public fun Route.webSocketRaw(
     protocol: String? = null,
     negotiateExtensions: Boolean = false,
     handler: suspend WebSocketServerSession.() -> Unit
-) {
+): Route {
     plugin(WebSockets) // early require
 
-    route(path, HttpMethod.Get) {
+    return route(path, HttpMethod.Get) {
         webSocketRaw(protocol, negotiateExtensions, handler)
     }
 }
@@ -73,9 +82,11 @@ public fun Route.webSocketRaw(
  * When a WebSocket session is created, a [handler] lambda will be called with WebSocket session instance on receiver.
  * Once [handler] function returns, the WebSocket connection will be terminated immediately. For RAW WebSocket
  * it is important to perform close sequence properly.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.webSocketRaw)
  */
-public fun Route.webSocketRaw(protocol: String? = null, handler: suspend WebSocketServerSession.() -> Unit) {
-    webSocketRaw(protocol, negotiateExtensions = false, handler)
+public fun Route.webSocketRaw(protocol: String? = null, handler: suspend WebSocketServerSession.() -> Unit): Route {
+    return webSocketRaw(protocol, negotiateExtensions = false, handler)
 }
 
 /**
@@ -90,16 +101,18 @@ public fun Route.webSocketRaw(protocol: String? = null, handler: suspend WebSock
  * Once [handler] function returns, the WebSocket connection will be terminated immediately. For RAW WebSocket
  * it is important to perform close sequence properly.
  *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.webSocketRaw)
+ *
  * @param negotiateExtensions indicates if the server should negotiate installed WebSocket extensions.
  */
 public fun Route.webSocketRaw(
     protocol: String? = null,
     negotiateExtensions: Boolean = false,
     handler: suspend WebSocketServerSession.() -> Unit
-) {
+): Route {
     plugin(WebSockets) // early require
 
-    header(HttpHeaders.Connection, "Upgrade") {
+    return header(HttpHeaders.Connection, "Upgrade") {
         header(HttpHeaders.Upgrade, "websocket") {
             webSocketProtocol(protocol) {
                 handle {
@@ -123,12 +136,14 @@ public fun Route.webSocketRaw(
  * Once [handler] function returns, the websocket termination sequence will be scheduled, so you shouldn't use
  * [DefaultWebSocketSession] anymore. However, WebSocket could live for a while until close sequence completed or
  * a timeout exceeds.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.webSocket)
  */
 public fun Route.webSocket(
     protocol: String? = null,
     handler: suspend DefaultWebSocketServerSession.() -> Unit
-) {
-    webSocketRaw(protocol, negotiateExtensions = true) {
+): Route {
+    return webSocketRaw(protocol, negotiateExtensions = true) {
         proceedWebSocket(handler)
     }
 }
@@ -144,13 +159,15 @@ public fun Route.webSocket(
  * Once [handler] function returns, the WebSocket termination sequence will be scheduled so you shouldn't use
  * [DefaultWebSocketSession] anymore. However, WebSocket could live for a while until close sequence completed or
  * a timeout exceeds.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.webSocket)
  */
 public fun Route.webSocket(
     path: String,
     protocol: String? = null,
     handler: suspend DefaultWebSocketServerSession.() -> Unit
-) {
-    webSocketRaw(path, protocol, negotiateExtensions = true) {
+): Route {
+    return webSocketRaw(path, protocol, negotiateExtensions = true) {
         proceedWebSocket(handler)
     }
 }
@@ -181,7 +198,8 @@ private suspend fun WebSocketServerSession.proceedWebSocket(handler: suspend Def
     val session = DefaultWebSocketSession(
         this,
         webSockets.pingIntervalMillis,
-        webSockets.timeoutMillis
+        webSockets.timeoutMillis,
+        webSockets.channelsConfig,
     ).apply {
         val extensions = call.attributes[WebSockets.EXTENSIONS_KEY]
         start(extensions)
@@ -200,7 +218,7 @@ private suspend fun DefaultWebSocketSession.handleServerSession(
     handler: suspend DefaultWebSocketServerSession.() -> Unit
 ) {
     try {
-        LOGGER.trace("Starting websocket session for ${call.request.uri}")
+        LOGGER.trace { "Starting websocket session for ${call.request.uri}" }
         val serverSession = toServerSession(call)
         handler(serverSession)
         close()
@@ -218,7 +236,7 @@ private suspend fun DefaultWebSocketSession.handleServerSession(
 private class WebSocketProtocolsSelector(
     val requiredProtocol: String
 ) : RouteSelector() {
-    override fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
         val protocols = context.call.request.headers[HttpHeaders.SecWebSocketProtocol]
         if (protocols == null) {
             LOGGER.trace("Skipping WebSocket plugin because no Sec-WebSocket-Protocol header provided.")
@@ -229,10 +247,10 @@ private class WebSocketProtocolsSelector(
             return RouteSelectorEvaluation.Constant
         }
 
-        LOGGER.trace(
+        LOGGER.trace {
             "Skipping WebSocket plugin because no Sec-WebSocket-Protocol " +
                 "header $protocols is not matching $requiredProtocol."
-        )
+        }
         return RouteSelectorEvaluation.FailedParameter
     }
 }

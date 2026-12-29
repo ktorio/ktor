@@ -12,7 +12,6 @@ import io.ktor.server.request.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import java.io.*
-import java.lang.reflect.*
 import kotlin.concurrent.*
 import kotlin.coroutines.*
 import kotlin.test.*
@@ -67,6 +66,8 @@ class ReceiveBlockingPrimitiveTest {
             }
         }
     ) {
+        private val callJob = Job()
+
         init {
             application.receivePipeline.installDefaultTransformations()
         }
@@ -128,17 +129,11 @@ class ReceiveBlockingPrimitiveTest {
         override val response: BaseApplicationResponse
             get() = error("Shouldn't be invoked")
 
+        override val coroutineContext: CoroutineContext = callJob
+
         fun close() {
+            callJob.cancel()
             application.dispose()
         }
-    }
-
-    private val prohibitParkingFunction: Method? by lazy {
-        Class.forName("io.ktor.utils.io.jvm.javaio.PollersKt")
-            .getMethod("prohibitParking")
-    }
-
-    private fun markParkingProhibited() {
-        prohibitParkingFunction?.invoke(null)
     }
 }

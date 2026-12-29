@@ -1,17 +1,17 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.tests.auth.ldap
 
-import org.apache.directory.api.ldap.codec.api.LdapApiService
-import org.apache.directory.api.util.*
-import org.apache.directory.server.annotations.*
-import org.apache.directory.server.core.api.*
-import org.apache.directory.server.core.factory.*
-import org.apache.directory.server.core.integ.*
-import org.apache.directory.server.factory.*
-import org.apache.directory.server.ldap.*
+import org.apache.directory.api.util.FileUtils
+import org.apache.directory.server.annotations.CreateLdapServer
+import org.apache.directory.server.annotations.CreateTransport
+import org.apache.directory.server.core.api.DirectoryService
+import org.apache.directory.server.core.factory.DefaultDirectoryServiceFactory
+import org.apache.directory.server.core.integ.IntegrationUtils
+import org.apache.directory.server.factory.ServerAnnotationProcessor
+import org.apache.directory.server.ldap.LdapServer
 import org.junit.jupiter.api.extension.*
 
 @Target(AnnotationTarget.CLASS)
@@ -24,7 +24,7 @@ annotation class LDAPServerExtensionTest
  * This is an adaption of the LDAP functionality found in
  * `org.apache.directory.server.core.integ.FrameworkRunner` for JUnit5.
  */
-@CreateLdapServer(transports = [ CreateTransport(protocol = "LDAP") ])
+@CreateLdapServer(transports = [CreateTransport(protocol = "LDAP")])
 class LDAPServerExtension : BeforeAllCallback, AfterAllCallback, ParameterResolver {
 
     private var directoryService: DirectoryService? = null
@@ -38,6 +38,7 @@ class LDAPServerExtension : BeforeAllCallback, AfterAllCallback, ParameterResolv
 
         directoryService = dsServiceFactory.directoryService
         ldapServer = ServerAnnotationProcessor.instantiateLdapServer(createServer, directoryService)
+        checkNotNull(ldapServer).start()
 
         // notice: it is just a test: never keep user password but message digest or hash with salt
         IntegrationUtils.apply(
@@ -61,14 +62,12 @@ class LDAPServerExtension : BeforeAllCallback, AfterAllCallback, ParameterResolv
 
     override fun supportsParameter(parameterContext: ParameterContext?, extensionContext: ExtensionContext?): Boolean {
         val param = parameterContext?.parameter ?: return false
-        return param.type == Int::class.java ||
-            param.type == LdapApiService::class.java
+        return param.type == Int::class.java
     }
 
     override fun resolveParameter(parameterContext: ParameterContext?, extensionContext: ExtensionContext?): Any =
         when (parameterContext?.parameter?.type) {
             Int::class.java -> ldapServer!!.port
-            LdapApiService::class.java -> directoryService!!.ldapCodecService
             else -> throw IllegalArgumentException("Unexpected parameter: ${parameterContext?.parameter}")
         }
 }

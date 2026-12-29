@@ -7,14 +7,18 @@ package io.ktor.server.test.base
 import io.ktor.http.*
 import io.ktor.http.cio.*
 import io.ktor.utils.io.core.*
-import java.net.*
-import java.nio.*
+import java.net.InetSocketAddress
+import java.net.URL
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.channels.*
-import java.nio.channels.spi.*
-import java.util.concurrent.*
-import java.util.concurrent.atomic.*
-import kotlin.concurrent.*
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
+import java.nio.channels.SocketChannel
+import java.nio.channels.spi.SelectorProvider
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.thread
 import kotlin.io.use
 import kotlin.text.toByteArray
 
@@ -65,7 +69,7 @@ class HighLoadHttpGenerator(
     private val request = RequestResponseBuilder().apply(builder).build()
 
     private val requestByteBuffer = ByteBuffer.allocateDirect(request.remaining.toInt())!!.apply {
-        request.copy().readFully(this)
+        request.peek().readFully(this)
         clear()
     }
 
@@ -165,14 +169,17 @@ class HighLoadHttpGenerator(
                         remaining = 0
                         true
                     }
+
                     hp -> {
                         current.clear()
                         doWrite()
                     }
+
                     --remaining > 0 -> {
                         current.clear()
                         doWrite()
                     }
+
                     else -> true
                 }
             }

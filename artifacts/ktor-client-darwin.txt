@@ -1,0 +1,14 @@
+io.ktor:ktor-client-darwin-iosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-iossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-iosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-macosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-macosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-tvosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-tvossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-tvosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-watchosarm32/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-watchosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-watchosdevicearm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-watchossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin-watchosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-darwin/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

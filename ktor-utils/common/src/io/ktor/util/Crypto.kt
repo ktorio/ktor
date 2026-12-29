@@ -16,9 +16,17 @@ private val digits = "0123456789abcdef".toCharArray()
 
 internal const val NONCE_SIZE_IN_BYTES = 16
 
+internal const val NONCE_SIZE_IN_CHARS = NONCE_SIZE_IN_BYTES * 2
+
 /**
  * Encode [bytes] as a HEX string with no spaces, newlines and `0x` prefixes.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.hex)
  */
+@Deprecated(
+    "prefer kotlin.text.toHexString",
+    replaceWith = ReplaceWith("bytes.toHexString()", imports = ["kotlin.text.toHexString"]),
+)
 public fun hex(bytes: ByteArray): String {
     val result = CharArray(bytes.size * 2)
     var resultIndex = 0
@@ -35,7 +43,13 @@ public fun hex(bytes: ByteArray): String {
 
 /**
  * Decode bytes from HEX string. It should be no spaces and `0x` prefixes.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.hex)
  */
+@Deprecated(
+    "prefer kotlin.text.hexToByteArray",
+    replaceWith = ReplaceWith("s.hexToByteArray()", imports = ["kotlin.text.hexToByteArray"]),
+)
 public fun hex(s: String): ByteArray {
     val result = ByteArray(s.length / 2)
     for (idx in result.indices) {
@@ -49,52 +63,99 @@ public fun hex(s: String): ByteArray {
 }
 
 /**
- * Generates a nonce string. Could block if the system's entropy source is empty
+ * Generates a nonce string 32 characters long. Could block if the system's entropy source is empty
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.generateNonce)
  */
-public expect fun generateNonce(): String
+@Deprecated(
+    "Use generateNonceBlocking in blocking contexts and generateNonceSuspend in non-blocking contexts",
+    replaceWith = ReplaceWith("generateNonceBlocking()")
+)
+public fun generateNonce(): String = generateNonceBlocking(NONCE_SIZE_IN_CHARS)
+
+/**
+ * Generates a nonce string [length] characters long. Could suspend if the system's entropy source is empty.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.generateNonceSuspend)
+ */
+public expect suspend fun generateNonceSuspend(length: Int = NONCE_SIZE_IN_CHARS): String
+
+/**
+ * Generates a nonce string [length] characters long. Could block if the system's entropy source is empty.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.generateNonceBlocking)
+ */
+public expect fun generateNonceBlocking(length: Int = NONCE_SIZE_IN_CHARS): String
 
 /**
  * Generates a nonce bytes of [size]. Could block if the system's entropy source is empty
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.generateNonce)
  */
+@Deprecated(
+    "Use generateNonceBlocking in blocking contexts and generateNonceSuspend in non-blocking contexts",
+    replaceWith = ReplaceWith("generateNonceBlocking(size).toByteArray()", "io.ktor.utils.io.core.toByteArray")
+)
 public fun generateNonce(size: Int): ByteArray = buildPacket {
     while (this.size < size) {
-        writeText(generateNonce())
+        writeText(generateNonceBlocking())
     }
 }.readByteArray(size)
 
 /**
  * Compute SHA-1 hash for the specified [bytes]
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.sha1)
  */
 public expect fun sha1(bytes: ByteArray): ByteArray
 
 /**
+ * Compute SHA-256 hash for the specified [bytes]
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.sha256)
+ */
+public expect fun sha256(bytes: ByteArray): ByteArray
+
+/**
  * Create [Digest] from specified hash [name].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.Digest)
  */
 @Suppress("FunctionName")
 public expect fun Digest(name: String): Digest
 
 /**
  * Stateful digest class specified to calculate digest.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.Digest)
  */
 public interface Digest {
     /**
      * Add [bytes] to digest value.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.Digest.plusAssign)
      */
     public operator fun plusAssign(bytes: ByteArray)
 
     /**
      * Reset [Digest] state.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.Digest.reset)
      */
     public fun reset()
 
     /**
      * Calculate digest bytes.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.Digest.build)
      */
     public suspend fun build(): ByteArray
 }
 
 /**
  * Calculate digest from current state and specified [bytes].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.build)
  */
 @InternalAPI
 public suspend fun Digest.build(bytes: ByteArray): ByteArray {
@@ -104,6 +165,8 @@ public suspend fun Digest.build(bytes: ByteArray): ByteArray {
 
 /**
  * Calculate digest from current state and specified [string].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.build)
  */
 @InternalAPI
 public suspend fun Digest.build(string: String, charset: Charset = Charsets.UTF_8): ByteArray {

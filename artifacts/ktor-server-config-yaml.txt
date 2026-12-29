@@ -1,0 +1,17 @@
+io.ktor:ktor-server-config-yaml-iosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-iossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-iosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-config-yaml-linuxarm64/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-config-yaml-linuxx64/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-config-yaml-macosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-macosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-mingwx64/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-config-yaml-tvosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-tvossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-tvosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-watchosarm32/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-watchosarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-watchossimulatorarm64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml-watchosx64/.klib,.module,.pom,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-server-config-yaml/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

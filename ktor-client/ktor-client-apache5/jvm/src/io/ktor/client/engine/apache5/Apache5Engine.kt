@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2022 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.engine.apache5
@@ -9,19 +9,21 @@ import io.ktor.client.plugins.*
 import io.ktor.client.plugins.sse.*
 import io.ktor.client.request.*
 import io.ktor.utils.io.*
-import kotlinx.coroutines.*
-import org.apache.hc.client5.http.config.*
-import org.apache.hc.client5.http.impl.async.*
-import org.apache.hc.client5.http.impl.nio.*
-import org.apache.hc.client5.http.ssl.*
-import org.apache.hc.core5.http.*
-import org.apache.hc.core5.http.ssl.*
-import org.apache.hc.core5.io.*
-import org.apache.hc.core5.reactor.*
-import org.apache.hc.core5.ssl.*
-import org.apache.hc.core5.util.*
-import java.net.*
-import java.util.concurrent.*
+import kotlinx.coroutines.Job
+import org.apache.hc.client5.http.config.ConnectionConfig
+import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient
+import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder
+import org.apache.hc.client5.http.impl.async.HttpAsyncClients
+import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder
+import org.apache.hc.client5.http.ssl.ClientTlsStrategyBuilder
+import org.apache.hc.core5.http.HttpHost
+import org.apache.hc.core5.http.ssl.TLS
+import org.apache.hc.core5.io.CloseMode
+import org.apache.hc.core5.reactor.IOReactorConfig
+import org.apache.hc.core5.ssl.SSLContexts
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
 
 private const val MAX_CONNECTIONS_COUNT = 1000
 private const val IO_THREAD_COUNT_DEFAULT = 4
@@ -37,7 +39,7 @@ internal class Apache5Engine(override val config: Apache5EngineConfig) : HttpCli
     override suspend fun execute(data: HttpRequestData): HttpResponseData {
         val callContext = callContext()
 
-        val engine = engine(data)
+        val engine = engine()
 
         val apacheRequest = ApacheRequestProducer(data, config, callContext)
         return engine.sendRequest(apacheRequest, callContext, data)
@@ -51,10 +53,9 @@ internal class Apache5Engine(override val config: Apache5EngineConfig) : HttpCli
         }
     }
 
-    private fun engine(data: HttpRequestData): CloseableHttpAsyncClient {
+    private fun engine(): CloseableHttpAsyncClient {
         return engine ?: synchronized(this) {
             engine ?: HttpAsyncClients.custom().apply {
-                val timeout = data.getCapabilityOrNull(HttpTimeoutCapability)
                 setThreadFactory {
                     Thread(it, "Ktor-client-apache").apply {
                         isDaemon = true
@@ -65,22 +66,6 @@ internal class Apache5Engine(override val config: Apache5EngineConfig) : HttpCli
                 disableConnectionState()
                 disableCookieManagement()
 
-                val socketTimeoutMillis: Long = timeout?.socketTimeoutMillis ?: config.socketTimeout.toLong()
-                val socketTimeout = if (socketTimeoutMillis == HttpTimeoutConfig.INFINITE_TIMEOUT_MS) {
-                    null
-                } else {
-                    Timeout.of(
-                        socketTimeoutMillis,
-                        TimeUnit.MILLISECONDS
-                    )
-                }
-                val connectTimeoutMillis: Long = timeout?.connectTimeoutMillis ?: config.connectTimeout
-                val connectTimeout = if (connectTimeoutMillis == HttpTimeoutConfig.INFINITE_TIMEOUT_MS) {
-                    0
-                } else {
-                    connectTimeoutMillis
-                }
-
                 setConnectionManager(
                     PoolingAsyncClientConnectionManagerBuilder.create()
                         .setMaxConnTotal(MAX_CONNECTIONS_COUNT)
@@ -89,14 +74,17 @@ internal class Apache5Engine(override val config: Apache5EngineConfig) : HttpCli
                             ClientTlsStrategyBuilder.create()
                                 .setSslContext(config.sslContext ?: SSLContexts.createSystemDefault())
                                 .setTlsVersions(TLS.V_1_3, TLS.V_1_2)
-                                .build()
+                                .setHostVerificationPolicy(config.sslHostnameVerificationPolicy)
+                                .buildAsync()
                         )
                         .setDefaultConnectionConfig(
                             ConnectionConfig.custom()
-                                .setConnectTimeout(connectTimeout, TimeUnit.MILLISECONDS)
-                                .setSocketTimeout(socketTimeout)
+                                .setConnectTimeout(config.connectTimeout.toTimeout())
+                                .setSocketTimeout(config.socketTimeout, TimeUnit.MILLISECONDS)
                                 .build()
                         )
+                        .apply { config.dnsResolver?.let { setDnsResolver(it) } }
+                        .apply(config.configureConnectionManager)
                         .build()
                 )
                 setIOReactorConfig(
@@ -117,14 +105,12 @@ internal class Apache5Engine(override val config: Apache5EngineConfig) : HttpCli
 
     private fun HttpAsyncClientBuilder.setupProxy() {
         val proxy = config.proxy ?: return
-
-        if (proxy.type() == Proxy.Type.DIRECT) {
-            return
-        }
+        val proxyType = proxy.type()
+        if (proxyType == Proxy.Type.DIRECT) return
 
         val address = proxy.address()
-        check(proxy.type() == Proxy.Type.HTTP && address is InetSocketAddress) {
-            "Only http proxy is supported for Apache engine."
+        check(proxyType == Proxy.Type.HTTP && address is InetSocketAddress) {
+            "Only HTTP proxy is supported for Apache engine, but configured $proxyType."
         }
 
         setProxy(HttpHost.create("http://${address.hostName}:${address.port}"))

@@ -1,27 +1,31 @@
 /*
- * Copyright 2014-2022 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.engine.apache5
 
 import io.ktor.client.call.*
 import io.ktor.client.engine.*
+import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import io.ktor.http.HttpHeaders
 import io.ktor.http.content.*
 import io.ktor.utils.io.*
-import kotlinx.atomicfu.*
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.*
-import org.apache.hc.client5.http.async.methods.*
-import org.apache.hc.client5.http.config.*
+import org.apache.hc.client5.http.async.methods.ConfigurableHttpRequest
+import org.apache.hc.client5.http.config.RequestConfig
 import org.apache.hc.core5.http.HttpRequest
-import org.apache.hc.core5.http.nio.*
-import org.apache.hc.core5.http.nio.support.*
-import java.nio.*
-import java.util.concurrent.*
-import kotlin.coroutines.*
+import org.apache.hc.core5.http.nio.AsyncEntityProducer
+import org.apache.hc.core5.http.nio.AsyncRequestProducer
+import org.apache.hc.core5.http.nio.DataStreamChannel
+import org.apache.hc.core5.http.nio.support.BasicRequestProducer
+import org.apache.hc.core5.util.Timeout
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
+@Suppress("FunctionName")
 @OptIn(InternalAPI::class)
 internal fun ApacheRequestProducer(
     requestData: HttpRequestData,
@@ -39,14 +43,14 @@ internal fun ApacheRequestProducer(
         }
     }
 
-    val isGetOrHead = requestData.method == HttpMethod.Get || requestData.method == HttpMethod.Head
-    val hasContent = requestData.body !is OutgoingContent.NoContent
+    val supportsRequestBody = requestData.method.supportsRequestBody
+    val hasContent = !requestData.body.isEmpty()
     val contentLength = length?.toLong() ?: -1
-    val isChunked = contentLength == -1L && !isGetOrHead && hasContent
+    val isChunked = contentLength == -1L && supportsRequestBody && hasContent
 
     return BasicRequestProducer(
         setupRequest(requestData, config),
-        if (!hasContent && isGetOrHead) {
+        if (!hasContent && !supportsRequestBody) {
             null
         } else {
             ApacheRequestEntityProducer(requestData, callContext, contentLength, type, isChunked)
@@ -58,10 +62,12 @@ internal fun ApacheRequestProducer(
 private fun setupRequest(requestData: HttpRequestData, config: Apache5EngineConfig): HttpRequest = with(requestData) {
     val request = ConfigurableHttpRequest(method.value, url.toURI())
 
+    val secure = url.protocol.isSecure()
     mergeHeaders(headers, body) { key, value ->
-        when (key) {
-            HttpHeaders.ContentLength -> {}
-            HttpHeaders.ContentType -> {}
+        when {
+            key == HttpHeaders.ContentLength -> {}
+            key == HttpHeaders.ContentType -> {}
+            secure && key.equals(HttpHeaders.ProxyAuthorization, ignoreCase = true) -> {}
             else -> request.addHeader(key, value)
         }
     }
@@ -70,12 +76,31 @@ private fun setupRequest(requestData: HttpRequestData, config: Apache5EngineConf
         request.config = RequestConfig.custom()
             .setRedirectsEnabled(followRedirects)
             .setConnectionRequestTimeout(connectionRequestTimeout, TimeUnit.MILLISECONDS)
+            .setupTimeouts(requestData)
             .customRequest()
+            .setContentCompressionEnabled(false)
             .build()
     }
 
     return request
 }
+
+/**
+ * Note: Apache ignores the response timeout for HTTP/2 connections,
+ * so [HttpTimeoutConfig.socketTimeoutMillis] isn't enforced there.
+ */
+private fun RequestConfig.Builder.setupTimeouts(requestData: HttpRequestData): RequestConfig.Builder = apply {
+    val timeout = requestData.getCapabilityOrNull(HttpTimeoutCapability) ?: return@apply
+    @Suppress("DEPRECATION")
+    timeout.connectTimeoutMillis?.let { setConnectTimeout(it.toTimeout()) }
+    timeout.socketTimeoutMillis?.let { setResponseTimeout(it.toTimeout()) }
+}
+
+internal fun Long.toTimeout(): Timeout =
+    when (this) {
+        HttpTimeoutConfig.INFINITE_TIMEOUT_MS -> Timeout.INFINITE
+        else -> Timeout.ofMilliseconds(this)
+    }
 
 internal class ApacheRequestEntityProducer(
     private val requestData: HttpRequestData,
@@ -94,12 +119,17 @@ internal class ApacheRequestEntityProducer(
     @OptIn(DelicateCoroutinesApi::class)
     private fun getChannel(callContext: CoroutineContext, body: OutgoingContent): ByteReadChannel = when (body) {
         is OutgoingContent.ByteArrayContent -> ByteReadChannel(body.bytes())
+
         is OutgoingContent.ProtocolUpgrade -> throw UnsupportedContentTypeException(body)
+
         is OutgoingContent.NoContent -> ByteReadChannel.Empty
+
         is OutgoingContent.ReadChannelContent -> body.readFrom()
+
         is OutgoingContent.WriteChannelContent -> GlobalScope.writer(callContext, autoFlush = true) {
             body.writeTo(channel)
         }.channel
+
         is OutgoingContent.ContentWrapper -> getChannel(callContext, body.delegate())
     }
 

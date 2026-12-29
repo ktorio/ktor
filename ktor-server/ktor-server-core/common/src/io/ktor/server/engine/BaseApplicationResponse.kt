@@ -1,6 +1,5 @@
-// ktlint-disable filename
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.engine
@@ -10,32 +9,50 @@ import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.internal.*
 import io.ktor.server.http.*
-import io.ktor.server.plugins.*
 import io.ktor.server.response.*
 import io.ktor.util.*
 import io.ktor.util.cio.*
 import io.ktor.util.internal.*
+import io.ktor.util.logging.Logger
 import io.ktor.utils.io.*
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CopyableThrowable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
+
+private val ERROR_CONTENT = object : OutgoingContent.NoContent() {
+    override val status: HttpStatusCode = HttpStatusCode.InternalServerError
+}
+
+private val EMPTY_CONTENT = object : OutgoingContent.NoContent() {}
+
+// RFC 9110 §8.6
+private val HttpStatusCode.forbidsContentLength: Boolean
+    get() = value in 100..199 || this == HttpStatusCode.NoContent
+
+// RFC 9110 §6.4.1, §15.3.6
+private val HttpStatusCode.forbidsBody: Boolean
+    get() = forbidsContentLength || this == HttpStatusCode.ResetContent || this == HttpStatusCode.NotModified
 
 public abstract class BaseApplicationResponse(
     final override val call: PipelineCall
 ) : PipelineResponse {
-    private var _status: HttpStatusCode? = null
+    private var status: HttpStatusCode? = null
 
     override val isCommitted: Boolean
         get() = responded
 
     final override var isSent: Boolean = false
-        private set
+        @InternalAPI
+        protected set
 
-    override val cookies: ResponseCookies by lazy {
+    override val cookies: ResponseCookies by lazy(LazyThreadSafetyMode.NONE) {
         ResponseCookies(this)
     }
 
-    override fun status(): HttpStatusCode? = _status
+    override fun status(): HttpStatusCode? = status
     override fun status(value: HttpStatusCode) {
-        _status = value
+        status = value
         setStatus(value)
     }
 
@@ -57,9 +74,16 @@ public abstract class BaseApplicationResponse(
         var transferEncodingSet = false
 
         content.status?.let { status(it) } ?: status() ?: status(HttpStatusCode.OK)
+        val status = status() ?: HttpStatusCode.OK
+        val dropContentLength = status.forbidsContentLength || status == HttpStatusCode.ResetContent
+
         content.headers.forEach { name, values ->
+            if (dropContentLength && name.equals(HttpHeaders.ContentLength, ignoreCase = true)) {
+                return@forEach
+            }
             when (name) {
                 HttpHeaders.TransferEncoding -> transferEncodingSet = true
+
                 HttpHeaders.Upgrade -> {
                     if (content !is OutgoingContent.ProtocolUpgrade) {
                         throw InvalidHeaderForContent(HttpHeaders.Upgrade, "non-upgrading response")
@@ -78,15 +102,32 @@ public abstract class BaseApplicationResponse(
 
         val contentLength = content.contentLength
         when {
+            status.forbidsContentLength -> {}
+
+            status == HttpStatusCode.ResetContent -> {
+                headers.append(HttpHeaders.ContentLength, "0", safeOnly = false)
+            }
+
             contentLength != null -> {
                 // TODO: What should we do if TransferEncoding was set and length is present?
                 headers.append(HttpHeaders.ContentLength, contentLength.toStringFast(), safeOnly = false)
             }
+
+            // Unknown representation length, the body is never sent
+            status == HttpStatusCode.NotModified -> {}
+
             !transferEncodingSet -> {
                 when (content) {
                     is OutgoingContent.ProtocolUpgrade -> {
                     }
-                    is OutgoingContent.NoContent -> headers.append(HttpHeaders.ContentLength, "0", safeOnly = false)
+
+                    is OutgoingContent.NoContent -> {
+                        // Unknown representation length, so HEAD responses shouldn't claim zero
+                        if (call.request.local.method != HttpMethod.Head) {
+                            headers.append(HttpHeaders.ContentLength, "0", safeOnly = false)
+                        }
+                    }
+
                     else -> headers.append(HttpHeaders.TransferEncoding, "chunked", safeOnly = false)
                 }
             }
@@ -111,6 +152,13 @@ public abstract class BaseApplicationResponse(
      * Process response outgoing [content]
      */
     protected open suspend fun respondOutgoingContent(content: OutgoingContent) {
+        if (isBodyForbidden(content)) {
+            respondWithoutBody(content)
+            @OptIn(InternalAPI::class)
+            isSent = true
+            return
+        }
+
         when (content) {
             is OutgoingContent.ProtocolUpgrade -> {
                 commitHeaders(content)
@@ -155,7 +203,21 @@ public abstract class BaseApplicationResponse(
 
             is OutgoingContent.ContentWrapper -> respondOutgoingContent(content.delegate())
         }
+        @OptIn(InternalAPI::class)
         isSent = true
+    }
+
+    private fun isBodyForbidden(content: OutgoingContent): Boolean {
+        if (content is OutgoingContent.ProtocolUpgrade || content is OutgoingContent.ContentWrapper) return false
+        val status = content.status ?: status() ?: HttpStatusCode.OK
+        return status.forbidsBody
+    }
+
+    private suspend fun respondWithoutBody(content: OutgoingContent) {
+        // Don't produce a body that must not be sent, but release an already opened one
+        if (content is OutgoingContent.ReadChannelContent) content.readFrom().cancel()
+        commitHeaders(content)
+        respondNoContent(content as? OutgoingContent.NoContent ?: EMPTY_CONTENT)
     }
 
     /**
@@ -248,12 +310,16 @@ public abstract class BaseApplicationResponse(
 
     /**
      * Thrown when there was already response sent but we are trying to respond again
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.BaseApplicationResponse.ResponseAlreadySentException)
      */
     public class ResponseAlreadySentException : IllegalStateException("Response has already been sent")
 
     /**
      * [OutgoingContent] is trying to set some header that is not allowed for this content type.
      * For example, only upgrade content can set `Upgrade` header.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.BaseApplicationResponse.InvalidHeaderForContent)
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     public class InvalidHeaderForContent(
@@ -268,6 +334,8 @@ public abstract class BaseApplicationResponse(
 
     /**
      * Content's body size doesn't match the provided one in `Content-Length` header
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.BaseApplicationResponse.BodyLengthIsTooSmall)
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     public class BodyLengthIsTooSmall(
@@ -282,6 +350,8 @@ public abstract class BaseApplicationResponse(
 
     /**
      * Content's body size doesn't match the provided one in `Content-Length` header
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.BaseApplicationResponse.BodyLengthIsTooLong)
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     public class BodyLengthIsTooLong(
@@ -297,6 +367,8 @@ public abstract class BaseApplicationResponse(
          * Attribute key to access engine's response instance.
          * This is engine internal API and should be never used by end-users
          * unless you are writing your own engine implementation
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.BaseApplicationResponse.Companion.EngineResponseAttributeKey)
          */
         public val EngineResponseAttributeKey: AttributeKey<BaseApplicationResponse> =
             AttributeKey("EngineResponse")
@@ -304,6 +376,8 @@ public abstract class BaseApplicationResponse(
         /**
          * Install an application-wide send pipeline interceptor into [ApplicationSendPipeline.Engine] phase
          * to start response object processing via [respondOutgoingContent]
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.BaseApplicationResponse.Companion.setupSendPipeline)
          */
         public fun setupSendPipeline(sendPipeline: ApplicationSendPipeline) {
             sendPipeline.intercept(ApplicationSendPipeline.Engine) { body ->
@@ -319,6 +393,37 @@ public abstract class BaseApplicationResponse(
                     ?: call.attributes[EngineResponseAttributeKey]
 
                 response.respondOutgoingContent(body)
+            }
+        }
+
+        internal fun setupFallbackResponse(application: EnginePipeline, logger: Logger) {
+            val inDevMode = application.developmentMode
+            application.intercept(EnginePipeline.Before) {
+                try {
+                    proceed()
+                } catch (cause: Throwable) {
+                    if (call.isHandled) return@intercept
+
+                    logger.error("Unhandled server error: \"${cause.message}\"", cause)
+
+                    val response = call.response as? BaseApplicationResponse
+                        ?: call.attributes[EngineResponseAttributeKey]
+
+                    val message = cause.message
+                    val content = when {
+                        inDevMode -> ExceptionPageContent(call, cause)
+
+                        message != null -> TextContent(
+                            text = message,
+                            contentType = ContentType.Text.Plain,
+                            status = HttpStatusCode.InternalServerError
+                        )
+
+                        else -> ERROR_CONTENT
+                    }
+
+                    response.respondOutgoingContent(content)
+                }
             }
         }
     }

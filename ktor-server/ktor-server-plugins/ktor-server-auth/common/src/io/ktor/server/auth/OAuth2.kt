@@ -13,20 +13,21 @@ import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
-import io.ktor.util.*
 import io.ktor.util.internal.*
-import io.ktor.util.logging.*
 import io.ktor.utils.io.charsets.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
 import kotlinx.io.*
 import kotlinx.serialization.json.*
-
-private val Logger: Logger = KtorSimpleLogger("io.ktor.auth.oauth")
+import kotlin.io.encoding.Base64
 
 internal suspend fun ApplicationCall.oauth2HandleCallback(): OAuthCallback? {
     val params = when (request.contentType()) {
-        ContentType.Application.FormUrlEncoded -> receiveParameters()
+        ContentType.Application.FormUrlEncoded -> {
+            attributes.put(cacheOAuthFormReceiveKey, Unit)
+            receiveParameters()
+        }
+
         else -> parameters
     }
     val code = params[OAuth2RequestParameters.Code]
@@ -47,7 +48,7 @@ internal suspend fun ApplicationCall.redirectAuthenticateOAuth2(
     state: String,
     extraParameters: List<Pair<String, String>> = emptyList(),
     scopes: List<String> = emptyList(),
-    interceptor: URLBuilder.() -> Unit
+    interceptor: URLBuilder.(ApplicationRequest) -> Unit
 ) {
     redirectAuthenticateOAuth2(
         authenticateUrl = settings.authorizeUrl,
@@ -60,35 +61,40 @@ internal suspend fun ApplicationCall.redirectAuthenticateOAuth2(
     )
 }
 
-internal suspend fun oauth2RequestAccessToken(
+internal suspend fun ApplicationCall.oauth2RequestAccessToken(
     client: HttpClient,
     settings: OAuthServerSettings.OAuth2ServerSettings,
     usedRedirectUrl: String,
     callbackResponse: OAuthCallback.TokenSingle,
     configure: (HttpRequestBuilder.() -> Unit)? = null
 ): OAuthAccessTokenResponse.OAuth2 {
+    if (!settings.verifyState(this, callbackResponse.state)) {
+        throw OAuth2Exception.InvalidNonce()
+    }
+
     val interceptor: HttpRequestBuilder.() -> Unit = when (configure) {
         null -> settings.accessTokenInterceptor
+
         else -> fun HttpRequestBuilder.() {
             settings.accessTokenInterceptor(this)
             configure()
         }
     }
+    val tokenParameters = settings.extraTokenParameters + settings.extraTokenParametersProvider(this, callbackResponse)
 
     return oauth2RequestAccessToken(
-        client,
-        settings.requestMethod,
-        usedRedirectUrl,
-        settings.accessTokenUrl,
-        settings.clientId,
-        settings.clientSecret,
-        callbackResponse.state,
-        callbackResponse.token,
-        settings.extraTokenParameters,
-        interceptor,
-        settings.accessTokenRequiresBasicAuth,
-        settings.nonceManager,
-        settings.passParamsInURL
+        client = client,
+        method = settings.requestMethod,
+        usedRedirectUrl = usedRedirectUrl,
+        baseUrl = settings.accessTokenUrl,
+        clientId = settings.clientId,
+        clientSecret = settings.clientSecret,
+        state = callbackResponse.state,
+        code = callbackResponse.token,
+        extraParameters = tokenParameters,
+        configure = interceptor,
+        useBasicAuth = settings.accessTokenRequiresBasicAuth,
+        passParamsInURL = settings.passParamsInURL
     )
 }
 
@@ -99,7 +105,7 @@ private suspend fun ApplicationCall.redirectAuthenticateOAuth2(
     state: String,
     scopes: List<String>,
     parameters: List<Pair<String, String>>,
-    interceptor: URLBuilder.() -> Unit
+    interceptor: URLBuilder.(ApplicationRequest) -> Unit
 ) {
     val url = URLBuilder()
     url.takeFrom(authenticateUrl)
@@ -113,7 +119,7 @@ private suspend fun ApplicationCall.redirectAuthenticateOAuth2(
         append(OAuth2RequestParameters.ResponseType, "code")
         parameters.forEach { (k, v) -> append(k, v) }
     }
-    interceptor(url)
+    url.interceptor(this.request)
 
     return respondRedirect(url.buildString())
 }
@@ -130,20 +136,19 @@ private suspend fun oauth2RequestAccessToken(
     extraParameters: List<Pair<String, String>> = emptyList(),
     configure: HttpRequestBuilder.() -> Unit = {},
     useBasicAuth: Boolean = false,
-    nonceManager: NonceManager,
     passParamsInURL: Boolean = false,
     grantType: String = OAuthGrantTypes.AuthorizationCode
 ): OAuthAccessTokenResponse.OAuth2 {
-    if (!nonceManager.verifyNonce(state.orEmpty())) {
-        throw OAuth2Exception.InvalidNonce()
-    }
-
     val request = HttpRequestBuilder()
     request.url.takeFrom(baseUrl)
 
     val urlParameters = ParametersBuilder().apply {
         append(OAuth2RequestParameters.ClientId, clientId)
-        append(OAuth2RequestParameters.ClientSecret, clientSecret)
+        // RFC 6749 2.3: the client must not use more than one authentication method per request,
+        // so the secret goes in the Authorization header or the body, never both.
+        if (!useBasicAuth) {
+            append(OAuth2RequestParameters.ClientSecret, clientSecret)
+        }
         append(OAuth2RequestParameters.GrantType, grantType)
         if (state != null) {
             append(OAuth2RequestParameters.State, state)
@@ -159,6 +164,7 @@ private suspend fun oauth2RequestAccessToken(
 
     when (method) {
         HttpMethod.Get -> request.url.parameters.appendAll(urlParameters)
+
         HttpMethod.Post -> {
             if (passParamsInURL) {
                 request.url.parameters.appendAll(urlParameters)
@@ -186,7 +192,7 @@ private suspend fun oauth2RequestAccessToken(
                 HttpHeaders.Authorization,
                 HttpAuthHeader.Single(
                     AuthScheme.Basic,
-                    "$clientId:$clientSecret".toByteArray(Charsets.ISO_8859_1).encodeBase64()
+                    Base64.encode("$clientId:$clientSecret".toByteArray(Charsets.ISO_8859_1))
                 ).render()
             )
         }
@@ -243,6 +249,7 @@ private suspend fun oauth2RequestAccessToken(
 
 private fun decodeContent(content: String, contentType: ContentType): Parameters = when {
     contentType.match(ContentType.Application.FormUrlEncoded) -> content.parseUrlEncodedParameters()
+
     contentType.match(ContentType.Application.Json) -> Parameters.build {
         Json.decodeFromString(JsonObject.serializer(), content).forEach { (key, element) ->
             (element as? JsonPrimitive)?.content?.let { append(key, it) }
@@ -260,7 +267,8 @@ private fun decodeContent(content: String, contentType: ContentType): Parameters
             content.matches("([a-zA-Z\\d_-]+=[^=&]+&?)+".toRegex()) -> decodeContent(
                 content,
                 ContentType.Application.FormUrlEncoded
-            ) // TODO too risky, isn't it?
+            )
+
             else -> throw IOException("unsupported content type $contentType")
         }
     }
@@ -270,14 +278,21 @@ private fun decodeContent(content: String, contentType: ContentType): Parameters
  * Implements Resource Owner Password Credentials Grant.
  *
  * Takes [UserPasswordCredential] and validates it using OAuth2 sequence, provides [OAuthAccessTokenResponse.OAuth2] if succeeds.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.verifyWithOAuth2)
  */
 public suspend fun verifyWithOAuth2(
     credential: UserPasswordCredential,
     client: HttpClient,
     settings: OAuthServerSettings.OAuth2ServerSettings
 ): OAuthAccessTokenResponse.OAuth2 {
+    val nonce = "" // because state is null
+    if (!settings.nonceManager.verifyNonce(nonce)) {
+        throw OAuth2Exception.InvalidNonce()
+    }
     return oauth2RequestAccessToken(
-        client, HttpMethod.Post,
+        client = client,
+        method = HttpMethod.Post,
         usedRedirectUrl = null,
         baseUrl = settings.accessTokenUrl,
         clientId = settings.clientId,
@@ -290,7 +305,6 @@ public suspend fun verifyWithOAuth2(
             OAuth2RequestParameters.Password to credential.password
         ),
         useBasicAuth = true,
-        nonceManager = settings.nonceManager,
         passParamsInURL = settings.passParamsInURL,
         grantType = OAuthGrantTypes.Password
     )
@@ -298,6 +312,8 @@ public suspend fun verifyWithOAuth2(
 
 /**
  * List of OAuth2 request parameters for both peers.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2RequestParameters)
  */
 
 public object OAuth2RequestParameters {
@@ -317,6 +333,8 @@ public object OAuth2RequestParameters {
 
 /**
  * List of OAuth2 server response parameters.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2ResponseParameters)
  */
 
 public object OAuth2ResponseParameters {
@@ -339,22 +357,31 @@ private fun throwOAuthError(errorCode: String, parameters: Parameters): Nothing 
 
 /**
  * Represents an error during communicating to OAuth2 server.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2Exception)
+ *
  * @property errorCode OAuth2 server replied with
  */
 public sealed class OAuth2Exception(message: String, public val errorCode: String?) : Exception(message) {
     /**
      * Thrown when OAuth2 server responds with the "invalid_grant" error.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2Exception.InvalidGrant)
      */
     public class InvalidGrant(message: String) : OAuth2Exception(message, "invalid_grant")
 
     /**
      * Thrown when a nonce verification failed.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2Exception.InvalidNonce)
      */
     public class InvalidNonce : OAuth2Exception("Nonce verification failed", null)
 
     /**
      * Thrown when an OAuth2 server responds with a successful HTTP status and expected content type that was successfully
      * decoded but the response doesn't contain a error code nor access token.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2Exception.MissingAccessToken)
      */
     public class MissingAccessToken : OAuth2Exception(
         "OAuth2 server response is OK neither error nor access token provided",
@@ -363,6 +390,9 @@ public sealed class OAuth2Exception(message: String, public val errorCode: Strin
 
     /**
      * Thrown when an OAuth2 server responds with the "unsupported_grant_type" error.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2Exception.UnsupportedGrantType)
+     *
      * @param grantType that was passed to the server
      */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -379,6 +409,9 @@ public sealed class OAuth2Exception(message: String, public val errorCode: Strin
 
     /**
      * Thrown when an OAuth2 server responds with [errorCode].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.OAuth2Exception.UnknownException)
+     *
      * @param errorCode the OAuth2 server replied with
      */
     @OptIn(ExperimentalCoroutinesApi::class)

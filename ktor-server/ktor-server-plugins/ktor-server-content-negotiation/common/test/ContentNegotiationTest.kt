@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.plugins.contentnegotiation
@@ -151,7 +151,7 @@ class ContentNegotiationTest {
 
         override suspend fun deserialize(charset: Charset, typeInfo: TypeInfo, content: ByteReadChannel): Any? {
             if (typeInfo.type != Wrapper::class) return null
-            return Wrapper(content.readRemaining().readText().removeSurrounding("[", "]"))
+            return Wrapper(content.readBuffer().readText().removeSurrounding("[", "]"))
         }
     }
 
@@ -168,7 +168,7 @@ class ContentNegotiationTest {
 
         override suspend fun deserialize(charset: Charset, typeInfo: TypeInfo, content: ByteReadChannel): Any? {
             if (typeInfo.type != Wrapper::class) return null
-            return Wrapper(content.readRemaining().readText())
+            return Wrapper(content.readBuffer().readText())
         }
     }
 
@@ -245,6 +245,7 @@ class ContentNegotiationTest {
         }
     }
 
+    @Suppress("DEPRECATION")
     @Test
     fun testCustom() = testApplication {
         install(ContentNegotiation) {
@@ -767,6 +768,109 @@ class ContentNegotiationTest {
     }
 
     @Test
+    fun `zero quality Accept entry is rejected with 406 when compliance is checked`() = testApplication {
+        install(ContentNegotiation) {
+            checkAcceptHeaderCompliance = true
+            register(customContentType, customContentConverter)
+        }
+
+        routing {
+            get("/") {
+                call.respond(Wrapper("OK"))
+            }
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "$customContentType;q=0")
+        }.let { response ->
+            assertEquals(HttpStatusCode.NotAcceptable, response.status)
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "$customContentType;q=0, */*;q=0")
+        }.let { response ->
+            assertEquals(HttpStatusCode.NotAcceptable, response.status)
+        }
+    }
+
+    @Test
+    fun `most specific Accept entry decides over a wildcard when compliance is checked`() = testApplication {
+        install(ContentNegotiation) {
+            checkAcceptHeaderCompliance = true
+            register(customContentType, customContentConverter)
+        }
+
+        routing {
+            get("/") {
+                call.respond(Wrapper("OK"))
+            }
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "$customContentType;q=0, */*")
+        }.let { response ->
+            assertEquals(HttpStatusCode.NotAcceptable, response.status)
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "application/*;q=0, */*")
+        }.let { response ->
+            assertEquals(HttpStatusCode.NotAcceptable, response.status)
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "*/*;q=0, $customContentType")
+        }.let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("[OK]", response.bodyAsText())
+        }
+    }
+
+    @Test
+    fun `positive quality Accept entry is still served when compliance is checked`() = testApplication {
+        install(ContentNegotiation) {
+            checkAcceptHeaderCompliance = true
+            register(customContentType, customContentConverter)
+        }
+
+        routing {
+            get("/") {
+                call.respond(Wrapper("OK"))
+            }
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "$customContentType;q=0.1")
+        }.let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("[OK]", response.bodyAsText())
+        }
+    }
+
+    @Test
+    fun `a representation rejected with zero quality is skipped for the next acceptable one`() = testApplication {
+        install(ContentNegotiation) {
+            checkAcceptHeaderCompliance = true
+            register(customContentType, customContentConverter)
+            register(ContentType.Text.Plain, textContentConverter)
+        }
+
+        routing {
+            get("/") {
+                call.respond(Wrapper("OK"))
+            }
+        }
+
+        client.get("/") {
+            header(HttpHeaders.Accept, "$customContentType;q=0, */*")
+        }.let { response ->
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(ContentType.Text.Plain, response.contentType()?.withoutParameters())
+            assertEquals("OK", response.bodyAsText())
+        }
+    }
+
+    @Test
     fun testWithCharset() = testApplication {
         install(ContentNegotiation) {
             clearIgnoredTypes()
@@ -787,7 +891,7 @@ class ContentNegotiationTest {
                         typeInfo: TypeInfo,
                         content: ByteReadChannel
                     ): Any {
-                        content.readRemaining().readText().let { text ->
+                        content.readBuffer().readText().let { text ->
                             return text.substring(0, text.length - 1)
                         }
                     }
@@ -865,7 +969,7 @@ class ContentNegotiationTest {
                         content: ByteReadChannel
                     ): Any {
                         requestDeserialized = true
-                        return User(content.readRemaining().readText())
+                        return User(content.readBuffer().readText())
                     }
                 }
             )

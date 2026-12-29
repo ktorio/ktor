@@ -14,6 +14,7 @@ import io.ktor.server.testing.*
 import io.ktor.util.reflect.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.charsets.*
+import io.ktor.utils.io.core.remaining
 import kotlinx.io.*
 import kotlin.test.*
 
@@ -28,26 +29,29 @@ class RespondFunctionsTest {
                 call.respondBytes { ByteArray(10) { it.toByte() } }
             }
             get("/bytes-writer") {
-                call.respondBytesWriter(contentLength = 2) { writeByte(1); writeByte(2) }
+                call.respondBytesWriter(contentLength = 2) {
+                    writeByte(1)
+                    writeByte(2)
+                }
             }
         }
 
         client.get("/").let { call ->
             assertEquals(
                 "0, 1, 2, 3, 4, 5, 6, 7, 8, 9",
-                call.bodyAsChannel().readRemaining().readByteArray().joinToString()
+                call.bodyAsChannel().readBuffer().readByteArray().joinToString()
             )
             assertFalse(call.headers.contains(HttpHeaders.ContentType))
         }
         client.get("/provider").let { call ->
             assertEquals(
                 "0, 1, 2, 3, 4, 5, 6, 7, 8, 9",
-                call.bodyAsChannel().readRemaining().readByteArray().joinToString()
+                call.bodyAsChannel().readBuffer().readByteArray().joinToString()
             )
             assertFalse(call.headers.contains(HttpHeaders.ContentType))
         }
         client.get("/bytes-writer").let { call ->
-            assertEquals("1, 2", call.bodyAsChannel().readRemaining().readByteArray().joinToString())
+            assertEquals("1, 2", call.bodyAsChannel().readBuffer().readByteArray().joinToString())
             assertEquals("2", call.headers[HttpHeaders.ContentLength])
         }
     }
@@ -97,6 +101,26 @@ class RespondFunctionsTest {
         client.get("/text").let {
             assertEquals("Hello", it.bodyAsText())
             assertEquals(ContentType.Text.Plain.withCharset(Charsets.UTF_8), it.contentType())
+        }
+    }
+
+    @Test
+    fun testRespondWithSource() = testApplication {
+        routing {
+            get("text") {
+                val source = Buffer().also { it.writeString("Hello") }
+                call.respondSource(
+                    source,
+                    contentType = ContentType.Text.Plain,
+                    contentLength = source.remaining
+                )
+            }
+        }
+
+        client.get("/text").let {
+            assertEquals("Hello", it.bodyAsText())
+            assertEquals("Hello".length, it.headers[HttpHeaders.ContentLength]?.toInt())
+            assertEquals(ContentType.Text.Plain, it.contentType())
         }
     }
 }

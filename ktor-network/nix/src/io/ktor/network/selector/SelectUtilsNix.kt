@@ -1,6 +1,7 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
+
 package io.ktor.network.selector
 
 import io.ktor.network.interop.*
@@ -13,18 +14,19 @@ import kotlinx.coroutines.*
 import kotlinx.io.IOException
 import platform.posix.*
 import kotlin.coroutines.*
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.*
 
 @OptIn(InternalAPI::class)
 internal actual class SelectorHelper {
     private val fdSetSize: Int
+    private val closeDescriptor: (Int) -> Unit
 
     @OptIn(ExperimentalForeignApi::class)
     actual constructor() : this(fdSetSize = fd_setsize())
 
-    constructor(fdSetSize: Int) {
+    constructor(fdSetSize: Int, closeDescriptor: (Int) -> Unit = { close(it) }) {
         this.fdSetSize = fdSetSize
+        this.closeDescriptor = closeDescriptor
     }
 
     private val wakeupSignal = SignalPoint()
@@ -48,29 +50,14 @@ internal actual class SelectorHelper {
     }
 
     actual fun start(scope: CoroutineScope): Job {
-        val job = scope.launch(CoroutineName("selector")) {
+        return scope.launch {
             selectionLoop()
         }
-
-        job.invokeOnCompletion {
-            cleanup()
-        }
-
-        return job
     }
 
     actual fun requestTermination() {
         interestQueue.close()
-        closeQueue.close()
         wakeupSignal.signal()
-    }
-
-    private fun cleanup() {
-        while (true) {
-            val event = closeQueue.removeFirstOrNull() ?: break
-            closeDescriptor(event)
-        }
-        wakeupSignal.close()
     }
 
     actual fun notifyClosed(descriptor: Int) {
@@ -82,58 +69,82 @@ internal actual class SelectorHelper {
     }
 
     @OptIn(ExperimentalForeignApi::class, InternalAPI::class)
-    private fun selectionLoop() {
+    private suspend fun selectionLoop() {
+        val completed = mutableSetOf<EventInfo>()
+        val watchSet = mutableSetOf<EventInfo>()
+        val closeSet = mutableSetOf<Int>()
+
         val readSet = select_create_fd_set()
         val writeSet = select_create_fd_set()
         val errorSet = select_create_fd_set()
 
         try {
-            val completed = mutableSetOf<EventInfo>()
-            val watchSet = mutableSetOf<EventInfo>()
-            val closeSet = mutableSetOf<Int>()
-
             while (!interestQueue.isClosed) {
                 watchSet.add(wakeupSignalEvent)
-                var maxDescriptor = fillHandlers(watchSet, readSet, writeSet, errorSet)
-                if (maxDescriptor == 0) continue
+                val maxDescriptor = fillHandlersOrClose(watchSet, completed, closeSet, readSet, writeSet, errorSet)
 
-                maxDescriptor = max(maxDescriptor + 1, wakeupSignalEvent.descriptor + 1)
+                yield()
 
                 try {
-                    selector_pselect(maxDescriptor + 1, readSet, writeSet, errorSet).check()
+                    selector_pselect(maxDescriptor + 1, readSet, writeSet, errorSet)
+                        .check(posixFunctionName = "pselect")
                 } catch (_: PosixException.BadFileDescriptorException) {
                     // Thrown if any of the descriptors was closed.
                     // This means the sets are undefined so do not rely on their contents.
                     watchSet.forEach { event ->
                         if (!isDescriptorValid(event.descriptor)) {
+                            completed.add(event)
                             event.fail(IOException("Bad descriptor ${event.descriptor} for ${event.interest}"))
-                            watchSet.remove(event)
                         }
                     }
+                    watchSet.removeAll(completed)
+                    completed.clear()
                     continue
                 }
 
-                processSelectedEvents(watchSet, closeSet, completed, readSet, writeSet, errorSet)
-            }
-
-            val exception = CancellationException("Selector closed")
-            while (!interestQueue.isEmpty) {
-                interestQueue.removeFirstOrNull()?.fail(exception)
-            }
-
-            for (item in watchSet) {
-                item.fail(exception)
+                processSelectedEvents(watchSet, completed, readSet, writeSet, errorSet)
             }
         } finally {
             selector_release_fd_set(readSet)
             selector_release_fd_set(writeSet)
             selector_release_fd_set(errorSet)
+
+            closeQueue.close()
+            wakeupSignal.close()
+            interestQueue.close()
+            while (true) {
+                val event = closeQueue.removeFirstOrNull() ?: break
+                closeSet.add(event)
+            }
+            while (true) {
+                val event = interestQueue.removeFirstOrNull() ?: break
+                watchSet.add(event)
+            }
+            for (descriptor in closeSet) {
+                closeDescriptor(descriptor)
+            }
+
+            watchSet.removeAll(completed)
+            val exception = IOException("Selector closed")
+            for (event in watchSet) {
+                if (event.descriptor in closeSet) {
+                    if (event.interest == SelectInterest.CLOSE) {
+                        event.complete()
+                    } else {
+                        event.fail(IOException("Selectable closed"))
+                    }
+                } else {
+                    event.fail(exception)
+                }
+            }
         }
     }
 
     @OptIn(ExperimentalForeignApi::class)
-    private fun fillHandlers(
+    private fun fillHandlersOrClose(
         watchSet: MutableSet<EventInfo>,
+        completed: MutableSet<EventInfo>,
+        closeSet: MutableSet<Int>,
         readSet: CValue<selection_set>,
         writeSet: CValue<selection_set>,
         errorSet: CValue<selection_set>
@@ -145,13 +156,41 @@ internal actual class SelectorHelper {
         select_fd_clear(errorSet)
 
         while (true) {
+            val event = closeQueue.removeFirstOrNull() ?: break
+            closeSet.add(event)
+        }
+        while (true) {
             val event = interestQueue.removeFirstOrNull() ?: break
             watchSet.add(event)
         }
 
+        watchSet.removeAll { !it.isActive }
+
+        for (descriptor in closeSet) {
+            closeDescriptor(descriptor)
+        }
+
         for (event in watchSet) {
-            addInterest(event, readSet, writeSet, errorSet)
-            maxDescriptor = max(maxDescriptor, event.descriptor)
+            if (event.descriptor in closeSet) {
+                if (event.interest == SelectInterest.CLOSE) {
+                    event.complete()
+                } else {
+                    event.fail(IOException("Selectable closed"))
+                }
+                completed.add(event)
+            }
+        }
+
+        // Clear before adding interests, which may throw, so the descriptors are not closed again on failure
+        closeSet.clear()
+        watchSet.removeAll(completed)
+        completed.clear()
+
+        for (event in watchSet) {
+            if (event.interest != SelectInterest.CLOSE) {
+                addInterest(event, readSet, writeSet, errorSet)
+                maxDescriptor = max(maxDescriptor, event.descriptor)
+            }
         }
 
         return maxDescriptor
@@ -183,22 +222,13 @@ internal actual class SelectorHelper {
     @OptIn(ExperimentalForeignApi::class)
     private fun processSelectedEvents(
         watchSet: MutableSet<EventInfo>,
-        closeSet: MutableSet<Int>,
         completed: MutableSet<EventInfo>,
         readSet: CValue<selection_set>,
         writeSet: CValue<selection_set>,
         errorSet: CValue<selection_set>
     ) {
-        while (true) {
-            val event = closeQueue.removeFirstOrNull() ?: break
-            closeSet.add(event)
-        }
-
         for (event in watchSet) {
-            if (event.descriptor in closeSet) {
-                completed.add(event)
-                continue
-            }
+            if (event.interest == SelectInterest.CLOSE) continue
 
             val set = descriptorSetByInterestKind(event, readSet, writeSet)
 
@@ -219,11 +249,6 @@ internal actual class SelectorHelper {
             event.complete()
         }
 
-        for (descriptor in closeSet) {
-            closeDescriptor(descriptor)
-        }
-        closeSet.clear()
-
         watchSet.removeAll(completed)
         completed.clear()
     }
@@ -238,10 +263,7 @@ internal actual class SelectorHelper {
         SelectInterest.WRITE -> writeSet
         SelectInterest.ACCEPT -> readSet
         SelectInterest.CONNECT -> writeSet
-    }
-
-    private fun closeDescriptor(descriptor: Int) {
-        close(descriptor)
+        SelectInterest.CLOSE -> error("Close should not be selected")
     }
 
     private fun isDescriptorValid(descriptor: Int): Boolean {

@@ -100,6 +100,42 @@ class MergedApplicationConfigTest {
     }
 
     @Test
+    fun testDeepToMap() {
+        val first = MapApplicationConfig(
+            "nested.nested-value-1" to "value1",
+            "nested.nested-value-2" to "value1",
+        )
+        val second = MapApplicationConfig(
+            "nested.nested-value-2" to "value2",
+            "nested.nested-value-3" to "value2",
+        )
+        val merged = first.mergeWith(second)
+        val nested = merged.toMap()["nested"] as Map<*, *>
+        assertEquals("value1", nested["nested-value-1"])
+        assertEquals("value2", nested["nested-value-2"])
+        assertEquals("value2", nested["nested-value-3"])
+        assertEquals(
+            merged.config("nested").toMap(),
+            merged.property("nested").getAs()
+        )
+    }
+
+    @Test
+    fun `merged nested object takes the overriding list`() {
+        val base = MapApplicationConfig("app.name" to "ktor")
+        base.put("app.versions", listOf("1", "2"))
+        val overrides = MapApplicationConfig()
+        overrides.put("app.versions", listOf("3"))
+
+        val merged = base.mergeWith(overrides)
+
+        assertEquals(
+            mapOf("name" to "ktor", "versions" to listOf("3")),
+            merged.property("app").getMap()
+        )
+    }
+
+    @Test
     fun testMergeWith() {
         val first = MapApplicationConfig(
             "value1" to "1",

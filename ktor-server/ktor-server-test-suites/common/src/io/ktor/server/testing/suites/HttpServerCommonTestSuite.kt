@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2022 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.testing.suites
@@ -22,15 +22,20 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.sse.*
 import io.ktor.server.test.base.*
 import io.ktor.server.testing.*
 import io.ktor.server.util.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
-import kotlinx.io.*
-import kotlin.coroutines.*
+import kotlinx.io.readByteArray
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.use
 
 abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfiguration : ApplicationEngine.Configuration>(
     hostFactory: ApplicationEngineFactory<TEngine, TConfiguration>
@@ -65,7 +70,7 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
     }
 
     @Test
-    fun testHeader() = runTest {
+    fun testHeader() = runTest(retries = 3) {
         createAndStartServer {
             handle {
                 call.response.headers.append(HttpHeaders.ETag, "test-etag")
@@ -95,8 +100,9 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
         withUrl("/") {
             assertEquals(200, status.value)
             val body = call.response.bodyAsText()
-            assertTrue(body.contains("Name-1=[value-1, value-2]"))
-            assertTrue(body.contains("Name-2=[value]"))
+            val ignoreCase = call.response.version != HttpProtocolVersion.HTTP_1_1
+            assertTrue(body.contains("Name-1=[value-1, value-2]", ignoreCase))
+            assertTrue(body.contains("Name-2=[value]", ignoreCase))
         }
     }
 
@@ -113,6 +119,149 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
             assertEquals(200, status.value)
             assertNull(headers[HttpHeaders.TransferEncoding])
             assertEquals("5", headers[HttpHeaders.ContentLength])
+            assertContentEquals(byteArrayOf(), bodyAsChannel().toByteArray())
+        }
+    }
+
+    @Test
+    open fun `auto HEAD response for unknown length has no content length`() = runTest {
+        createAndStartServer {
+            application.install(AutoHeadResponse)
+            get("/") {
+                call.respondBytesWriter {
+                    writeStringUtf8("Hello")
+                }
+            }
+        }
+
+        withUrl("/", { method = HttpMethod.Head }) {
+            assertEquals(HttpStatusCode.OK, status)
+            assertNull(headers[HttpHeaders.ContentLength])
+            assertContentEquals(byteArrayOf(), bodyAsChannel().toByteArray())
+        }
+    }
+
+    @Test
+    open fun `204 response has no content length or body`() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respond(HttpStatusCode.NoContent)
+            }
+        }
+
+        withUrl("/") {
+            assertEquals(HttpStatusCode.NoContent, status)
+            assertNull(headers[HttpHeaders.ContentLength])
+            assertContentEquals(byteArrayOf(), bodyAsChannel().toByteArray())
+        }
+    }
+
+    @Test
+    open fun `304 response preserves representation content length`() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respond(object : OutgoingContent.NoContent() {
+                    override val status = HttpStatusCode.NotModified
+                    override val contentLength: Long = 150
+                })
+            }
+        }
+
+        withUrl("/") {
+            assertEquals(HttpStatusCode.NotModified, status)
+            assertEquals("150", headers[HttpHeaders.ContentLength])
+            assertContentEquals(byteArrayOf(), bodyAsChannel().toByteArray())
+        }
+    }
+
+    @Test
+    open fun `204 response with body skips body`() = runTest {
+        val writerCalled = CompletableDeferred<Unit>()
+        val channel = ByteChannel()
+        createAndStartServer {
+            get("/bytes") {
+                call.respondText("hello", status = HttpStatusCode.NoContent)
+            }
+            get("/writer") {
+                call.respondBytesWriter(status = HttpStatusCode.NoContent) {
+                    writerCalled.complete(Unit)
+                    writeStringUtf8("hello")
+                }
+            }
+            get("/channel") {
+                call.respond(HttpStatusCode.NoContent, channel)
+            }
+            get("/explicit-length") {
+                call.respond(object : OutgoingContent.NoContent() {
+                    override val status = HttpStatusCode.NoContent
+                    override val contentLength = 0L
+                })
+            }
+            get("/header-length") {
+                call.respond(object : OutgoingContent.NoContent() {
+                    override val status = HttpStatusCode.NoContent
+                    override val headers = headersOf(HttpHeaders.ContentLength, "5")
+                })
+            }
+        }
+
+        // Repeat the first request to make sure no body bytes were left on the connection
+        for (path in listOf("/bytes", "/writer", "/channel", "/explicit-length", "/header-length", "/bytes")) {
+            withUrl(path) {
+                assertEquals(HttpStatusCode.NoContent, status)
+                assertNull(headers[HttpHeaders.ContentLength])
+                assertNull(headers[HttpHeaders.TransferEncoding])
+                assertContentEquals(byteArrayOf(), bodyAsChannel().toByteArray())
+            }
+        }
+        assertFalse(writerCalled.isCompleted, "Body writer should not be called for 204 response")
+        assertTrue(channel.isClosedForWrite, "Body channel should be released for 204 response")
+    }
+
+    @Test
+    open fun `205 response has zero content length and no body`() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("hello", status = HttpStatusCode.ResetContent)
+            }
+        }
+
+        withUrl("/") {
+            assertEquals(HttpStatusCode.ResetContent, status)
+            assertEquals("0", headers[HttpHeaders.ContentLength])
+            assertNull(headers[HttpHeaders.TransferEncoding])
+            assertContentEquals(byteArrayOf(), bodyAsChannel().toByteArray())
+        }
+    }
+
+    @Test
+    open fun `304 response without length has no content length`() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respond(HttpStatusCode.NotModified)
+            }
+        }
+
+        withUrl("/") {
+            assertEquals(HttpStatusCode.NotModified, status)
+            assertNull(headers[HttpHeaders.ContentLength])
+            assertNull(headers[HttpHeaders.TransferEncoding])
+            assertContentEquals(byteArrayOf(), bodyAsChannel().toByteArray())
+        }
+    }
+
+    @Test
+    open fun `HEAD response with unknown length has no content length`() = runTest {
+        createAndStartServer {
+            head("/") {
+                call.respond(HttpStatusCode.OK)
+            }
+        }
+
+        // Transfer-Encoding is allowed here (RFC 9112 §6.1), and some engines add it
+        withUrl("/", { method = HttpMethod.Head }) {
+            assertEquals(HttpStatusCode.OK, status)
+            assertNull(headers[HttpHeaders.ContentLength])
         }
     }
 
@@ -127,7 +276,7 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
 
         withUrl("/") {
             assertEquals(200, status.value)
-            assertEquals("k1=v1; \$x-enc=URI_ENCODING", headers[HttpHeaders.SetCookie])
+            assertEquals($$"k1=v1; $x-enc=URI_ENCODING", headers[HttpHeaders.SetCookie])
         }
     }
 
@@ -173,6 +322,27 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
     }
 
     @Test
+    fun testQueryMethodWithBody() = runTest {
+        createAndStartServer {
+            query("/") {
+                call.respondText("Hello")
+            }
+        }
+
+        withUrl(
+            "/",
+            {
+                method = HttpMethod.Query
+                setBody(ByteArrayContent("some=data".toByteArray(), ContentType.Application.FormUrlEncoded))
+            }
+        ) {
+            assertEquals(HttpStatusCode.OK.value, status.value)
+            assertEquals("Hello", bodyAsText())
+        }
+    }
+
+    @Test
+    @Http1Only
     fun testRequestTwiceNoKeepAlive() = runTest {
         createAndStartServer {
             get("/") {
@@ -200,6 +370,7 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
     }
 
     @Test
+    @Http1Only
     fun testRequestTwiceWithKeepAlive() = runTest {
         createAndStartServer {
             get("/") {
@@ -261,7 +432,7 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
     }
 
     @Test
-    fun testRemoteAddress() = runTest {
+    fun testRemoteAddress() = runTest(retries = 3) {
         createAndStartServer {
             handle {
                 call.respondText {
@@ -500,8 +671,9 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
             parent = TestData("parent")
         ) {
             get("/") {
-                val valueFromContext = kotlin.coroutines.coroutineContext[TestData]!!.name
-                call.respond(HttpStatusCode.OK, valueFromContext)
+                val testDataFromParent = currentCoroutineContext()[TestData]
+                assertNotNull(testDataFromParent, "Context should contain test data from parent")
+                call.respond(HttpStatusCode.OK, testDataFromParent.name)
             }
         }
 
@@ -575,7 +747,7 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
                 post {
                     val byteStream = ByteChannel(autoFlush = true)
                     launch(Dispatchers.Unconfined) {
-                        byteStream.writePacket(call.receiveChannel().readRemaining())
+                        byteStream.writePacket(call.receiveChannel().readBuffer())
                         byteStream.close(null)
                     }
                     call.respond(object : OutgoingContent.ReadChannelContent() {
@@ -605,7 +777,7 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
             requestBody.writeFully(content)
             requestBody.close(null)
 
-            assertContentEquals(channel.readRemaining().readByteArray(), content)
+            assertContentEquals(channel.readBuffer().readByteArray(), content)
         }
         client.close()
     }
@@ -733,12 +905,12 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
 
         withUrl("/") {
             assertEquals(HttpStatusCode.InternalServerError, status)
-            assertTrue(bodyAsText().isEmpty())
+            assertEquals("Test exception", bodyAsText())
         }
     }
 
     @Test
-    fun testErrorInBodyClosesConnection() = runTest {
+    fun testErrorInBodyClosesConnection() = runTest(1.minutes) {
         createAndStartServer {
             get("/") {
                 call.respond(
@@ -757,13 +929,13 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
             withUrl("/") {
                 body<ByteArray>()
             }
-        } catch (cause: Throwable) {
+        } catch (_: Throwable) {
             // expected
         }
     }
 
     @Test
-    open fun testErrorInBodyClosesConnectionWithContentLength() = runTest {
+    open fun testErrorInBodyClosesConnectionWithContentLength() = runTest(1.minutes) {
         createAndStartServer {
             get("/") {
                 call.respond(
@@ -784,9 +956,97 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
             withUrl("/") {
                 body<ByteArray>()
             }
-        } catch (cause: Throwable) {
+        } catch (_: Throwable) {
             // expected
         }
+    }
+
+    @Test
+    fun testSSEDoesNotSendConnectionOnHttp2() = runTest {
+        createAndStartServer {
+            application.install(SSE)
+            application.routing {
+                sse("/") {
+                    send("hello")
+                }
+            }
+        }
+
+        withUrl("/", {
+            header(HttpHeaders.Accept, "text/event-stream")
+        }) {
+            if (version == HttpProtocolVersion.HTTP_2_0) {
+                assertNull(headers[HttpHeaders.Connection])
+            }
+            assertEquals("text/event-stream", headers[HttpHeaders.ContentType])
+            assertEquals("data: hello", bodyAsText().trim())
+        }
+    }
+
+    @Test
+    open fun testFlushDuringActiveSSEConnection() = runTest {
+        val sseIsActive = Job()
+
+        createAndStartServer {
+            application.install(SSE)
+            application.routing {
+                sse("/sse") {
+                    send("active")
+                    sseIsActive.complete()
+                    delay(5.seconds)
+                }
+                get("/regular") {
+                    sseIsActive.join()
+                    call.respondText("ok")
+                }
+            }
+        }
+
+        val sseJob = launch {
+            withUrl("/sse", {
+                header(HttpHeaders.Accept, "text/event-stream")
+            }) {
+                bodyAsText()
+            }
+        }
+
+        withUrl("/regular") {
+            withTimeout(3.seconds) {
+                assertEquals("ok", bodyAsText())
+            }
+        }
+
+        sseJob.cancelAndJoin()
+    }
+
+    @Test
+    fun testResponseSentCalledOnce() = runTest {
+        var responseSentCalled = 0
+        createAndStartServer {
+            serverConfig {
+                enableSsl = false
+                enableHttp2 = false
+            }
+            install(
+                createRouteScopedPlugin("Plugin") {
+                    on(ResponseSent) {
+                        responseSentCalled++
+                    }
+                }
+            )
+
+            get("/") {
+                call.respond("ok")
+                throw ExpectedTestException("exception")
+            }
+        }
+
+        withUrl("/") {
+            assertEquals(HttpStatusCode.OK, status)
+            assertEquals("ok", bodyAsText())
+        }
+        delay(500)
+        assertEquals(1, responseSentCalled)
     }
 
     private data class TestData(

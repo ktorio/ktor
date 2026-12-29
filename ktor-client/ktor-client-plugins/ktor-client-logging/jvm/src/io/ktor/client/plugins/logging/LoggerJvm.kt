@@ -5,12 +5,13 @@
 package io.ktor.client.plugins.logging
 
 import io.ktor.client.*
+import io.ktor.util.logging.*
 import org.slf4j.*
 import org.slf4j.helpers.NOPLoggerFactory
 
 public actual val Logger.Companion.DEFAULT: Logger
     get() = object : Logger {
-        private val delegate = LoggerFactory.getLogger(HttpClient::class.java)!!
+        private val delegate = KtorSimpleLogger(HttpClient::class.java.name)
         override fun log(message: String) {
             delegate.info(message)
         }
@@ -21,19 +22,21 @@ public actual val Logger.Companion.DEFAULT: Logger
  * Otherwise, uses the [Logger.Companion.DEFAULT].
  * Breaks up long log messages that would be truncated by Android's max log
  * length of 4068 characters.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.logging.ANDROID)
  */
 public val Logger.Companion.ANDROID: Logger by lazy { getAndroidLogger() }
 
 private fun getAndroidLogger(): Logger {
-    val logger = Logger.DEFAULT
-
     val logClass = try {
         Class.forName("android.util.Log")
     } catch (_: ClassNotFoundException) {
-        return MessageLengthLimitingLogger(delegate = logger)
+        return MessageLengthLimitingLogger(delegate = Logger.DEFAULT)
     }
 
-    if (LoggerFactory.getILoggerFactory() !is NOPLoggerFactory) {
+    val factory = LoggerFactory.getILoggerFactory()
+    val logger = Logger.DEFAULT
+    if (factory !is NOPLoggerFactory) {
         return MessageLengthLimitingLogger(delegate = logger)
     }
 
@@ -64,6 +67,9 @@ private class LogcatLogger(logClass: Class<*>, private val fallback: Logger) : L
 
 /**
  * A [Logger] that breaks up log messages into multiple logs no longer than [maxLength]
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.logging.MessageLengthLimitingLogger)
+ *
  * @property maxLength max length allowed for a log message
  * @property minLength if log message is longer than [maxLength], attempt to break the log
  * message at a new line between [minLength] and [maxLength] if one exists

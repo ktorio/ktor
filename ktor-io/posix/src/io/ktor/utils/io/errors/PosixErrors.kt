@@ -1,13 +1,13 @@
 /*
- * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.utils.io.errors
 
-import kotlinx.cinterop.*
-import kotlinx.io.*
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.toKString
 import platform.posix.*
-import kotlin.native.concurrent.*
 
 private val KnownPosixErrors = mapOf(
     EBADF to "EBADF",
@@ -31,6 +31,9 @@ private val KnownPosixErrors = mapOf(
 
 /**
  * Represents a POSIX error. Could be thrown when a POSIX function returns error code.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.errors.PosixException)
+ *
  * @property errno error code that caused this exception
  * @property message error text
  */
@@ -72,7 +75,9 @@ public sealed class PosixException(public val errno: Int, message: String) : Exc
          * Create the corresponding instance of PosixException
          * with error message provided by the underlying POSIX implementation.
          *
-         * @param errno error code returned by [posix.platform.errno]
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.errors.PosixException.Companion.forErrno)
+         *
+         * @param errno error code returned by [platform.posix.errno]
          * @param posixFunctionName optional function name to be included to the exception message
          * @return an instance of [PosixException] or it's subtype
          */
@@ -101,18 +106,31 @@ public sealed class PosixException(public val errno: Int, message: String) : Exc
                 EWOULDBLOCK, EAGAIN -> TryAgainException(errno, message)
 
                 EBADMSG -> BadMessageException(message)
+
                 EINTR -> InterruptedException(message)
+
                 EINVAL -> InvalidArgumentException(message)
+
                 ECONNREFUSED -> ConnectionRefusedException(message)
+
                 ECONNABORTED -> ConnectionAbortedException(message)
+
                 ECONNRESET -> ConnectionResetException(message)
+
                 ENOTCONN -> NotConnectedException(message)
+
                 ETIMEDOUT -> TimeoutIOException(message)
+
                 EOVERFLOW -> OverflowException(message)
+
                 ENOMEM -> NoMemoryException(message)
+
                 ENOTSOCK -> NotSocketException(message)
+
                 EADDRINUSE -> AddressAlreadyInUseException(message)
+
                 ENOENT -> NoSuchFileException(message)
+
                 else -> PosixErrnoException(errno, message)
             }
         }

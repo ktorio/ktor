@@ -1,6 +1,6 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 @file:Suppress("DEPRECATION")
 
@@ -21,14 +21,17 @@ import io.ktor.util.date.*
 import io.ktor.util.logging.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
-import kotlin.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlin.coroutines.CoroutineContext
 
 internal object CacheControl {
     internal val NO_STORE = HeaderValue("no-store")
     internal val NO_CACHE = HeaderValue("no-cache")
+    internal val PUBLIC = HeaderValue("public")
     internal val PRIVATE = HeaderValue("private")
     internal val ONLY_IF_CACHED = HeaderValue("only-if-cached")
     internal val MUST_REVALIDATE = HeaderValue("must-revalidate")
+    internal val PROXY_REVALIDATE = HeaderValue("proxy-revalidate")
 }
 
 internal val LOGGER = KtorSimpleLogger("io.ktor.client.plugins.HttpCache")
@@ -39,21 +42,21 @@ internal val LOGGER = KtorSimpleLogger("io.ktor.client.plugins.HttpCache")
  * the client executes only the first request and skips the second one since data is already saved in a cache.
  *
  * You can learn more from [Caching](https://ktor.io/docs/client-caching.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.cache.HttpCache)
  */
 public class HttpCache private constructor(
-    @Deprecated("This will become internal", level = DeprecationLevel.ERROR)
-    @Suppress("DEPRECATION_ERROR")
-    internal val publicStorage: HttpCacheStorage,
-    @Deprecated("This will become internal", level = DeprecationLevel.ERROR)
-    @Suppress("DEPRECATION_ERROR")
-    internal val privateStorage: HttpCacheStorage,
+    @Suppress("DEPRECATION_ERROR") internal val publicStorage: HttpCacheStorage,
+    @Suppress("DEPRECATION_ERROR") internal val privateStorage: HttpCacheStorage,
     private val publicStorageNew: CacheStorage,
     private val privateStorageNew: CacheStorage,
     private val useOldStorage: Boolean,
-    internal val isSharedClient: Boolean
+    internal val isSharedClient: Boolean,
 ) {
     /**
      * A configuration for the [HttpCache] plugin.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.cache.HttpCache.Config)
      */
     @KtorDsl
     public class Config {
@@ -63,7 +66,11 @@ public class HttpCache private constructor(
 
         /**
          * Specifies if the client where this plugin is installed is shared among multiple users.
-         * When set to true, all responses with `private` Cache-Control directive will not be cached.
+         * When set to true, responses with the `private` Cache-Control directive will not be cached.
+         * Responses to requests with the Authorization header will only be cached when explicitly allowed by
+         * the `public`, `must-revalidate`, or `s-maxage` Cache-Control response directive.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.cache.HttpCache.Config.isShared)
          */
         public var isShared: Boolean = false
 
@@ -71,6 +78,8 @@ public class HttpCache private constructor(
          * Specifies a storage for public cache entries.
          *
          * [HttpCacheStorage.Unlimited] by default.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.cache.HttpCache.Config.publicStorage)
          */
         @Deprecated(
             "This will become internal. Use setter method instead with new storage interface",
@@ -89,6 +98,8 @@ public class HttpCache private constructor(
          * [HttpCacheStorage.Unlimited] by default.
          *
          * Consider using [HttpCacheStorage.Disabled] if the client is used as intermediate.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.cache.HttpCache.Config.privateStorage)
          */
         @Deprecated(
             "This will become internal. Use setter method instead with new storage interface",
@@ -105,6 +116,8 @@ public class HttpCache private constructor(
          * Specifies a storage for public cache entries.
          *
          * [CacheStorage.Unlimited] by default.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.cache.HttpCache.Config.publicStorage)
          */
         public fun publicStorage(storage: CacheStorage) {
             publicStorageNew = storage
@@ -116,10 +129,43 @@ public class HttpCache private constructor(
          * [CacheStorage.Unlimited] by default.
          *
          * Consider using [CacheStorage.Disabled] if the client is used as intermediate.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.cache.HttpCache.Config.privateStorage)
          */
         public fun privateStorage(storage: CacheStorage) {
             privateStorageNew = storage
         }
+    }
+
+    /**
+     * Removes all entries from both public and private cache storages.
+     *
+     * Both storages are always attempted: a failure clearing one does not skip the other.
+     * If both fail, the first failure is thrown with the second attached as a suppressed cause.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.plugins.cache.HttpCache.clearAllCaches)
+     */
+    public suspend fun clearAllCaches() {
+        check(!useOldStorage) {
+            "clearAllCaches() is not supported with deprecated HttpCacheStorage. " +
+                "Please migrate to the new CacheStorage API."
+        }
+        var firstError: Throwable? = null
+        try {
+            privateStorageNew.clear()
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (cause: Throwable) {
+            firstError = cause
+        }
+        try {
+            publicStorageNew.clear()
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (cause: Throwable) {
+            if (firstError == null) firstError = cause else firstError.addSuppressed(cause)
+        }
+        firstError?.let { throw it }
     }
 
     public companion object : HttpClientPlugin<Config, HttpCache> {
@@ -131,8 +177,7 @@ public class HttpCache private constructor(
             val config = Config().apply(block)
 
             with(config) {
-                @Suppress("DEPRECATION_ERROR")
-                return HttpCache(
+                @Suppress("DEPRECATION_ERROR") return HttpCache(
                     publicStorage = publicStorage,
                     privateStorage = privateStorage,
                     publicStorageNew = publicStorageNew,
@@ -143,14 +188,17 @@ public class HttpCache private constructor(
             }
         }
 
-        @OptIn(InternalAPI::class)
         override fun install(plugin: HttpCache, scope: HttpClient) {
-            val CachePhase = PipelinePhase("Cache")
-            scope.sendPipeline.insertPhaseAfter(HttpSendPipeline.State, CachePhase)
+            val cacheRequestPhase = PipelinePhase("Cache")
+            scope.sendPipeline.insertPhaseAfter(HttpSendPipeline.State, cacheRequestPhase)
 
-            scope.sendPipeline.intercept(CachePhase) { content ->
+            scope.sendPipeline.intercept(cacheRequestPhase) { content ->
                 if (content !is OutgoingContent.NoContent) return@intercept
                 if (context.method != HttpMethod.Get || !context.url.protocol.canStore()) return@intercept
+
+                if (plugin.isSharedClient && context.headers.contains(HttpHeaders.Authorization)) {
+                    return@intercept
+                }
 
                 if (plugin.useOldStorage) {
                     interceptSendLegacy(plugin, content, scope)
@@ -159,20 +207,19 @@ public class HttpCache private constructor(
 
                 val cache = plugin.findResponse(context, content)
                 if (cache == null) {
-                    LOGGER.trace("No cached response for ${context.url} found")
-                    val header = parseHeaderValue(context.headers[HttpHeaders.CacheControl])
+                    LOGGER.trace { "No cached response for ${context.url} found" }
+                    val header = context.headers.cacheControlDirectives()
                     if (CacheControl.ONLY_IF_CACHED in header) {
-                        LOGGER.trace("No cache found and \"only-if-cached\" set for ${context.url}")
+                        LOGGER.trace { "No cache found and \"only-if-cached\" set for ${context.url}" }
                         proceedWithMissingCache(scope)
                     }
                     return@intercept
                 }
-                val validateStatus = shouldValidate(cache.expires, cache.headers, context)
+                val validateStatus = shouldValidate(cache.expires, cache.headers, context, plugin.isSharedClient)
 
                 if (validateStatus == ValidateStatus.ShouldNotValidate) {
-                    val cachedCall = cache
-                        .createResponse(scope, RequestForCache(context.build()), context.executionContext)
-                        .call
+                    val cachedCall =
+                        cache.createResponse(scope, RequestForCache(context.build()), context.executionContext).call
                     proceedWithCache(scope, cachedCall)
                     return@intercept
                 }
@@ -183,16 +230,19 @@ public class HttpCache private constructor(
                 }
 
                 cache.headers[HttpHeaders.ETag]?.let { etag ->
-                    LOGGER.trace("Adding If-None-Match=$etag for ${context.url}")
+                    LOGGER.trace { "Adding If-None-Match=$etag for ${context.url}" }
                     context.header(HttpHeaders.IfNoneMatch, etag)
                 }
                 cache.headers[HttpHeaders.LastModified]?.let {
-                    LOGGER.trace("Adding If-Modified-Since=$it for ${context.url}")
+                    LOGGER.trace { "Adding If-Modified-Since=$it for ${context.url}" }
                     context.header(HttpHeaders.IfModifiedSince, it)
                 }
             }
 
-            scope.receivePipeline.intercept(HttpReceivePipeline.State) { response ->
+            val cacheResponsePhase = PipelinePhase("Cache")
+            scope.receivePipeline.insertPhaseAfter(HttpReceivePipeline.State, cacheResponsePhase)
+
+            scope.receivePipeline.intercept(cacheResponsePhase) { response ->
                 if (response.call.request.method != HttpMethod.Get) return@intercept
 
                 if (plugin.useOldStorage) {
@@ -201,20 +251,26 @@ public class HttpCache private constructor(
                 }
 
                 if (response.status.isSuccess()) {
-                    LOGGER.trace("Caching response for ${response.call.request.url}")
+                    LOGGER.trace { "Caching response for ${response.call.request.url}" }
                     val cachedData = plugin.cacheResponse(response)
                     if (cachedData != null) {
-                        val reusableResponse = cachedData
-                            .createResponse(scope, response.request, response.coroutineContext)
+                        val reusableResponse = cachedData.createResponse(
+                            scope,
+                            response.request,
+                            response.coroutineContext
+                        )
                         proceedWith(reusableResponse)
                         return@intercept
                     }
                 }
 
                 if (response.status == HttpStatusCode.NotModified) {
-                    LOGGER.trace("Not modified response for ${response.call.request.url}, replying from cache")
-                    val responseFromCache = plugin.findAndRefresh(response.call.request, response)
-                        ?: throw InvalidCacheStateException(response.call.request.url)
+                    LOGGER.trace { "Not modified response for ${response.call.request.url}, replying from cache" }
+                    val responseFromCache = refreshNotModifiedResponse(
+                        response.call.request,
+                        response,
+                        plugin::findAndRefresh,
+                    )
 
                     scope.monitor.raise(HttpResponseFromCache, responseFromCache)
                     proceedWith(responseFromCache)
@@ -276,8 +332,10 @@ public class HttpCache private constructor(
 
     private suspend fun cacheResponse(response: HttpResponse): CachedResponseData? {
         val request = response.call.request
-        val responseCacheControl: List<HeaderValue> = response.cacheControl()
-        val requestCacheControl: List<HeaderValue> = request.cacheControl()
+        val responseCacheControl: List<HeaderValue> = response.headers.cacheControlDirectives()
+        val requestCacheControl: List<HeaderValue> = request.headers.cacheControlDirectives()
+
+        if (!authorizationAllowsStoring(request, responseCacheControl)) return null
 
         val isPrivate = CacheControl.PRIVATE in responseCacheControl
         val storage = when {
@@ -295,7 +353,7 @@ public class HttpCache private constructor(
 
     private suspend fun findAndRefresh(request: HttpRequest, response: HttpResponse): HttpResponse? {
         val url = response.call.request.url
-        val cacheControl = response.cacheControl()
+        val cacheControl = response.headers.cacheControlDirectives()
 
         val isPrivate = CacheControl.PRIVATE in cacheControl
         val storage = when {
@@ -304,31 +362,34 @@ public class HttpCache private constructor(
             else -> publicStorageNew
         }
 
-        val varyKeysFrom304 = response.varyKeys()
-        val cache = findResponse(storage, varyKeysFrom304, url, request) ?: return null
-        val newVaryKeys = varyKeysFrom304.ifEmpty { cache.varyKeys }
-        storage.store(request.url, cache.copy(newVaryKeys, response.cacheExpires(isSharedClient)))
-        return cache.createResponse(request.call.client, request, response.coroutineContext)
+        val cache = storage.selectResponseToUpdate(response, url, request) ?: return null
+        val newVaryKeys = response.varyKeys().ifEmpty { cache.varyKeys }
+        val mergedHeaders = cache.headers.merge(response.headers)
+        val expires = response.cacheExpires(isSharedClient)
+        val updatedCache = cache.copy(newVaryKeys, expires, mergedHeaders)
+
+        if (cache.varyKeys != newVaryKeys) {
+            storage.remove(url, cache.varyKeys)
+        }
+        storage.store(request.url, updatedCache)
+        return updatedCache.createResponse(request.call.client, request, response.coroutineContext)
     }
 
-    private suspend fun findResponse(
-        storage: CacheStorage,
-        varyKeys: Map<String, String>,
+    private suspend fun CacheStorage.selectResponseToUpdate(
+        response: HttpResponse,
         url: Url,
         request: HttpRequest
-    ): CachedResponseData? = when {
-        varyKeys.isNotEmpty() -> {
-            storage.find(url, varyKeys)
-        }
+    ): CachedResponseData? {
+        val varyKeys = response.varyKeys().takeIf { it.isNotEmpty() }
+        varyKeys?.let { find(url, varyKeys) }?.let { return it }
 
-        else -> {
-            val requestHeaders = mergedHeadersLookup(request.content, request.headers::get, request.headers::getAll)
-            storage.findAll(url)
-                .sortedByDescending { it.responseTime }
-                .firstOrNull { cachedResponse ->
-                    cachedResponse.varyKeys.all { (key, value) -> requestHeaders(key) == value }
-                }
-        }
+        val requestHeaders = mergedHeadersLookup(request.content, request.headers::get, request.headers::getAll)
+        val cachedResponses = findAll(url).sortedByDescending { it.responseTime }
+
+        cachedResponses.firstOrNull { it.varyKeys.all { (key, value) -> requestHeaders(key) == value } }
+            ?.let { return it }
+
+        return cachedResponses.selectResponseToFreshen(response) { it.headers }
     }
 
     private suspend fun findResponse(context: HttpRequestBuilder, content: OutgoingContent): CachedResponseData? {
@@ -347,6 +408,14 @@ public class HttpCache private constructor(
     }
 }
 
+internal fun Headers.cacheControlDirectives(): List<HeaderValue> =
+    parseCacheControl(getAll(HttpHeaders.CacheControl))
+internal fun HeadersBuilder.cacheControlDirectives(): List<HeaderValue> =
+    parseCacheControl(getAll(HttpHeaders.CacheControl))
+
+private fun parseCacheControl(values: List<String>?): List<HeaderValue> =
+    parseHeaderValue(values?.joinToString(",")).map { HeaderValue(it.value.lowercase(), it.params) }
+
 @OptIn(InternalAPI::class)
 internal fun mergedHeadersLookup(
     content: OutgoingContent,
@@ -355,16 +424,35 @@ internal fun mergedHeadersLookup(
 ): (String) -> String = block@{ header ->
     return@block when (header) {
         HttpHeaders.ContentLength -> content.contentLength?.toString() ?: ""
+
         HttpHeaders.ContentType -> content.contentType?.toString() ?: ""
+
         HttpHeaders.UserAgent -> {
             content.headers[HttpHeaders.UserAgent] ?: headerExtractor(HttpHeaders.UserAgent) ?: KTOR_DEFAULT_USER_AGENT
         }
 
         else -> {
-            val value = content.headers.getAll(header) ?: allHeadersExtractor(header) ?: emptyList()
-            value.joinToString(";")
+            val value = content.headers.getAll(header) ?: allHeadersExtractor(header)
+            value.joinHeaderValues()
         }
     }
+}
+
+internal fun HttpCache.authorizationAllowsStoring(
+    request: HttpRequest,
+    responseCacheControl: List<HeaderValue>,
+): Boolean = !isSharedClient ||
+    HttpHeaders.Authorization !in request.headers ||
+    responseCacheControl.any { it.allowsSharedCachingOfAuthorizedResponse() }
+
+internal fun HeaderValue.isSMaxAge(): Boolean = params.isEmpty() && value.substringBefore('=') == "s-maxage"
+
+private fun HeaderValue.allowsSharedCachingOfAuthorizedResponse(): Boolean {
+    if (this == CacheControl.PUBLIC || this == CacheControl.MUST_REVALIDATE) return true
+    if (!isSMaxAge()) return false
+
+    val seconds = value.substringAfter('=', missingDelimiterValue = "")
+    return seconds.isNotEmpty() && seconds.all { it in '0'..'9' }
 }
 
 public class InvalidCacheStateException(requestUrl: Url) : IllegalStateException(

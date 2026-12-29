@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.websocket
@@ -9,10 +9,17 @@ import io.ktor.http.content.*
 import io.ktor.http.websocket.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
+import io.ktor.util.logging.*
 import io.ktor.utils.io.*
 import io.ktor.websocket.*
-import kotlinx.coroutines.*
-import kotlin.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
+import kotlin.coroutines.CoroutineContext
 
 /**
  * An [OutgoingContent] response object that could be used to `respond()`: it will cause application engine to
@@ -23,6 +30,8 @@ import kotlin.coroutines.*
  *
  * [handle] function is applied to a session and as far as it is a RAW session, you should handle all low-level
  * frames yourself and deal with ping/pongs, timeouts, close frames, frame fragmentation and so on.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.WebSocketUpgrade)
  *
  * @param call that is starting web socket session
  * @param protocol web socket negotiated protocol name (optional)
@@ -46,11 +55,12 @@ public class WebSocketUpgrade(
      * [handle] function is applied to a session and as far as it is a RAW session, you should handle all low-level
      * frames yourself and deal with ping/pongs, timeouts, close frames, frame fragmentation and so on.
      *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.websocket.WebSocketUpgrade.WebSocketUpgrade)
+     *
      * @param call that is starting web socket session
      * @param protocol web socket negotiated protocol name (optional)
      * @param handle function that is started once HTTP upgrade complete and the session will end once this function exit
      */
-    @Suppress("unused")
     public constructor(
         call: ApplicationCall,
         protocol: String? = null,
@@ -89,7 +99,8 @@ public class WebSocketUpgrade(
             output,
             plugin.maxFrameSize,
             plugin.masking,
-            coroutineContext = engineContext + (coroutineContext[Job] ?: EmptyCoroutineContext)
+            coroutineContext = call.coroutineContext + engineContext,
+            channelsConfig = plugin.channelsConfig
         )
 
         webSocket.launch(WebSocketHandlerCoroutineName) {
@@ -97,6 +108,15 @@ public class WebSocketUpgrade(
                 webSocket.handle()
                 webSocket.flush()
             } catch (cause: Throwable) {
+                // Deliver a frame the session already queued, such as Close(TOO_BIG), while the connection is still
+                // usable, without waiting forever for a peer that stopped reading.
+                if (cause !is CancellationException && cause !is IOException) {
+                    try {
+                        withTimeoutOrNull(plugin.timeoutMillis) { webSocket.flush() }
+                    } catch (flushCause: Exception) {
+                        call.application.log.debug(flushCause) { "WebSocket flush failed after $cause; ignoring" }
+                    }
+                }
                 webSocket.cancel("WebSocket is cancelled", cause)
             } finally {
                 webSocket.cancel()
@@ -125,7 +145,7 @@ public class WebSocketUpgrade(
         }
 
         if (extensionHeaders.isNotEmpty()) {
-            append(HttpHeaders.SecWebSocketExtensions, extensionHeaders.joinToString(";"))
+            append(HttpHeaders.SecWebSocketExtensions, extensionHeaders.joinToString(","))
         }
 
         return extensionsToUse

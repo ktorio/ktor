@@ -1,6 +1,7 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
+
 package io.ktor.utils.io.charsets
 
 import io.ktor.utils.io.core.*
@@ -16,7 +17,7 @@ private const val DECODING_BUFFER_SIZE = 8192
 public actual object Charsets {
     public actual val UTF_8: Charset by lazy { CharsetIconv("UTF-8") }
     public actual val ISO_8859_1: Charset by lazy { CharsetIconv("ISO-8859-1") }
-    internal val UTF_16: Charset by lazy { CharsetIconv(platformUtf16) }
+    internal val UTF_16: Charset by lazy { CharsetIconv("UTF-16") }
 }
 
 internal actual fun findCharset(name: String): Charset {
@@ -39,10 +40,7 @@ private class CharsetIconv(name: String) : Charset(name) {
     override fun newDecoder(): CharsetDecoder = CharsetDecoderImpl(this)
 }
 
-internal fun iconvCharsetName(name: String) = when (name) {
-    "UTF-16" -> platformUtf16
-    else -> name
-}
+internal fun iconvCharsetName(name: String) = name
 
 @OptIn(ExperimentalForeignApi::class)
 private val negativePointer = (-1L).toCPointer<IntVar>()
@@ -76,6 +74,7 @@ internal actual fun CharsetEncoder.encodeImpl(input: CharSequence, fromIndex: In
 
                 while (inbytesleft.value.toLong() > 0) {
                     UnsafeBufferOperations.writeToTail(dst.buffer, 1) { to, toStart, toEnd ->
+                        @Suppress("REDUNDANT_CALL_OF_CONVERSION_METHOD")
                         to.usePinned {
                             outbuf.value = it.addressOf(toStart).reinterpret()
                             outbytesleft.value = (toEnd - toStart).toULong()
@@ -122,7 +121,10 @@ public actual fun CharsetDecoder.decode(input: Source, dst: Appendable, max: Int
                 val outbytesleft = alloc<size_tVar>()
 
                 while (!input.exhausted() && copied < max) {
+                    var bytesConsumed = 0
+                    var headSegmentSize = 0
                     UnsafeBufferOperations.readFromHead(input.buffer) { data, startIndex, endIndex ->
+                        headSegmentSize = endIndex - startIndex
                         data.usePinned {
                             inbuf.value = it.addressOf(startIndex).reinterpret()
                             inbytesleft.value = (endIndex - startIndex).toULong()
@@ -131,6 +133,7 @@ public actual fun CharsetDecoder.decode(input: Source, dst: Appendable, max: Int
                             outbytesleft.value = (chars.size * 2).toULong()
 
                             val result = iconv(cd, inbuf.ptr, inbytesleft.ptr, outbuf.ptr, outbytesleft.ptr)
+                            @Suppress("REDUNDANT_CALL_OF_CONVERSION_METHOD")
                             if (result == MAX_SIZE.toULong()) {
                                 checkIconvResult(posix_errno())
                             }
@@ -142,8 +145,20 @@ public actual fun CharsetDecoder.decode(input: Source, dst: Appendable, max: Int
 
                             val consumed = (endIndex - startIndex - inbytesleft.value.toInt())
                             copied += consumed
+                            bytesConsumed = consumed
                             consumed
                         }
+                    }
+
+                    if (bytesConsumed == 0) {
+                        if (input.buffer.size > headSegmentSize.toLong()) {
+                            // Incomplete multi-byte character at segment boundary.
+                            // Consolidate all remaining bytes into a single contiguous segment.
+                            val remaining = input.readByteArray()
+                            input.buffer.write(remaining)
+                            continue
+                        }
+                        throw MalformedInputException("Incomplete or truncated byte sequence at input")
                     }
                 }
             }
@@ -155,7 +170,6 @@ public actual fun CharsetDecoder.decode(input: Source, dst: Appendable, max: Int
     }
 }
 
-@OptIn(ExperimentalForeignApi::class)
 internal actual fun CharsetEncoder.encodeToByteArrayImpl(
     input: CharSequence,
     fromIndex: Int,

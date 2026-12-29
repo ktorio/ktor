@@ -45,15 +45,17 @@ internal class DelegatingTestClientEngine(
 
     @InternalAPI
     override suspend fun execute(data: HttpRequestData): HttpResponseData {
+        val authority = data.url.protocolWithAuthority
+        val externalApplication = config.testApplicationProvder().externalApplications[authority]
+        if (externalApplication != null) {
+            externalApplication.start()
+            return externalEngines[authority]!!.execute(data)
+        }
+
         config.testApplicationProvder().start()
         val mainEngineHostWithPorts = mainEngineHostWithPortsDeferred.await()
-        val authority = data.url.protocolWithAuthority
         val hostWithPort = data.url.hostWithPort
         return when {
-            externalEngines.containsKey(authority) -> {
-                externalEngines[authority]!!.execute(data)
-            }
-
             hostWithPort in mainEngineHostWithPorts -> {
                 mainEngine.execute(data)
             }
@@ -80,6 +82,8 @@ internal class DelegatingTestClientEngine(
 
 /**
  * Thrown when a request is made to an unknown resource
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.client.InvalidTestRequestException)
  */
 public class InvalidTestRequestException(
     authority: String,

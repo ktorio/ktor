@@ -1,0 +1,2 @@
+io.ktor:ktor-client-apache-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-apache/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

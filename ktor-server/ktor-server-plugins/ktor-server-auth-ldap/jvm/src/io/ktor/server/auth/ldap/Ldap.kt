@@ -14,8 +14,10 @@ import javax.naming.directory.*
  * This function accepts a credential and validates it against a specified LDAP server.
  *
  * To learn more about LDAP authentication in Ktor, see [LDAP](https://ktor.io/docs/ldap.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.ldap.ldapAuthenticate)
  */
-public fun <K : Credential, P : Any> ldapAuthenticate(
+public fun <K : Any, P : Any> ldapAuthenticate(
     credential: K,
     ldapServerURL: String,
     ldapEnvironmentBuilder: (MutableMap<String, Any?>) -> Unit = {},
@@ -28,7 +30,7 @@ public fun <K : Credential, P : Any> ldapAuthenticate(
         } finally {
             root.close()
         }
-    } catch (ne: NamingException) {
+    } catch (_: NamingException) {
         null
     }
 }
@@ -38,13 +40,19 @@ public fun <K : Credential, P : Any> ldapAuthenticate(
  * This function accepts [UserPasswordCredential] and validates it against a specified LDAP server.
  *
  * To learn more about LDAP authentication in Ktor, see [LDAP](https://ktor.io/docs/ldap.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.ldap.ldapAuthenticate)
  */
-public fun <P : Principal> ldapAuthenticate(
+public fun <P : Any> ldapAuthenticate(
     credential: UserPasswordCredential,
     ldapServerURL: String,
     userDNFormat: String,
     validate: InitialDirContext.(UserPasswordCredential) -> P?
 ): P? {
+    // RFC 4513 §5.1.2: a simple bind with a DN and an empty password is an "unauthenticated bind"
+    // that many servers accept as anonymous, so it must never be treated as successful authentication.
+    if (credential.name.isEmpty() || credential.password.isEmpty()) return null
+
     val configurator: (MutableMap<String, Any?>) -> Unit = { env ->
         env[Context.SECURITY_AUTHENTICATION] = "simple"
         env[Context.SECURITY_PRINCIPAL] = userDNFormat.format(ldapEscape(credential.name))
@@ -59,6 +67,8 @@ public fun <P : Principal> ldapAuthenticate(
  * This function accepts [UserPasswordCredential] and validates it against a specified LDAP server.
  *
  * To learn more about LDAP authentication in Ktor, see [LDAP](https://ktor.io/docs/ldap.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.ldap.ldapAuthenticate)
  */
 public fun ldapAuthenticate(
     credential: UserPasswordCredential,
@@ -79,8 +89,8 @@ private fun ldapLogin(ldapURL: String, ldapEnvironmentBuilder: (MutableMap<Strin
 }
 
 internal fun ldapEscape(string: String): String {
-    for (index in 0..string.lastIndex) {
-        val character = string[index]
+    for ((index, element) in string.withIndex()) {
+        val character = element
         if (character.shouldEscape()) {
             return ldapEscapeImpl(string, index)
         }
@@ -119,10 +129,18 @@ private val ESCAPE_CHARACTERS = charArrayOf(' ', '"', '#', '+', ',', ';', '<', '
 
 private fun Char.shouldEscape(): Boolean = this.code.let { codepoint ->
     when (codepoint) {
-        in 0x3f..0x7e -> codepoint == 0x5c // the only forbidden character is backslash
-        in 0x2d..0x3a -> false // minus, point, slash (allowed), digits + colon :
-        in 0x24..0x2a -> false // $%&'()*
-        0x21 -> false // exclamation
+        // the only forbidden character is backslash
+        in 0x3f..0x7e -> codepoint == 0x5c
+
+        // minus, point, slash (allowed), digits + colon :
+        in 0x2d..0x3a -> false
+
+        // $%&'()*
+        in 0x24..0x2a -> false
+
+        // exclamation
+        0x21 -> false
+
         else -> true
     }
 }

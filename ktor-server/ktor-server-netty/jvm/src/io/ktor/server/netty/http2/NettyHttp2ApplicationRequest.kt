@@ -16,7 +16,6 @@ import kotlinx.coroutines.channels.*
 import java.net.*
 import kotlin.coroutines.*
 
-@OptIn(InternalAPI::class)
 internal class NettyHttp2ApplicationRequest(
     call: PipelineCall,
     coroutineContext: CoroutineContext,
@@ -32,21 +31,10 @@ internal class NettyHttp2ApplicationRequest(
     keepAlive = true
 ) {
 
-    override val engineHeaders: Headers by lazy {
-        Headers.build {
-            nettyHeaders.forEach { (name, value) ->
-                if (name.isNotEmpty() && name[0] != ':') {
-                    append(
-                        name.toString(),
-                        value.toString()
-                    )
-                }
-            }
-        }
-    }
+    override val engineHeaders: Headers = NettyApplicationMultiplexedRequestHeaders(nettyHeaders)
 
     @OptIn(ObsoleteCoroutinesApi::class)
-    val contentActor = actor<Http2DataFrame>(
+    val contentActor = actor(
         Dispatchers.Unconfined,
         kotlinx.coroutines.channels.Channel.UNLIMITED
     ) {

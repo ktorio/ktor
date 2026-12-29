@@ -1,6 +1,7 @@
 /*
- * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
+
 package io.ktor.server.plugins.bodylimit
 
 import io.ktor.client.request.*
@@ -11,9 +12,12 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
+import io.ktor.test.*
 import io.ktor.utils.io.*
-import kotlinx.coroutines.test.*
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class RequestBodyLimitTest {
 
@@ -147,7 +151,7 @@ class RequestBodyLimitTest {
         assertFailsWith<PayloadTooLargeException> {
             ByteReadChannel("This is too long")
                 .applyLimit(5)
-                .readUTF8Line()
+                .readLine()
         }
     }
 
@@ -156,7 +160,7 @@ class RequestBodyLimitTest {
         val expected = "This is OK"
         val actual = ByteReadChannel(expected)
             .applyLimit(10)
-            .readUTF8Line()
+            .readLine()
         assertEquals(expected, actual)
     }
 
@@ -169,7 +173,13 @@ class RequestBodyLimitTest {
         }
         val actual = channelThatClosesAfterFirstCheck
             .applyLimit(10)
-            .readUTF8Line()
+            .readLine()
         assertNull(actual)
+    }
+
+    @Test
+    fun channelApplyLimitClosedSourceIsImmediatelyClosed() = runTest {
+        val limited = ByteReadChannel.Empty.applyLimit(10)
+        assertEquals(true, limited.isClosedForRead)
     }
 }

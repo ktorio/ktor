@@ -9,14 +9,28 @@ import kotlin.jvm.*
 
 /**
  * A WebSocket close reason.
- * @property code - close reason code as per RFC 6455, recommended to be one of [CloseReason.Codes]
- * @property message - a close reason message, could be empty
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.CloseReason)
+ *
+ * @property code - close reason code as per RFC 6455, recommended to be one of [Codes]
+ * @property message - a close reason message; could be empty
+ * @throws IllegalArgumentException if [message] is longer than 123 bytes when UTF-8-encoded
  */
 public data class CloseReason(val code: Short, val message: String) {
+    init {
+        val size = message.utf8Size()
+        require(size <= MAX_CLOSE_REASON_MESSAGE_SIZE) {
+            "Close reason message is too long: $size bytes, but must not exceed " +
+                "$MAX_CLOSE_REASON_MESSAGE_SIZE bytes when UTF-8-encoded"
+        }
+    }
+
     public constructor(code: Codes, message: String) : this(code.code, message)
 
     /**
      * An enum value for this [code] or `null` if the [code] is not listed in [Codes]
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.CloseReason.knownReason)
      */
     val knownReason: Codes?
         get() = Codes.byCode(code)
@@ -29,6 +43,8 @@ public data class CloseReason(val code: Short, val message: String) {
      * Standard close reason codes
      *
      * see https://tools.ietf.org/html/rfc6455#section-7.4 for list of codes
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.CloseReason.Codes)
      */
     public enum class Codes(public val code: Short) {
         NORMAL(1000),
@@ -64,9 +80,17 @@ public data class CloseReason(val code: Short, val message: String) {
 
             /**
              * Get enum value by close reason code
+             *
+             * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.CloseReason.Codes.Companion.byCode)
+             *
              * @return enum instance or null if [code] is not in standard
              */
             public fun byCode(code: Short): Codes? = byCodeMap[code]
         }
+    }
+
+    internal companion object {
+        fun truncated(code: Codes, message: String): CloseReason =
+            CloseReason(code, message.utf8Truncate(MAX_CLOSE_REASON_MESSAGE_SIZE))
     }
 }

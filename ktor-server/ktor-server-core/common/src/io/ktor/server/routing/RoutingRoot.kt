@@ -1,12 +1,13 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.server.routing
 
 import io.ktor.events.EventDefinition
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.plugins.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.util.*
@@ -23,6 +24,8 @@ internal val LOGGER = KtorSimpleLogger("io.ktor.server.routing.Routing")
  * A root routing node of an [Application].
  * You can learn more about routing in Ktor from [Routing](https://ktor.io/docs/routing-in-ktor.html).
  *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingRoot)
+ *
  * @param application is an instance of [Application] for this routing node.
  */
 @KtorDsl
@@ -37,14 +40,27 @@ public class RoutingRoot(
     Routing {
     private val tracers = mutableListOf<(RoutingResolveTrace) -> Unit>()
 
+    /**
+     * Lazy, cached path-only fast-path index over this routing tree.
+     *
+     * The tree is built on first access using a snapshot of the current tree and reused for
+     * the lifetime of this [RoutingRoot]. It is intentionally not invalidated on dynamic
+     * route additions in this revision; routes that are added after the first request will
+     * still resolve correctly via the DFS fallback, but will not benefit from fast-path
+     * resolution until the cache is rebuilt.
+     */
+    internal val pathTree: RoutingPathTree by lazy { RoutingPathTree.build(this) }
+
     init {
         addDefaultTracing()
     }
 
     private fun addDefaultTracing() {
-        tracers.add {
-            if (LOGGER.isTraceEnabled) {
-                LOGGER.trace(it.buildText())
+        // Only add the tracer if trace logging is enabled to avoid allocating
+        // RoutingResolveTrace and RoutingResolveTraceEntry objects on every request
+        if (LOGGER.isTraceEnabled) {
+            tracers.add {
+                LOGGER.trace { it.buildText() }
             }
         }
     }
@@ -53,6 +69,8 @@ public class RoutingRoot(
      * Registers a function used to trace route resolution.
      * Might be useful if you need to understand why a route isn't executed.
      * To learn more, see [Tracing routes](https://ktor.io/docs/tracing-routes.html).
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingRoot.trace)
      */
     public override fun trace(block: (RoutingResolveTrace) -> Unit) {
         tracers.add(block)
@@ -60,6 +78,20 @@ public class RoutingRoot(
 
     @OptIn(InternalAPI::class)
     public suspend fun interceptor(context: PipelineContext<Unit, PipelineCall>) {
+        // Fast path, if we can resolve the route entirely from the path and there are no tracers
+        if (tracers.isEmpty()) {
+            val call = context.call
+            val fast = try {
+                pathTree.tryResolve(call.request.path(), call.request.httpMethod)
+            } catch (cause: URLDecodeException) {
+                throw BadRequestException("Url decode failed for ${call.request.uri}", cause)
+            }
+            if (fast != null) {
+                executeResult(context, fast.route, fast.parameters)
+                return
+            }
+        }
+
         val resolveContext = RoutingResolveContext(this, context.call, tracers)
         when (val resolveResult = resolveContext.resolve()) {
             is RoutingResolveResult.Success ->
@@ -98,6 +130,14 @@ public class RoutingRoot(
         application.monitor.raise(RoutingCallStarted, routingCall)
         try {
             routingCallPipeline.execute(routingApplicationCall)
+            if (!routingApplicationCall.isHandled) {
+                routingApplicationCall.response.status()?.let { status ->
+                    routingApplicationCall.respond(status)
+                }
+            }
+        } catch (cause: Throwable) {
+            routingCall.attributes.put(routingCallKey, routingCall)
+            throw cause
         } finally {
             application.monitor.raise(RoutingCallFinished, routingCall)
         }
@@ -122,17 +162,22 @@ public class RoutingRoot(
 
     /**
      * An installation object of the [RoutingRoot] plugin.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingRoot.Plugin)
      */
-    @Suppress("PublicApiImplicitType")
     public companion object Plugin : BaseApplicationPlugin<Application, Routing, RoutingRoot> {
 
         /**
          * A definition for an event that is fired when routing-based call processing starts.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingRoot.Plugin.RoutingCallStarted)
          */
         public val RoutingCallStarted: EventDefinition<RoutingCall> = EventDefinition()
 
         /**
          * A definition for an event that is fired when routing-based call processing is finished.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.RoutingRoot.Plugin.RoutingCallFinished)
          */
         public val RoutingCallFinished: EventDefinition<RoutingCall> = EventDefinition()
 
@@ -148,19 +193,25 @@ public class RoutingRoot(
 
 /**
  * Gets an [Application] for this [RoutingNode] by scanning the hierarchy to the root.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.application)
  */
 public val Route.application: Application
     get() = when (this) {
         is RoutingRoot -> application
+
         else -> parent?.application ?: throw UnsupportedOperationException(
             "Cannot retrieve application from unattached routing entry"
         )
     }
 
 /**
- * Installs a [RoutingRoot] plugin for the this [Application] and runs a [configuration] script on it.
+ * Installs a [RoutingRoot] plugin for this [Application] and runs a [configuration] script on it.
  * You can learn more about routing in Ktor from [Routing](https://ktor.io/docs/routing-in-ktor.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.routing.routing)
  */
-@KtorDsl
 public fun Application.routing(configuration: Routing.() -> Unit): RoutingRoot =
     pluginOrNull(RoutingRoot)?.apply(configuration) ?: install(RoutingRoot, configuration)
+
+internal val routingCallKey = AttributeKey<RoutingCall>("RoutingHandler")

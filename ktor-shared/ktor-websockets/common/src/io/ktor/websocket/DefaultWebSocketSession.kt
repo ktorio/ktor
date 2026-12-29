@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2022 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.websocket
@@ -8,39 +8,64 @@ import io.ktor.util.cio.*
 import io.ktor.util.logging.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
-import kotlinx.atomicfu.*
+import kotlinx.atomicfu.AtomicBoolean
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.*
-import kotlinx.io.*
-import kotlin.coroutines.*
+import kotlinx.io.IOException
+import kotlinx.io.Sink
+import kotlinx.io.readByteArray
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 internal val LOGGER = KtorSimpleLogger("io.ktor.websocket.WebSocket")
 
 /**
+ * Ping interval meaning pinger is disabled.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.PINGER_DISABLED)
+ *
+ * @see DefaultWebSocketSession.pingIntervalMillis
+ */
+public const val PINGER_DISABLED: Long = 0
+
+/**
  * A default WebSocket session with ping-pong and timeout processing and built-in [closeReason] population.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession)
  */
 public interface DefaultWebSocketSession : WebSocketSession {
 
     /**
-     * Specifies the ping interval or `-1L` to disable pinger. Note that pongs will be handled despite this setting.
+     * Specifies the ping interval or disables ping if [PINGER_DISABLED] is specified.
+     * Note that pongs will be handled despite this setting.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession.pingIntervalMillis)
      */
     public var pingIntervalMillis: Long
 
     /**
      * Specifies a timeout to wait for pong reply to ping; otherwise, the session will be terminated immediately.
-     * It doesn't have any effect if [pingIntervalMillis] is `-1` (pinger is disabled).
+     * It doesn't have any effect if [pingIntervalMillis] is [PINGER_DISABLED].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession.timeoutMillis)
      */
     public var timeoutMillis: Long
 
     /**
      * A close reason for this session. It could be `null` if a session is terminated with no close reason
-     * (for example due to connection failure).
+     * (for example, due to connection failure).
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession.closeReason)
      */
     public val closeReason: Deferred<CloseReason?>
 
     /**
      * Starts a WebSocket conversation.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession.start)
      *
      * @param negotiatedExtensions specify negotiated extensions list to use in current session.
      */
@@ -50,14 +75,52 @@ public interface DefaultWebSocketSession : WebSocketSession {
 
 /**
  * Creates [DefaultWebSocketSession] from a session.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession)
+ *
+ * @param session raw [WebSocketSession] to wrap.
+ * @param pingIntervalMillis interval between pings or [PINGER_DISABLED] to disable.
+ * @param timeoutMillis timeout for pings.
  */
 public fun DefaultWebSocketSession(
     session: WebSocketSession,
-    pingInterval: Long = -1L,
-    timeoutMillis: Long = 15000L
+    pingIntervalMillis: Long = PINGER_DISABLED,
+    timeoutMillis: Long = 15_000L,
 ): DefaultWebSocketSession {
     require(session !is DefaultWebSocketSession) { "Cannot wrap other DefaultWebSocketSession" }
-    return DefaultWebSocketSessionImpl(session, pingInterval, timeoutMillis)
+    return DefaultWebSocketSessionImpl(
+        raw = session,
+        pingIntervalMillis,
+        timeoutMillis,
+        incomingFramesConfig = ChannelConfig.UNLIMITED,
+        outgoingFramesConfig = OUTGOING_CHANNEL_CONFIG ?: ChannelConfig.UNLIMITED
+    )
+}
+
+/**
+ * Creates [DefaultWebSocketSession] from a session.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.DefaultWebSocketSession)
+ *
+ * @param session raw [WebSocketSession] to wrap.
+ * @param pingIntervalMillis interval between pings or [PINGER_DISABLED] to disable.
+ * @param timeoutMillis timeout for pings.
+ * @param channelsConfig configuration for the I/O frame channels.
+ */
+public fun DefaultWebSocketSession(
+    session: WebSocketSession,
+    pingIntervalMillis: Long = PINGER_DISABLED,
+    timeoutMillis: Long = 15_000L,
+    channelsConfig: WebSocketChannelsConfig = WebSocketChannelsConfig.UNLIMITED,
+): DefaultWebSocketSession {
+    require(session !is DefaultWebSocketSession) { "Cannot wrap other DefaultWebSocketSession" }
+    return DefaultWebSocketSessionImpl(
+        session,
+        pingIntervalMillis,
+        timeoutMillis,
+        incomingFramesConfig = channelsConfig.incoming,
+        outgoingFramesConfig = channelsConfig.outgoing,
+    )
 }
 
 private val IncomingProcessorCoroutineName = CoroutineName("ws-incoming-processor")
@@ -65,21 +128,34 @@ private val OutgoingProcessorCoroutineName = CoroutineName("ws-outgoing-processo
 
 private val NORMAL_CLOSE = CloseReason(CloseReason.Codes.NORMAL, "OK")
 
+private val OUTGOING_CHANNEL_CONFIG = OUTGOING_CHANNEL_CAPACITY?.let {
+    ChannelConfig(capacity = it, onOverflow = ChannelOverflow.SUSPEND)
+}
+
 /**
- * A default WebSocket session implementation that handles ping-pongs, close sequence and frame fragmentation.
+ * A default WebSocket session implementation that handles ping-pongs, close sequence, and frame fragmentation.
  */
 
+@OptIn(InternalAPI::class)
 internal class DefaultWebSocketSessionImpl(
     private val raw: WebSocketSession,
-    pingInterval: Long,
-    timeoutMillis: Long
+    pingIntervalMillis: Long,
+    timeoutMillis: Long,
+    incomingFramesConfig: ChannelConfig,
+    outgoingFramesConfig: ChannelConfig,
 ) : DefaultWebSocketSession, WebSocketSession {
     private val pinger = atomic<SendChannel<Frame.Pong>?>(null)
     private val closeReasonRef = CompletableDeferred<CloseReason>()
-    private val filtered = Channel<Frame>(8)
-    private val outgoingToBeProcessed = Channel<Frame>(OUTGOING_CHANNEL_CAPACITY)
+
+    private val context = Job()
+    override val coroutineContext: CoroutineContext =
+        raw.coroutineContext.minusKey(Job) + context + CoroutineName("ws-default")
+
+    private val filtered = Channel.from<Frame>(incomingFramesConfig)
+
+    private val outgoingToBeProcessed = Channel.from<Frame>(outgoingFramesConfig)
+
     private val closed: AtomicBoolean = atomic(false)
-    private val context = Job(raw.coroutineContext[Job])
 
     private val _extensions: MutableList<WebSocketExtension<*>> = mutableListOf()
     private val started = atomic(false)
@@ -90,8 +166,6 @@ internal class DefaultWebSocketSessionImpl(
 
     override val extensions: List<WebSocketExtension<*>>
         get() = _extensions
-
-    override val coroutineContext: CoroutineContext = raw.coroutineContext + context + CoroutineName("ws-default")
 
     override var masking: Boolean
         get() = raw.masking
@@ -105,7 +179,7 @@ internal class DefaultWebSocketSessionImpl(
             raw.maxFrameSize = value
         }
 
-    override var pingIntervalMillis: Long = pingInterval
+    override var pingIntervalMillis: Long = pingIntervalMillis
         set(newValue) {
             field = newValue
             runOrCancelPinger()
@@ -125,15 +199,23 @@ internal class DefaultWebSocketSessionImpl(
             error("WebSocket session $this is already started.")
         }
 
-        LOGGER.trace(
+        LOGGER.trace {
             "Starting default WebSocketSession($this) " +
                 "with negotiated extensions: ${negotiatedExtensions.joinToString()}"
-        )
+        }
 
         _extensions.addAll(negotiatedExtensions)
         runOrCancelPinger()
-        runIncomingProcessor(ponger(outgoing))
-        runOutgoingProcessor()
+
+        val incomingJob = runIncomingProcessor(ponger(outgoing))
+        val outgoingJob = runOutgoingProcessor()
+
+        launch {
+            incomingJob.join()
+            outgoingJob.join()
+
+            context.cancel()
+        }
     }
 
     /**
@@ -167,7 +249,7 @@ internal class DefaultWebSocketSessionImpl(
         try {
             @OptIn(DelicateCoroutinesApi::class)
             raw.incoming.consumeEach { frame ->
-                LOGGER.trace("WebSocketSession($this) receiving frame $frame")
+                LOGGER.trace { "WebSocketSession($this) receiving frame $frame" }
                 when (frame) {
                     is Frame.Close -> {
                         if (!outgoing.isClosedForSend) {
@@ -178,7 +260,9 @@ internal class DefaultWebSocketSessionImpl(
                     }
 
                     is Frame.Pong -> pinger.value?.send(frame)
+
                     is Frame.Ping -> ponger.send(frame)
+
                     else -> {
                         checkMaxFrameSize(frameBody, frame)
 
@@ -190,7 +274,7 @@ internal class DefaultWebSocketSessionImpl(
                                 frameBody = BytePacketBuilder()
                             }
 
-                            frameBody!!.writeFully(frame.data)
+                            frameBody.writeFully(frame.data)
                             return@consumeEach
                         }
 
@@ -202,11 +286,11 @@ internal class DefaultWebSocketSessionImpl(
                         frameBody!!.writeFully(frame.data)
                         val defragmented = Frame.byType(
                             fin = true,
-                            firstFrame!!.frameType,
-                            frameBody!!.build().readByteArray(),
-                            firstFrame!!.rsv1,
-                            firstFrame!!.rsv2,
-                            firstFrame!!.rsv3
+                            firstFrame.frameType,
+                            frameBody.build().readByteArray(),
+                            firstFrame.rsv1,
+                            firstFrame.rsv2,
+                            firstFrame.rsv3
                         )
 
                         firstFrame = null
@@ -214,7 +298,7 @@ internal class DefaultWebSocketSessionImpl(
                     }
                 }
             }
-        } catch (ignore: ClosedSendChannelException) {
+        } catch (_: ClosedSendChannelException) {
         } catch (cause: Throwable) {
             ponger.close()
             filtered.close(cause)
@@ -235,14 +319,15 @@ internal class DefaultWebSocketSessionImpl(
     ) {
         try {
             outgoingProcessorLoop()
-        } catch (ignore: ClosedSendChannelException) {
-        } catch (ignore: ClosedReceiveChannelException) {
-        } catch (ignore: CancellationException) {
+        } catch (_: ClosedSendChannelException) {
+        } catch (_: ClosedReceiveChannelException) {
+        } catch (_: CancellationException) {
             sendCloseSequence(CloseReason(CloseReason.Codes.NORMAL, ""))
-        } catch (ignore: ChannelIOException) {
+        } catch (_: ChannelIOException) {
         } catch (cause: Throwable) {
             outgoingToBeProcessed.cancel(CancellationException("Failed to send frame", cause))
             raw.closeExceptionally(cause)
+            return@launch
         } finally {
             outgoingToBeProcessed.cancel()
             raw.close()
@@ -251,7 +336,7 @@ internal class DefaultWebSocketSessionImpl(
 
     private suspend fun outgoingProcessorLoop() {
         for (frame in outgoingToBeProcessed) {
-            LOGGER.trace("Sending $frame from session $this")
+            LOGGER.trace { "Sending $frame from session $this" }
             val processedFrame: Frame = when (frame) {
                 is Frame.Close -> {
                     sendCloseSequence(frame.readReason())
@@ -271,7 +356,8 @@ internal class DefaultWebSocketSessionImpl(
     @OptIn(InternalAPI::class)
     private suspend fun sendCloseSequence(reason: CloseReason?, exception: Throwable? = null) {
         if (!tryClose()) return
-        LOGGER.trace("Sending Close Sequence for session $this with reason $reason and exception $exception")
+        LOGGER.trace { "Sending Close Sequence for session $this with reason $reason and exception $exception" }
+        // don't cancel because sendCloseSequence is invoked inside a child coroutine of this context
         context.complete()
 
         val reasonToSend = reason ?: CloseReason(CloseReason.Codes.NORMAL, "")
@@ -297,7 +383,8 @@ internal class DefaultWebSocketSessionImpl(
 
         val newPinger: SendChannel<Frame.Pong>? = when {
             closed.value -> null
-            interval > 0L -> pinger(raw.outgoing, interval, timeoutMillis) {
+
+            interval > PINGER_DISABLED -> pinger(raw.outgoing, interval, timeoutMillis) {
                 sendCloseSequence(it, IOException("Ping timeout"))
             }
 
@@ -340,4 +427,28 @@ internal class DefaultWebSocketSessionImpl(
     }
 }
 
-internal expect val OUTGOING_CHANNEL_CAPACITY: Int
+/**
+ * Ping interval or `null` to disable pinger. Note that pongs will be handled despite this setting.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.pingInterval)
+ */
+public inline var DefaultWebSocketSession.pingInterval: Duration?
+    get() = pingIntervalMillis.takeIf { it > PINGER_DISABLED }?.milliseconds
+    set(newDuration) {
+        pingIntervalMillis = newDuration?.inWholeMilliseconds ?: PINGER_DISABLED
+    }
+
+/**
+ * A timeout to wait for pong reply to ping, otherwise the session will be terminated immediately.
+ * It doesn't have any effect if [pingInterval] is `null` (pinger is disabled).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.websocket.timeout)
+ */
+public inline var DefaultWebSocketSession.timeout: Duration
+    get() = timeoutMillis.milliseconds
+    set(newDuration) {
+        timeoutMillis = newDuration.inWholeMilliseconds
+    }
+
+// TODO: drop in version 4, pass channel config only
+internal expect val OUTGOING_CHANNEL_CAPACITY: Int?

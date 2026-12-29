@@ -12,7 +12,8 @@ import io.ktor.server.auth.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class BearerAuthTest {
 
@@ -132,11 +133,11 @@ class BearerAuthTest {
             authenticate = { throw NotImplementedError() }
         )
 
-        assertFailsWith<NotImplementedError> {
-            client.get("/") {
-                withToken("letmein")
-            }
+        val response = client.get("/") {
+            withToken("letmein")
         }
+
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
     }
 
     @Test
@@ -153,6 +154,32 @@ class BearerAuthTest {
         assertEquals(HttpStatusCode.Unauthorized, response.status)
         assertEquals("Stuff realm=serverland", response.headers[HttpHeaders.WWWAuthenticate])
         assertEquals("", response.bodyAsText())
+    }
+
+    @Test
+    fun `principal is retrievable by provider name`() = testApplication {
+        val providerName = "my-bearer"
+        install(Authentication) {
+            bearer(providerName) {
+                authenticate { UserIdPrincipal("admin") }
+            }
+        }
+
+        routing {
+            authenticate(providerName) {
+                get("/") {
+                    val principal = call.principal<UserIdPrincipal>(providerName)
+                    call.respondText(principal?.name ?: "missing")
+                }
+            }
+        }
+
+        val response = client.get("/") {
+            withToken("any-token")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("admin", response.bodyAsText())
     }
 
     private fun HttpRequestBuilder.withToken(token: String) {

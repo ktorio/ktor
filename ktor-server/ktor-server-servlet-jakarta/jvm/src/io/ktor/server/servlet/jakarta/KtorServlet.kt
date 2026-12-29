@@ -18,6 +18,8 @@ import kotlin.coroutines.*
 
 /**
  * A base class for servlet engine implementations
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.KtorServlet)
  */
 public abstract class KtorServlet : HttpServlet(), CoroutineScope {
     /**
@@ -48,10 +50,15 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
     override val coroutineContext: CoroutineContext = Dispatchers.Unconfined +
         SupervisorJob() +
         CoroutineName("servlet") +
-        DefaultUncaughtExceptionHandler { logger }
+        DefaultUncaughtExceptionHandler {
+            // fallback in case the coroutine fails after servlet context is cleared
+            runCatching { logger }.getOrNull() ?: LoggerFactory.getLogger(servletName)
+        }
 
     /**
      * Called by the servlet container when loading the servlet (on load)
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.KtorServlet.init)
      */
     override fun init() {
         super.init()
@@ -60,6 +67,8 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
 
     /**
      * Called by servlet container when the application is going to be undeployed or stopped.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.KtorServlet.destroy)
      */
     override fun destroy() {
         coroutineContext.cancel()
@@ -67,6 +76,8 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
 
     /**
      * Called by the servlet container when an HTTP request received.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.KtorServlet.service)
      */
     override fun service(request: HttpServletRequest, response: HttpServletResponse) {
         if (response.isCommitted) return
@@ -89,12 +100,14 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
         }
     }
 
-    private fun HttpServletResponse.sendErrorIfNotCommitted(message: String) {
+    private fun HttpServletResponse.sendErrorIfNotCommitted(message: String?) {
+        if (isCommitted) return
         try {
-            if (!isCommitted) {
-                sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, message)
+            when (message) {
+                null -> sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR)
+                else -> sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, message)
             }
-        } catch (alreadyCommitted: IllegalStateException) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -118,9 +131,19 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
             try {
                 enginePipeline.execute(call)
             } catch (cause: Throwable) {
+                ensureActive()
                 logError(call, cause)
-                response.sendErrorIfNotCommitted("")
+                response.sendErrorIfNotCommitted(cause.message)
             } finally {
+                try {
+                    withContext(NonCancellable) {
+                        call.response.awaitResponseWriter()
+                    }
+                } catch (cause: Throwable) {
+                    ensureActive()
+                    application.log.error("Failed to await servlet response writer", cause)
+                }
+
                 try {
                     asyncContext.complete()
                 } catch (alreadyCompleted: IllegalStateException) {
@@ -149,5 +172,7 @@ public abstract class KtorServlet : HttpServlet(), CoroutineScope {
 
 /**
  * Attribute that is added by ktor servlet to application attributes to hold [ServletContext] instance.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.servlet.jakarta.ServletContextAttribute)
  */
 public val ServletContextAttribute: AttributeKey<ServletContext> = AttributeKey("servlet-context")

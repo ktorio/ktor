@@ -1,0 +1,12 @@
+io.ktor:ktor-client-webrtc-android/.aar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc-androidnativearm32/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc-androidnativearm64/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc-androidnativex64/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc-androidnativex86/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc-iosarm64/.klib,.module,.pom,cinterop-WebRTC.klib,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-webrtc-iossimulatorarm64/.klib,.module,.pom,cinterop-WebRTC.klib,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-webrtc-iosx64/.klib,.module,.pom,cinterop-WebRTC.klib,javadoc.jar,metadata.jar,sources.jar
+io.ktor:ktor-client-webrtc-js/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc-wasm-js/.klib,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-client-webrtc/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

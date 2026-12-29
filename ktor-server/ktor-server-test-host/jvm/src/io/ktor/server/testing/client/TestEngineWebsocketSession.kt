@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.testing.client
@@ -12,10 +12,13 @@ import kotlin.coroutines.*
 internal class TestEngineWebsocketSession(
     callContext: CoroutineContext,
     override val incoming: ReceiveChannel<Frame>,
-    override val outgoing: SendChannel<Frame>
+    private val connection: SendChannel<Frame>
 ) : WebSocketSession {
-    private val socketJob = Job(callContext[Job])
-    override val coroutineContext: CoroutineContext = callContext + socketJob + CoroutineName("test-ws")
+    // Our own channel, so a caller may register its own invokeOnClose handler on outgoing.
+    private val frames = Channel<Frame>(Channel.UNLIMITED)
+    override val outgoing: SendChannel<Frame> get() = frames
+
+    override val coroutineContext: CoroutineContext = callContext + CoroutineName("test-ws")
 
     override var masking: Boolean
         get() = true
@@ -30,12 +33,17 @@ internal class TestEngineWebsocketSession(
     override suspend fun flush() {}
 
     suspend fun run() {
-        outgoing.invokeOnClose {
-            if (it != null) {
-                socketJob.completeExceptionally(it)
-            } else socketJob.complete()
+        try {
+            for (frame in frames) {
+                connection.send(frame)
+                if (frame is Frame.Close) break
+            }
+        } catch (cause: Throwable) {
+            frames.close(cause)
+            throw cause
+        } finally {
+            frames.close()
         }
-        socketJob.join()
     }
 
     @Deprecated(

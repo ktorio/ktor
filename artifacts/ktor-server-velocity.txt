@@ -1,0 +1,2 @@
+io.ktor:ktor-server-velocity-jvm/.jar,.module,.pom,javadoc.jar,sources.jar
+io.ktor:ktor-server-velocity/.jar,.module,.pom,javadoc.jar,kotlin-tooling-metadata.json,sources.jar

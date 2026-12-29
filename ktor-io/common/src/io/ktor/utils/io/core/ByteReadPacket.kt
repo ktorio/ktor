@@ -1,4 +1,8 @@
-@file:Suppress("RedundantModalityModifier", "FunctionName")
+/*
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
+
+@file:Suppress("FunctionName")
 
 package io.ktor.utils.io.core
 
@@ -45,8 +49,16 @@ public fun Source.readAvailable(out: kotlinx.io.Buffer): Int {
     return result.toInt()
 }
 
-@OptIn(InternalIoApi::class)
-public fun Source.copy(): Source = buffer.copy()
+/**
+ * Returns a copy of the current buffer attached to this Source.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.core.copy)
+ */
+@Deprecated(
+    "Use peek() or buffer.copy() instead, depending on your use case.",
+    ReplaceWith("peek()", "kotlinx.io.Source")
+)
+public fun Source.copy(): Source = peek()
 
 @OptIn(InternalIoApi::class)
 public fun Source.readShortLittleEndian(): Short {
@@ -71,12 +83,12 @@ public fun Source.readFully(out: ByteArray, offset: Int = 0, length: Int = out.s
     readTo(out, offset, offset + length)
 }
 
-@OptIn(InternalIoApi::class, ExperimentalStdlibApi::class)
+@OptIn(InternalIoApi::class)
 public fun <T> Source.preview(function: (Source) -> T): T {
     return buffer.peek().use(function)
 }
 
-@OptIn(InternalIoApi::class, ExperimentalStdlibApi::class)
+@OptIn(InternalIoApi::class)
 public fun <T> Sink.preview(function: (Source) -> T): T {
     return buffer.peek().use(function)
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.network.tls.certificates
@@ -7,22 +7,27 @@ package io.ktor.network.tls.certificates
 import io.ktor.network.tls.*
 import io.ktor.network.tls.extensions.*
 import io.ktor.utils.io.core.*
-import kotlinx.io.*
 import kotlinx.io.Sink
+import kotlinx.io.readByteArray
 import kotlinx.io.writeUByte
-import java.io.*
-import java.math.*
-import java.net.*
+import java.io.File
+import java.math.BigInteger
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.security.*
-import java.security.cert.*
 import java.security.cert.Certificate
-import java.time.*
-import java.time.format.*
-import javax.net.ssl.*
-import javax.security.auth.x500.*
-import kotlin.time.*
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import javax.net.ssl.TrustManager
+import javax.net.ssl.TrustManagerFactory
+import javax.security.auth.x500.X500Principal
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.toJavaDuration
+import kotlin.use
 
 internal val DEFAULT_PRINCIPAL = X500Principal("CN=localhost, OU=Kotlin, O=JetBrains, C=RU")
 private val DEFAULT_CA_PRINCIPAL = X500Principal("CN=localhostCA, OU=Kotlin, O=JetBrains, C=RU")
@@ -35,6 +40,8 @@ private val DEFAULT_CA_PRINCIPAL = X500Principal("CN=localhostCA, OU=Kotlin, O=J
  *
  * A generated certificate will have 3 days validity period and 1024-bits key strength.
  * Only localhost and 127.0.0.1 domains are valid with the certificate.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.network.tls.certificates.generateCertificate)
  */
 public fun generateCertificate(
     file: File? = null,
@@ -115,7 +122,9 @@ internal fun generateX509Certificate(
 }
 
 public enum class KeyType {
-    CA, Server, Client
+    CA,
+    Server,
+    Client,
 }
 
 /**
@@ -128,6 +137,8 @@ public enum class KeyType {
  *
  * A generated certificate will have 3 days validity period and 1024-bits key strength.
  * Only localhost and 127.0.0.1 domains are valid with the certificate.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.network.tls.certificates.generateCertificate)
  */
 public fun KeyStore.generateCertificate(
     file: File? = null,
@@ -174,6 +185,8 @@ public fun KeyStore.generateCertificate(
  * while their responding keys are private.
  *
  *  If [file] is set, all certificates are stored in a JKS keystore in [file] with [password].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.network.tls.certificates.trustStore)
  */
 public fun KeyStore.trustStore(
     file: File? = null,
@@ -232,10 +245,12 @@ private fun Sink.writeX509Info(
                     KeyType.CA -> {
                         caExtension()
                     }
+
                     KeyType.Server -> {
                         extKeyUsage { serverAuth() }
                         subjectAlternativeNames(domains, ipAddresses)
                     }
+
                     KeyType.Client -> {
                         extKeyUsage { clientAuth() }
                     }
@@ -479,21 +494,25 @@ private fun Sink.writeDerLength(length: Int) {
 
     when {
         length <= 0x7f -> writeByte(length.toByte())
+
         length <= 0xff -> {
             writeByte(0x81.toByte())
             writeByte(length.toByte())
         }
+
         length <= 0xffff -> {
             writeByte(0x82.toByte())
             writeByte((length ushr 8).toByte())
             writeByte(length.toByte())
         }
+
         length <= 0xffffff -> {
             writeByte(0x83.toByte())
             writeByte((length ushr 16).toByte())
             writeByte(((length ushr 8) and 0xff).toByte())
             writeByte(length.toByte())
         }
+
         else -> {
             writeByte(0x84.toByte())
             writeByte((length ushr 24).toByte())

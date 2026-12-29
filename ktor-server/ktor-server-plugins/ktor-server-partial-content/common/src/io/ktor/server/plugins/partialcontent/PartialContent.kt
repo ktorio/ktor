@@ -18,6 +18,8 @@ internal val LOGGER = KtorSimpleLogger("io.ktor.server.plugins.partialcontent.Pa
 
 /**
  * A configuration for the [PartialContent] plugin.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.partialcontent.PartialContentConfig)
  */
 @KtorDsl
 public class PartialContentConfig {
@@ -25,6 +27,8 @@ public class PartialContentConfig {
      * Specifies a maximum number of ranges that might be accepted from an HTTP request.
      *
      * If an HTTP request specifies more ranges, they will all be merged into a single range.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.partialcontent.PartialContentConfig.maxRangeCount)
      */
     public var maxRangeCount: Int by Delegates.vetoable(10) { _, _, new ->
         new > 0 || throw IllegalArgumentException("Bad maxRangeCount value $new")
@@ -36,6 +40,8 @@ public class PartialContentConfig {
  * This plugin is useful for streaming content or resuming partial downloads.
  *
  * To learn more, see [Partial content](https://ktor.io/docs/partial-content.html).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.partialcontent.PartialContent)
  */
 public val PartialContent: RouteScopedPlugin<PartialContentConfig> = createRouteScopedPlugin(
     "PartialContent",
@@ -43,12 +49,12 @@ public val PartialContent: RouteScopedPlugin<PartialContentConfig> = createRoute
 ) {
     onCall { call ->
         if (call.request.ranges() == null) {
-            LOGGER.trace("Skip ${call.request.uri}: no ranges specified")
+            LOGGER.trace { "Skip ${call.request.uri}: no ranges specified" }
             return@onCall
         }
 
         if (!call.isGetOrHead()) {
-            LOGGER.trace("Skip ${call.request.uri}: not a GET or HEAD request")
+            LOGGER.trace { "Skip ${call.request.uri}: not a GET or HEAD request" }
 
             val message = HttpStatusCode.MethodNotAllowed
                 .description("Method ${call.request.local.method.value} is not allowed with range request")
@@ -64,7 +70,7 @@ public val PartialContent: RouteScopedPlugin<PartialContentConfig> = createRoute
     on(BodyTransformedHook) { call, message ->
         val rangeSpecifier = call.request.ranges()
         if (rangeSpecifier == null) {
-            LOGGER.trace("No range header specified for ${call.request.uri}")
+            LOGGER.trace { "No range header specified for ${call.request.uri}" }
             if (message is OutgoingContent.ReadChannelContent && message !is PartialOutgoingContent) {
                 transformBodyTo(PartialOutgoingContent.Bypass(message))
             }

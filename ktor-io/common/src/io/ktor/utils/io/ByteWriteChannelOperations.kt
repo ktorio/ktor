@@ -1,17 +1,18 @@
 /*
- * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.utils.io
 
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.intrinsics.*
+import kotlinx.coroutines.intrinsics.startCoroutineCancellable
 import kotlinx.io.*
 import kotlinx.io.Buffer
-import kotlinx.io.unsafe.*
-import kotlin.coroutines.*
-import kotlin.jvm.*
+import kotlinx.io.unsafe.UnsafeBufferOperations
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 @OptIn(InternalAPI::class)
 public suspend fun ByteWriteChannel.writeByte(value: Byte) {
@@ -31,6 +32,30 @@ public suspend fun ByteWriteChannel.writeInt(value: Int) {
     flushIfNeeded()
 }
 
+/**
+ * Writes a 32-bit floating-point [value] to the current [ByteWriteChannel].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.writeFloat)
+ */
+@OptIn(InternalAPI::class)
+public suspend fun ByteWriteChannel.writeFloat(value: Float) {
+    writeBuffer.writeFloat(value)
+    flushIfNeeded()
+}
+
+/**
+ * Writes a 64-bit floating-point value to the current [ByteWriteChannel].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.writeDouble)
+ *
+ * @param value The floating-point value to be written to the channel.
+ */
+@OptIn(InternalAPI::class)
+public suspend fun ByteWriteChannel.writeDouble(value: Double) {
+    writeBuffer.writeDouble(value)
+    flushIfNeeded()
+}
+
 @OptIn(InternalAPI::class)
 public suspend fun ByteWriteChannel.writeLong(value: Long) {
     writeBuffer.writeLong(value)
@@ -43,10 +68,8 @@ public suspend fun ByteWriteChannel.writeByteArray(array: ByteArray) {
     flushIfNeeded()
 }
 
-@OptIn(InternalAPI::class)
 public suspend fun ByteWriteChannel.writeSource(source: Source) {
-    writeBuffer.transferFrom(source)
-    flushIfNeeded()
+    writePacket(source)
 }
 
 @OptIn(InternalAPI::class)
@@ -61,10 +84,29 @@ public suspend fun ByteWriteChannel.writeFully(value: ByteArray, startIndex: Int
     flushIfNeeded()
 }
 
-@OptIn(InternalAPI::class)
-public suspend fun ByteWriteChannel.writeBuffer(value: Source) {
-    writeBuffer.transferFrom(value)
-    flushIfNeeded()
+@OptIn(InternalAPI::class, InternalIoApi::class)
+public suspend fun ByteWriteChannel.writeBuffer(source: RawSource) {
+    while (source.readAtMostTo(writeBuffer.buffer, CHANNEL_MAX_SIZE.toLong()) != -1L) {
+        flushIfNeeded()
+    }
+}
+
+@OptIn(InternalAPI::class, InternalIoApi::class)
+public suspend fun ByteWriteChannel.writeBuffer(value: RawSource, length: Long) {
+    require(length >= 0) { "Length must be non-negative" }
+    var remaining = length
+    val maxBuffer = CHANNEL_MAX_SIZE.toLong()
+    while (remaining > 0) {
+        val read = value.readAtMostTo(writeBuffer.buffer, minOf(remaining, maxBuffer))
+        if (read == -1L) {
+            throw EOFException(
+                "Source exhausted before reading $length bytes. " +
+                    "Only ${length - remaining} were read."
+            )
+        }
+        remaining -= read
+        flushIfNeeded()
+    }
 }
 
 @OptIn(InternalAPI::class)
@@ -79,10 +121,18 @@ public suspend fun ByteWriteChannel.writePacket(copy: Buffer) {
     flushIfNeeded()
 }
 
+/**
+ * Writes the entire source contents to the [ByteChannel].
+ * Prevents memory exhaustion by waiting for buffer to flush.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.writePacket)
+ */
 @OptIn(InternalAPI::class)
-public suspend fun ByteWriteChannel.writePacket(copy: Source) {
-    writeBuffer.transferFrom(copy)
-    flushIfNeeded()
+public suspend fun ByteWriteChannel.writePacket(source: Source) {
+    while (!source.exhausted()) {
+        writeBuffer.write(source, source.remaining)
+        flushIfNeeded()
+    }
 }
 
 public fun ByteWriteChannel.close(cause: Throwable?) {
@@ -113,6 +163,10 @@ public val ChannelJob.isCancelled: Boolean get() = job.isCancelled
 @OptIn(InternalCoroutinesApi::class)
 public fun ChannelJob.getCancellationException(): CancellationException = job.getCancellationException()
 
+public fun ChannelJob.invokeOnCompletion(block: (cause: Throwable?) -> Unit): DisposableHandle =
+    job.invokeOnCompletion(block)
+
+@Deprecated("Maintained for binary compatibility", level = DeprecationLevel.HIDDEN)
 public fun ChannelJob.invokeOnCompletion(block: () -> Unit) {
     job.invokeOnCompletion { block() }
 }
@@ -124,12 +178,11 @@ public class WriterJob internal constructor(
     public override val job: Job
 ) : ChannelJob
 
-@Suppress("UNUSED_PARAMETER")
 public fun CoroutineScope.writer(
     coroutineContext: CoroutineContext = EmptyCoroutineContext,
     autoFlush: Boolean = false,
     block: suspend WriterScope.() -> Unit
-): WriterJob = writer(coroutineContext, ByteChannel(), block)
+): WriterJob = writer(coroutineContext, ByteChannel(autoFlush), block)
 
 @OptIn(InternalCoroutinesApi::class)
 public fun CoroutineScope.writer(
@@ -173,6 +226,8 @@ public fun CoroutineScope.writer(
  * specified [desiredSpace] is bigger that the buffer's capacity
  * or when it is impossible to represent all [desiredSpace] bytes as a single memory range
  * due to internal implementation reasons.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.utils.io.write)
  */
 @OptIn(UnsafeIoApi::class, InternalAPI::class, InternalIoApi::class)
 public suspend fun ByteWriteChannel.write(

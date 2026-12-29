@@ -9,22 +9,29 @@ import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.servlet.jakarta.*
-import jakarta.servlet.*
-import kotlinx.atomicfu.*
-import kotlinx.coroutines.*
-import org.apache.catalina.connector.*
+import jakarta.servlet.MultipartConfigElement
+import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.CompletableJob
+import org.apache.catalina.LifecycleException
+import org.apache.catalina.connector.Connector
 import org.apache.catalina.startup.Tomcat
-import org.apache.coyote.http2.*
-import org.apache.tomcat.jni.*
-import org.apache.tomcat.util.net.*
-import org.apache.tomcat.util.net.jsse.*
-import org.apache.tomcat.util.net.openssl.*
-import org.slf4j.*
-import java.nio.file.*
-import kotlin.coroutines.*
+import org.apache.coyote.http2.Http2Protocol
+import org.apache.tomcat.jni.Library
+import org.apache.tomcat.jni.SSL
+import org.apache.tomcat.util.net.SSLHostConfig
+import org.apache.tomcat.util.net.SSLHostConfigCertificate
+import org.apache.tomcat.util.net.SSLImplementation
+import org.apache.tomcat.util.net.jsse.JSSEImplementation
+import org.apache.tomcat.util.net.openssl.OpenSSLImplementation
+import org.slf4j.Logger
+import java.net.BindException
+import java.nio.file.Files
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Tomcat application engine that runs it in embedded mode
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.tomcat.jakarta.TomcatApplicationEngine)
  */
 public class TomcatApplicationEngine(
     environment: ApplicationEnvironment,
@@ -35,18 +42,22 @@ public class TomcatApplicationEngine(
 ) : BaseApplicationEngine(environment, monitor, developmentMode) {
     /**
      * Tomcat engine specific configuration builder
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.tomcat.jakarta.TomcatApplicationEngine.Configuration)
      */
     public class Configuration : BaseApplicationEngine.Configuration() {
         /**
          * Property to provide a lambda that will be called
          * during Tomcat server initialization with the server instance as argument.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.tomcat.jakarta.TomcatApplicationEngine.Configuration.configureTomcat)
          */
         public var configureTomcat: Tomcat.() -> Unit = {}
     }
 
     private val tempDirectory by lazy { Files.createTempDirectory("ktor-server-tomcat-jakarta-") }
 
-    private var cancellationDeferred: CompletableJob? = null
+    private var cancellationJob: CompletableJob? = null
 
     private val ktorServlet = object : KtorServlet() {
         override val managedByEngineHeaders: Set<String>
@@ -154,10 +165,24 @@ public class TomcatApplicationEngine(
     }
 
     private val stopped = atomic(false)
+    private val released = atomic(false)
 
     override fun start(wait: Boolean): TomcatApplicationEngine {
-        addShutdownHook(monitor) {
-            stop(configuration.shutdownGracePeriod, configuration.shutdownTimeout)
+        // Tomcat only logs a connector that fails to initialize (for example, a port in use) and starts without it.
+        // Connectors bind during init, so make only init fail and leave start and stop as Tomcat handles them.
+        val tomcatConnectors = server.server.findServices().flatMap { it.findConnectors().asList() }
+        val throwOnFailure = tomcatConnectors.map { it.throwOnFailure }
+        tomcatConnectors.forEach { it.throwOnFailure = true }
+        val initFailure = try {
+            server.init()
+            null
+        } catch (cause: LifecycleException) {
+            cause
+        }
+        tomcatConnectors.zip(throwOnFailure).forEach { (connector, previous) -> connector.throwOnFailure = previous }
+        if (initFailure != null) {
+            releaseResources()
+            throw initFailure.findBindException() ?: initFailure
         }
 
         server.start()
@@ -167,7 +192,7 @@ public class TomcatApplicationEngine(
         resolvedConnectorsDeferred.complete(connectors)
         monitor.raiseCatching(ServerReady, environment, environment.log)
 
-        cancellationDeferred = stopServerOnCancellation(
+        cancellationJob = stopServerOnCancellation(
             applicationProvider(),
             configuration.shutdownGracePeriod,
             configuration.shutdownTimeout
@@ -182,12 +207,31 @@ public class TomcatApplicationEngine(
     override fun stop(gracePeriodMillis: Long, timeoutMillis: Long) {
         if (!stopped.compareAndSet(expect = false, update = true)) return
 
-        cancellationDeferred?.complete()
+        cancellationJob?.complete()
         monitor.raise(ApplicationStopPreparing, environment)
+        // A failed start has already released Tomcat.
+        if (!released.compareAndSet(expect = false, update = true)) return
+
         server.stop()
         server.destroy()
         tempDirectory.toFile().deleteRecursively()
     }
+
+    private fun releaseResources() {
+        if (!released.compareAndSet(expect = false, update = true)) return
+
+        try {
+            server.stop()
+            server.destroy()
+        } catch (cause: LifecycleException) {
+            environment.log.debug("Failed to release Tomcat after a failed start", cause)
+        } finally {
+            tempDirectory.toFile().deleteRecursively()
+        }
+    }
+
+    private fun Throwable.findBindException(): BindException? =
+        generateSequence(this) { it.cause }.filterIsInstance<BindException>().firstOrNull()
 
     public companion object {
         private val nativeNames = listOf(

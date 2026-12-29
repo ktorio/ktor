@@ -7,11 +7,16 @@ package io.ktor.client.engine.okhttp
 import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import kotlinx.coroutines.*
+import io.ktor.http.Headers
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.*
-import java.io.*
-import java.net.*
-import kotlin.coroutines.*
+import java.io.IOException
+import java.net.SocketTimeoutException
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resumeWithException
 import okhttp3.Headers as OkHttpHeaders
 
 @OptIn(InternalCoroutinesApi::class)
@@ -43,9 +48,16 @@ private class OkHttpCallback(
     }
 
     override fun onResponse(call: Call, response: Response) {
-        if (!call.isCanceled()) {
-            continuation.resume(response)
+        // Release the connection and fail as OkHttp does for an earlier cancellation. OkHttp can cancel the call
+        // on its own (call timeout, Dispatcher.cancelAll), so the coroutine may still be waiting.
+        if (call.isCanceled()) {
+            runCatching { response.close() }
+            continuation.resumeWithException(IOException("Canceled"))
+            return
         }
+
+        // Close the response if the coroutine is cancelled before it receives it.
+        continuation.resume(response) { _, value, _ -> runCatching { value.close() } }
     }
 }
 
@@ -68,6 +80,7 @@ internal fun Protocol.fromOkHttp(): HttpProtocolVersion = when (this) {
     Protocol.HTTP_2 -> HttpProtocolVersion.HTTP_2_0
     Protocol.H2_PRIOR_KNOWLEDGE -> HttpProtocolVersion.HTTP_2_0
     Protocol.QUIC -> HttpProtocolVersion.QUIC
+    Protocol.HTTP_3 -> HttpProtocolVersion.HTTP_3_0
 }
 
 private fun mapOkHttpException(
@@ -75,12 +88,14 @@ private fun mapOkHttpException(
     origin: IOException
 ): Throwable = when (origin) {
     is StreamAdapterIOException -> origin.cause ?: origin
+
     is SocketTimeoutException ->
         if (origin.isConnectException()) {
             ConnectTimeoutException(requestData, origin)
         } else {
             SocketTimeoutException(requestData, origin)
         }
+
     else -> origin
 }
 

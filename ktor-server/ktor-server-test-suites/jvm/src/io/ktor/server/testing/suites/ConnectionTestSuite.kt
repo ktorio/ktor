@@ -14,9 +14,12 @@ import io.ktor.server.engine.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.*
-import java.net.*
-import kotlin.test.*
+import java.net.ServerSocket
+import kotlin.system.measureTimeMillis
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 abstract class ConnectionTestSuite(val engine: ApplicationEngineFactory<*, *>) {
 
@@ -25,7 +28,7 @@ abstract class ConnectionTestSuite(val engine: ApplicationEngineFactory<*, *>) {
     fun testNetworkAddresses() = runBlocking {
         val server = embeddedServer(
             engine,
-            applicationProperties {}
+            serverConfig {}
         ) {
             connector { port = 0 }
             connector { port = ServerSocket(0).use { it.localPort } }
@@ -44,6 +47,34 @@ abstract class ConnectionTestSuite(val engine: ApplicationEngineFactory<*, *>) {
         server.stop(50, 1000)
     }
 
+    @Test
+    fun testShutdownGracePeriod() = runBlocking {
+        val shutdownGracePeriodValue = 3000L
+        val serverStarted = CompletableDeferred<Unit>()
+        val server = embeddedServer(
+            factory = engine,
+            configure = {
+                connector { port = 0 }
+                shutdownGracePeriod = shutdownGracePeriodValue
+            }
+        )
+        server.monitor.subscribe(ServerReady) {
+            serverStarted.complete(Unit)
+        }
+        @OptIn(DelicateCoroutinesApi::class)
+        GlobalScope.launch {
+            server.start(true)
+        }
+        withTimeout(15000) {
+            serverStarted.join()
+        }
+
+        val time = measureTimeMillis {
+            server.stop()
+        }
+        assertTrue { time < shutdownGracePeriodValue * 2 }
+    }
+
     @OptIn(DelicateCoroutinesApi::class)
     @Test
     fun testServerReadyEvent() = runBlocking {
@@ -51,7 +82,7 @@ abstract class ConnectionTestSuite(val engine: ApplicationEngineFactory<*, *>) {
         val serverPort = withContext(Dispatchers.IO) { ServerSocket(0).use { it.localPort } }
         val server = embeddedServer(
             engine,
-            applicationProperties(applicationEnvironment()) {
+            serverConfig(applicationEnvironment()) {
                 module {
                     routing {
                         get("/") {
@@ -88,7 +119,7 @@ abstract class ConnectionTestSuite(val engine: ApplicationEngineFactory<*, *>) {
         val serverPort = withContext(Dispatchers.IO) { ServerSocket(0).use { it.localPort } }
         val server = embeddedServer(
             engine,
-            applicationProperties(applicationEnvironment()) {
+            serverConfig(applicationEnvironment()) {
                 module {
                     routing {
                         get("/") {

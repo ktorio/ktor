@@ -1,13 +1,15 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.util.pipeline
 
 import io.ktor.util.*
 import io.ktor.util.debug.*
-import kotlinx.atomicfu.*
-import kotlin.coroutines.*
+import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.currentCoroutineContext
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.CoroutineContext
 
 // helper interface for `startInterceptorCoroutineUninterceptedOrReturn`
 internal typealias PipelineInterceptorCoroutine<TSubject, TContext> =
@@ -26,6 +28,8 @@ internal expect fun <TSubject : Any, TContext : Any> pipelineStartCoroutineUnint
 
 /**
  * Represents an execution pipeline for asynchronous extensible computations
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline)
  */
 
 public open class Pipeline<TSubject : Any, TContext : Any>(
@@ -33,11 +37,15 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
 ) {
     /**
      * Provides common place to store pipeline attributes
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.attributes)
      */
     public val attributes: Attributes = Attributes(concurrent = true)
 
     /**
      * Indicated if debug mode is enabled. In debug mode users will get more details in the stacktrace.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.developmentMode)
      */
     public open val developmentMode: Boolean = false
 
@@ -47,6 +55,8 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
 
     /**
      * Phases of this pipeline
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.items)
      */
     public val items: List<PipelinePhase>
         get() = phasesRaw.map {
@@ -54,19 +64,14 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
         }
 
     /**
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.isEmpty)
+     *
      * @return `true` if there are no interceptors installed regardless number of phases
      */
     public val isEmpty: Boolean
         get() = interceptorsQuantity == 0
 
-    private val _interceptors: AtomicRef<List<PipelineInterceptor<TSubject, TContext>>?> =
-        atomic(null)
-
-    private var interceptors: List<PipelineInterceptor<TSubject, TContext>>?
-        get() = _interceptors.value
-        set(value) {
-            _interceptors.value = value
-        }
+    private var interceptors: List<PipelineInterceptor<TSubject, TContext>>? by atomic(null)
 
     private var interceptorsListShared: Boolean = false
 
@@ -81,12 +86,16 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
 
     /**
      * Executes this pipeline in the given [context] and with the given [subject]
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.execute)
      */
     public suspend fun execute(context: TContext, subject: TSubject): TSubject =
-        createContext(context, subject, coroutineContext).execute(subject)
+        createContext(context, subject, currentCoroutineContext()).execute(subject)
 
     /**
      * Adds [phase] to the end of this pipeline
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.addPhase)
      */
     public fun addPhase(phase: PipelinePhase) {
         if (hasPhase(phase)) {
@@ -106,6 +115,8 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
      * pipeline.insertPhaseAfter(a, c)
      * assertEquals(listOf(a, b, c), pipeline.items)
      * ```
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.insertPhaseAfter)
      */
     public fun insertPhaseAfter(reference: PipelinePhase, phase: PipelinePhase) {
         if (hasPhase(phase)) return
@@ -137,6 +148,8 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
      * pipeline.insertPhaseBefore(c, b)
      * assertEquals(listOf(a, b, c), pipeline.items)
      * ```
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.insertPhaseBefore)
      */
     public fun insertPhaseBefore(reference: PipelinePhase, phase: PipelinePhase) {
         if (hasPhase(phase)) return
@@ -151,6 +164,8 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
 
     /**
      * Adds [block] to the [phase] of this pipeline
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.intercept)
      */
     public fun intercept(phase: PipelinePhase, block: PipelineInterceptor<TSubject, TContext>) {
         val phaseContent = findPhase(phase)
@@ -170,6 +185,8 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
 
     /**
      * Invoked after an interceptor has been installed
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.afterIntercepted)
      */
     public open fun afterIntercepted() {
     }
@@ -233,6 +250,8 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
 
     /**
      * Merges another pipeline into this pipeline, maintaining relative phases order
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.merge)
      */
     public fun merge(from: Pipeline<TSubject, TContext>) {
         if (fastPathMerge(from)) {
@@ -245,6 +264,8 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
 
     /**
      * Reset current pipeline from other.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.Pipeline.resetFrom)
      */
     public fun resetFrom(from: Pipeline<TSubject, TContext>) {
         phasesRaw.clear()
@@ -253,11 +274,9 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
         fastPathMerge(from)
     }
 
+    // Kept for binary compatibility
     override fun toString(): String {
-        val interceptors = interceptorsForTests()
-            .joinToString("\n") { "    " + it::class.toString() }
-
-        return "${this::class}(0x${hashCode().toString(16)}) [\n$interceptors\n]"
+        return super.toString()
     }
 
     internal fun phaseInterceptors(phase: PipelinePhase): List<PipelineInterceptor<TSubject, TContext>> =
@@ -461,15 +480,13 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
             else -> (fromPhaseOrContent as PhaseContent<*, *>).relation
         }
 
-        when {
-            fromPhaseRelation is PipelinePhaseRelation.Last ->
-                addPhase(fromPhase)
+        when (fromPhaseRelation) {
+            is PipelinePhaseRelation.Last -> addPhase(fromPhase)
 
-            fromPhaseRelation is PipelinePhaseRelation.Before && hasPhase(fromPhaseRelation.relativeTo) ->
+            is PipelinePhaseRelation.Before if hasPhase(fromPhaseRelation.relativeTo) ->
                 insertPhaseBefore(fromPhaseRelation.relativeTo, fromPhase)
 
-            fromPhaseRelation is PipelinePhaseRelation.After ->
-                insertPhaseAfter(fromPhaseRelation.relativeTo, fromPhase)
+            is PipelinePhaseRelation.After -> insertPhaseAfter(fromPhaseRelation.relativeTo, fromPhase)
 
             else -> return false
         }
@@ -479,6 +496,8 @@ public open class Pipeline<TSubject : Any, TContext : Any>(
 
 /**
  * Executes this pipeline
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.execute)
  */
 @Suppress("NOTHING_TO_INLINE")
 public suspend inline fun <TContext : Any> Pipeline<Unit, TContext>.execute(
@@ -493,6 +512,8 @@ public suspend inline fun <TContext : Any> Pipeline<Unit, TContext>.execute(
 
 /**
  * Intercepts an untyped pipeline when the subject is of the given type
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.intercept)
  */
 public inline fun <reified TSubject : Any, TContext : Any> Pipeline<*, TContext>.intercept(
     phase: PipelinePhase,
@@ -509,6 +530,8 @@ public inline fun <reified TSubject : Any, TContext : Any> Pipeline<*, TContext>
 
 /**
  * Represents an interceptor type which is a suspend extension function for a context
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.util.pipeline.PipelineInterceptor)
  */
 public typealias PipelineInterceptor<TSubject, TContext> =
     suspend PipelineContext<TSubject, TContext>.(TSubject) -> Unit

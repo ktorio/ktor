@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.engine
@@ -9,19 +9,20 @@ import io.ktor.http.*
 import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.http.content.*
-import io.ktor.server.plugins.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.util.date.*
 import io.ktor.util.pipeline.*
 import io.ktor.utils.io.*
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Base class for implementing [ApplicationEngine]
  *
  * It creates default engine pipeline, provides [application] property and installs default transformations
  * on respond and receive
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.BaseApplicationEngine)
  *
  * @param environment instance of [ApplicationEnvironment] for this engine
  * @param pipeline pipeline to use with this engine
@@ -35,6 +36,8 @@ public abstract class BaseApplicationEngine(
 
     /**
      * Configuration for the [BaseApplicationEngine].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.engine.BaseApplicationEngine.Configuration)
      */
     public open class Configuration : ApplicationEngine.Configuration()
 
@@ -46,6 +49,7 @@ public abstract class BaseApplicationEngine(
         val pipeline = pipeline
 
         BaseApplicationResponse.setupSendPipeline(pipeline.sendPipeline)
+        BaseApplicationResponse.setupFallbackResponse(pipeline, environment.log)
 
         monitor.subscribe(ApplicationStarting) {
             if (!info.isFirstLoading) {
@@ -58,6 +62,7 @@ public abstract class BaseApplicationEngine(
             it.installDefaultInterceptors()
             it.installDefaultTransformationChecker()
         }
+
         monitor.subscribe(ApplicationStarted) {
             val finishedAt = getTimeMillis()
             val elapsedTimeInSeconds = (finishedAt - info.initializedStartAt) / 1_000.0
@@ -106,15 +111,6 @@ private fun Application.installDefaultInterceptors() {
 }
 
 private fun Application.installDefaultTransformationChecker() {
-    // Respond with "415 Unsupported Media Type" if content cannot be transformed on receive
-    intercept(ApplicationCallPipeline.Plugins) {
-        try {
-            proceed()
-        } catch (e: CannotTransformContentToTypeException) {
-            call.respond(HttpStatusCode.UnsupportedMediaType)
-        }
-    }
-
     val checkBodyPhase = PipelinePhase("BodyTransformationCheckPostRender")
     sendPipeline.insertPhaseAfter(ApplicationSendPipeline.Render, checkBodyPhase)
     sendPipeline.intercept(checkBodyPhase) { subject ->

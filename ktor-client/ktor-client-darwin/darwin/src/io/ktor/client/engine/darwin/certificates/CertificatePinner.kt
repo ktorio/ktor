@@ -1,15 +1,25 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.client.engine.darwin.certificates
 
 import io.ktor.client.engine.darwin.*
+import io.ktor.network.tls.*
+import io.ktor.util.logging.*
 import kotlinx.cinterop.*
-import platform.CoreCrypto.*
-import platform.CoreFoundation.*
+import platform.CoreCrypto.CC_SHA1
+import platform.CoreCrypto.CC_SHA1_DIGEST_LENGTH
+import platform.CoreCrypto.CC_SHA256
+import platform.CoreCrypto.CC_SHA256_DIGEST_LENGTH
+import platform.CoreFoundation.CFDictionaryGetValue
+import platform.CoreFoundation.CFRetain
+import platform.CoreFoundation.CFStringCreateWithCString
+import platform.CoreFoundation.kCFStringEncodingUTF8
 import platform.Foundation.*
 import platform.Security.*
+
+private val LOG = KtorSimpleLogger("io.ktor.client.engine.darwin.certificates.CertificatePinner")
 
 /**
  * Constrains which certificates are trusted. Pinning certificates defends against attacks on
@@ -105,9 +115,11 @@ import platform.Security.*
  * This class was heavily inspired by OkHttp, which is a great Http library for Android
  * https://square.github.io/okhttp/4.x/okhttp/okhttp3/-certificate-pinner/
  * https://github.com/square/okhttp/blob/master/okhttp/src/main/java/okhttp3/CertificatePinner.kt
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.darwin.certificates.CertificatePinner)
  */
 @OptIn(UnsafeNumber::class)
-public data class CertificatePinner internal constructor(
+public data class CertificatePinner(
     private val pinnedCertificates: Set<PinnedCertificate>,
     private val validateTrust: Boolean
 ) : ChallengeHandler {
@@ -119,29 +131,32 @@ public data class CertificatePinner internal constructor(
         challenge: NSURLAuthenticationChallenge,
         completionHandler: (NSURLSessionAuthChallengeDisposition, NSURLCredential?) -> Unit
     ) {
+        val trust = applyPinning(challenge)
+        if (trust == null) {
+            completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, null)
+        } else {
+            val credential = NSURLCredential.credentialForTrust(trust)
+            completionHandler(NSURLSessionAuthChallengeUseCredential, credential)
+        }
+    }
+
+    @OptIn(ExperimentalForeignApi::class)
+    private fun applyPinning(challenge: NSURLAuthenticationChallenge): SecTrustRef? {
         val hostname = challenge.protectionSpace.host
         val matchingPins = findMatchingPins(hostname)
 
         if (matchingPins.isEmpty()) {
-            println("CertificatePinner: No pins found for host")
-            completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, null)
-            return
+            LOG.trace { "No pins found for host" }
+            return null
         }
 
-        if (challenge.protectionSpace.authenticationMethod !=
-            NSURLAuthenticationMethodServerTrust
-        ) {
-            println("CertificatePinner: Authentication method not suitable for pinning")
-            completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, null)
-            return
+        if (challenge.protectionSpace.authenticationMethod != NSURLAuthenticationMethodServerTrust) {
+            LOG.trace { "Authentication method not suitable for pinning" }
+            return null
         }
 
         val trust = challenge.protectionSpace.serverTrust
-        if (trust == null) {
-            println("CertificatePinner: Server trust is not available")
-            completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, null)
-            return
-        }
+            ?: throw TlsPeerUnverifiedException("Server trust is not available")
 
         if (validateTrust) {
             val hostCFString = CFStringCreateWithCString(null, hostname, kCFStringEncodingUTF8)
@@ -150,11 +165,7 @@ public data class CertificatePinner internal constructor(
                     SecTrustSetPolicies(trust, policy)
                 }
             }
-            if (!trust.trustIsValid()) {
-                println("CertificatePinner: Server trust is invalid")
-                completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, null)
-                return
-            }
+            if (!trust.trustIsValid()) throw TlsPeerUnverifiedException("Server trust is invalid")
         }
 
         val certCount = SecTrustGetCertificateCount(trust)
@@ -163,19 +174,14 @@ public data class CertificatePinner internal constructor(
         }
 
         if (certificates.size != certCount.toInt()) {
-            println("CertificatePinner: Unknown certificates")
-            completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, null)
-            return
+            throw TlsPeerUnverifiedException("Unknown certificates")
         }
 
-        val result = hasOnePinnedCertificate(certificates)
-        if (result) {
-            completionHandler(NSURLSessionAuthChallengeUseCredential, challenge.proposedCredential)
-        } else {
-            val message = buildErrorMessage(certificates, hostname)
-            println(message)
-            completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, null)
+        if (!hasOnePinnedCertificate(certificates, matchingPins)) {
+            val message = buildErrorMessage(certificates, hostname, matchingPins)
+            throw TlsPeerUnverifiedException(message)
         }
+        return trust
     }
 
     /**
@@ -183,14 +189,15 @@ public data class CertificatePinner internal constructor(
      */
     @OptIn(ExperimentalForeignApi::class)
     private fun hasOnePinnedCertificate(
-        certificates: List<SecCertificateRef>
+        certificates: List<SecCertificateRef>,
+        pins: Collection<PinnedCertificate>
     ): Boolean = certificates.any { certificate ->
         val publicKey = certificate.getPublicKeyBytes() ?: return@any false
         // Lazily compute the hashes for each public key.
         var sha1: String? = null
         var sha256: String? = null
 
-        pinnedCertificates.any { pin ->
+        pins.any { pin ->
             when (pin.hashAlgorithm) {
                 CertificatesInfo.HASH_ALGORITHM_SHA_256 -> {
                     if (sha256 == null) {
@@ -199,6 +206,7 @@ public data class CertificatePinner internal constructor(
 
                     pin.hash == sha256
                 }
+
                 CertificatesInfo.HASH_ALGORITHM_SHA_1 -> {
                     if (sha1 == null) {
                         sha1 = publicKey.toSha1String()
@@ -206,10 +214,8 @@ public data class CertificatePinner internal constructor(
 
                     pin.hash == sha1
                 }
-                else -> {
-                    println("CertificatePinner: Unsupported hashAlgorithm: ${pin.hashAlgorithm}")
-                    false
-                }
+
+                else -> throw IllegalArgumentException("Unsupported hashAlgorithm: ${pin.hashAlgorithm}")
             }
         }
     }
@@ -220,7 +226,8 @@ public data class CertificatePinner internal constructor(
     @OptIn(ExperimentalForeignApi::class)
     private fun buildErrorMessage(
         certificates: List<SecCertificateRef>,
-        hostname: String
+        hostname: String,
+        matchingPins: Collection<PinnedCertificate>
     ): String = buildString {
         append("Certificate pinning failure!")
         append("\n  Peer certificate chain:")
@@ -236,7 +243,7 @@ public data class CertificatePinner internal constructor(
         append("\n  Pinned certificates for ")
         append(hostname)
         append(":")
-        for (pin in pinnedCertificates) {
+        for (pin in matchingPins) {
             append("\n    ")
             append(pin)
         }
@@ -246,15 +253,8 @@ public data class CertificatePinner internal constructor(
      * Returns list of matching certificates' pins for the hostname. Returns an empty list if the
      * hostname does not have pinned certificates.
      */
-    internal fun findMatchingPins(hostname: String): List<PinnedCertificate> {
-        var result: List<PinnedCertificate> = emptyList()
-        for (pin in pinnedCertificates) {
-            if (pin.matches(hostname)) {
-                if (result.isEmpty()) result = mutableListOf()
-                (result as MutableList<PinnedCertificate>).add(pin)
-            }
-        }
-        return result
+    private fun findMatchingPins(hostname: String): List<PinnedCertificate> {
+        return pinnedCertificates.filter { it.matches(hostname) }
     }
 
     /**
@@ -298,14 +298,14 @@ public data class CertificatePinner internal constructor(
         return publicKeyRef.use {
             val publicKeyAttributes = SecKeyCopyAttributes(publicKeyRef)
             val publicKeyTypePointer = CFDictionaryGetValue(publicKeyAttributes, kSecAttrKeyType)
-            val publicKeyType = CFBridgingRelease(publicKeyTypePointer) as NSString
+            val publicKeyType = CFBridgingRelease(CFRetain(publicKeyTypePointer)) as NSString
             val publicKeySizePointer = CFDictionaryGetValue(publicKeyAttributes, kSecAttrKeySizeInBits)
-            val publicKeySize = CFBridgingRelease(publicKeySizePointer) as NSNumber
+            val publicKeySize = CFBridgingRelease(CFRetain(publicKeySizePointer)) as NSNumber
 
             CFBridgingRelease(publicKeyAttributes)
 
             if (!checkValidKeyType(publicKeyType, publicKeySize)) {
-                println("CertificatePinner: Public Key not supported type or size")
+                LOG.trace { "Public Key not supported type or size" }
                 return null
             }
 
@@ -327,8 +327,8 @@ public data class CertificatePinner internal constructor(
      */
     @OptIn(ExperimentalForeignApi::class)
     private fun checkValidKeyType(publicKeyType: NSString, publicKeySize: NSNumber): Boolean {
-        val keyTypeRSA = CFBridgingRelease(kSecAttrKeyTypeRSA) as NSString
-        val keyTypeECSECPrimeRandom = CFBridgingRelease(kSecAttrKeyTypeECSECPrimeRandom) as NSString
+        val keyTypeRSA = CFBridgingRelease(CFRetain(kSecAttrKeyTypeRSA)) as NSString
+        val keyTypeECSECPrimeRandom = CFBridgingRelease(CFRetain(kSecAttrKeyTypeECSECPrimeRandom)) as NSString
 
         val size: Int = publicKeySize.intValue.toInt()
         val keys = when (publicKeyType) {
@@ -346,8 +346,8 @@ public data class CertificatePinner internal constructor(
      */
     @OptIn(ExperimentalForeignApi::class)
     private fun getAsn1HeaderBytes(publicKeyType: NSString, publicKeySize: NSNumber): IntArray {
-        val keyTypeRSA = CFBridgingRelease(kSecAttrKeyTypeRSA) as NSString
-        val keyTypeECSECPrimeRandom = CFBridgingRelease(kSecAttrKeyTypeECSECPrimeRandom) as NSString
+        val keyTypeRSA = CFBridgingRelease(CFRetain(kSecAttrKeyTypeRSA)) as NSString
+        val keyTypeECSECPrimeRandom = CFBridgingRelease(CFRetain(kSecAttrKeyTypeECSECPrimeRandom)) as NSString
 
         val size: Int = publicKeySize.intValue.toInt()
         val keys = when (publicKeyType) {
@@ -392,6 +392,8 @@ public data class CertificatePinner internal constructor(
 
     /**
      * Builds a configured [CertificatePinner].
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.darwin.certificates.CertificatePinner.Builder)
      */
     public data class Builder(
         private val pinnedCertificates: MutableList<PinnedCertificate> = mutableListOf(),
@@ -399,6 +401,8 @@ public data class CertificatePinner internal constructor(
     ) {
         /**
          * Pins certificates for `pattern`.
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.darwin.certificates.CertificatePinner.Builder.add)
          *
          * @param pattern lower-case host name or wildcard pattern such as `*.example.com`.
          * @param pins SHA-256 or SHA-1 hashes. Each pin is a hash of a certificate's
@@ -419,6 +423,9 @@ public data class CertificatePinner internal constructor(
         /**
          * Whether to valid the trust of the server
          * https://developer.apple.com/documentation/security/2980705-sectrustevaluatewitherror
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.darwin.certificates.CertificatePinner.Builder.validateTrust)
+         *
          * @param validateTrust
          * @return The [Builder] so calls can be chained
          */
@@ -428,6 +435,9 @@ public data class CertificatePinner internal constructor(
 
         /**
          * Build into a [CertificatePinner]
+         *
+         * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.darwin.certificates.CertificatePinner.Builder.build)
+         *
          * @return [CertificatePinner]
          */
         public fun build(): CertificatePinner = CertificatePinner(

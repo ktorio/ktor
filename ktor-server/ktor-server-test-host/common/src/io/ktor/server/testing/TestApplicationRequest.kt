@@ -1,22 +1,19 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.server.testing
 
 import io.ktor.http.*
-import io.ktor.http.content.*
 import io.ktor.server.engine.*
 import io.ktor.server.request.*
-import io.ktor.server.testing.internal.*
 import io.ktor.utils.io.*
-import io.ktor.utils.io.charsets.*
-import io.ktor.utils.io.core.*
-import kotlinx.coroutines.*
-import kotlinx.io.*
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * A test application request
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationRequest)
  *
  * @property method HTTP method to be sent or executed
  * @property uri HTTP url to sent request to or was sent to
@@ -90,10 +87,16 @@ public class TestApplicationRequest(
 
     /**
      * Request body channel.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationRequest.bodyChannel)
      */
     public var bodyChannel: ByteReadChannel = if (closeRequest) ByteReadChannel.Empty else ByteChannel()
 
-    override val queryParameters: Parameters by lazy { encodeParameters(rawQueryParameters).toQueryParameters() }
+    @OptIn(InternalAPI::class)
+    override val queryParameters: Parameters by lazy {
+        encodeParameters(rawQueryParameters)
+            .withEmptyStringForValuelessKeys()
+    }
 
     override val rawQueryParameters: Parameters by lazy {
         parseQueryString(queryString(), decode = false)
@@ -105,6 +108,8 @@ public class TestApplicationRequest(
 
     /**
      * Adds an HTTP request header.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestApplicationRequest.addHeader)
      */
     public fun addHeader(name: String, value: String) {
         val map = headersMap ?: throw Exception("Headers were already acquired for this request")
@@ -122,142 +127,4 @@ public class TestApplicationRequest(
     }
 
     override val engineReceiveChannel: ByteReadChannel get() = bodyChannel
-}
-
-/**
- * Converts parameters to query parameters by fixing the [Parameters.get] method
- * to make it return an empty string for the query parameter without value
- */
-private fun Parameters.toQueryParameters(): Parameters {
-    val parameters = this
-    return object : Parameters {
-        override fun get(name: String): String? {
-            val values = getAll(name) ?: return null
-            return if (values.isEmpty()) "" else values.first()
-        }
-        override val caseInsensitiveName: Boolean
-            get() = parameters.caseInsensitiveName
-        override fun getAll(name: String): List<String>? = parameters.getAll(name)
-        override fun names(): Set<String> = parameters.names()
-        override fun entries(): Set<Map.Entry<String, List<String>>> = parameters.entries()
-        override fun isEmpty(): Boolean = parameters.isEmpty()
-    }
-}
-
-/**
- * Sets an HTTP request body text content.
- */
-public fun TestApplicationRequest.setBody(value: String) {
-    setBody(value.toByteArray())
-}
-
-/**
- * Sets an HTTP request body bytes.
- */
-public fun TestApplicationRequest.setBody(value: ByteArray) {
-    bodyChannel = ByteReadChannel(value)
-}
-
-/**
- * Set HTTP request body from [ByteReadPacket]
- */
-
-public fun TestApplicationRequest.setBody(value: Source) {
-    bodyChannel = ByteReadChannel(value.readByteArray())
-}
-
-/**
- * Sets a multipart HTTP request body.
- */
-
-public fun TestApplicationRequest.setBody(boundary: String, parts: List<PartData>) {
-    bodyChannel = writer(Dispatchers.IOBridge) {
-        if (parts.isEmpty()) return@writer
-
-        try {
-            append("\r\n\r\n")
-            parts.forEach {
-                append("--$boundary\r\n")
-                for ((key, values) in it.headers.entries()) {
-                    append("$key: ${values.joinToString(";")}\r\n")
-                }
-                append("\r\n")
-                append(
-                    when (it) {
-                        is PartData.FileItem -> {
-                            channel.writeFully(it.provider().readRemaining().readByteArray())
-                            ""
-                        }
-
-                        is PartData.BinaryItem -> {
-                            channel.writeFully(it.provider().readByteArray())
-                            ""
-                        }
-
-                        is PartData.FormItem -> it.value
-                        is PartData.BinaryChannelItem -> {
-                            it.provider().copyTo(channel)
-                            ""
-                        }
-                    }
-                )
-                append("\r\n")
-            }
-
-            append("--$boundary--\r\n")
-        } finally {
-            parts.forEach { it.dispose() }
-        }
-    }.channel
-}
-
-/**
- * Sets a multipart HTTP request body.
- */
-
-@OptIn(DelicateCoroutinesApi::class)
-internal fun buildMultipart(
-    boundary: String,
-    parts: List<PartData>
-): ByteReadChannel = GlobalScope.writer(Dispatchers.IOBridge) {
-    if (parts.isEmpty()) return@writer
-
-    try {
-        append("\r\n\r\n")
-        parts.forEach {
-            append("--$boundary\r\n")
-            for ((key, values) in it.headers.entries()) {
-                append("$key: ${values.joinToString(";")}\r\n")
-            }
-            append("\r\n")
-            append(
-                when (it) {
-                    is PartData.FileItem -> {
-                        channel.writeFully(it.provider().readRemaining().readByteArray())
-                        ""
-                    }
-
-                    is PartData.BinaryItem -> {
-                        channel.writeFully(it.provider().readByteArray())
-                        ""
-                    }
-
-                    is PartData.FormItem -> it.value
-                    is PartData.BinaryChannelItem -> {
-                        it.provider().copyTo(channel)
-                        ""
-                    }
-                }
-            )
-            append("\r\n")
-        }
-
-        append("--$boundary--\r\n")
-    } finally {
-        parts.forEach { it.dispose() }
-    }
-}.channel
-
-private suspend fun WriterScope.append(str: String, charset: Charset = Charsets.UTF_8) {
-    channel.writeFully(str.toByteArray(charset))
 }

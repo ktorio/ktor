@@ -1,19 +1,28 @@
 /*
- * Copyright 2014-2022 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.engine.winhttp.internal
 
+import io.ktor.utils.io.InternalAPI
 import io.ktor.utils.io.core.*
 import io.ktor.utils.io.pool.*
 import io.ktor.websocket.*
-import kotlinx.atomicfu.*
+import kotlinx.atomicfu.atomic
 import kotlinx.cinterop.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.*
-import platform.windows.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.launch
+import platform.windows.NULL
 import platform.winhttp.*
-import kotlin.coroutines.*
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+// The WebSocket protocol limit in bytes of UTF-8
+private const val MAX_CLOSE_REASON_LENGTH = 123
 
 private object WinHttpWebSocketBuffer {
     val BinaryMessage = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE
@@ -23,20 +32,21 @@ private object WinHttpWebSocketBuffer {
     val Close = WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE
 }
 
-@OptIn(ExperimentalForeignApi::class)
-internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructor(
+@OptIn(ExperimentalForeignApi::class, InternalAPI::class)
+internal class WinHttpWebSocket(
     private val hWebSocket: COpaquePointer,
     private val connect: WinHttpConnect,
-    callContext: CoroutineContext
+    callContext: CoroutineContext,
+    channelsConfig: WebSocketChannelsConfig
 ) : WebSocketSession, Closeable {
 
     private val closed = atomic(false)
     private val socketJob = Job(callContext[Job])
 
-    private val _incoming = Channel<Frame>(Channel.UNLIMITED)
-    private val _outgoing = Channel<Frame>(Channel.UNLIMITED)
-
     override val coroutineContext: CoroutineContext = callContext + socketJob
+
+    private val _incoming = Channel.from<Frame>(channelsConfig.incoming)
+    private val _outgoing = Channel.from<Frame>(channelsConfig.outgoing)
     override var masking: Boolean
         get() = true
         set(_) {}
@@ -67,14 +77,14 @@ internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructo
         launch {
             ByteArrayPool.useInstance { readBuffer ->
                 while (!closed.value) {
-                    val frame = readBuffer.usePinned { dst ->
+                    val status = readBuffer.usePinned { dst ->
                         receiveNextFrame(dst)
                     }
-                    if (frame == null) {
+                    if (status == null) {
                         socketJob.complete()
                         break
                     }
-                    onFrame(frame, readBuffer)
+                    onFrame(status, readBuffer)
                 }
             }
         }
@@ -121,31 +131,32 @@ internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructo
         }
     }
 
-    private fun onFrame(status: WinHttpWebSocketStatus, readBuffer: ByteArray) {
+    private suspend fun onFrame(status: WinHttpWebSocketStatus, readBuffer: ByteArray) {
         when (status.bufferType) {
             WinHttpWebSocketBuffer.BinaryMessage -> {
                 val data = readBuffer.copyOf(status.size)
-                _incoming.trySend(Frame.Binary(fin = true, data = data))
+                _incoming.send(Frame.Binary(fin = true, data = data))
             }
 
             WinHttpWebSocketBuffer.BinaryFragment -> {
                 val data = readBuffer.copyOf(status.size)
-                _incoming.trySend(Frame.Binary(fin = false, data = data))
+                _incoming.send(Frame.Binary(fin = false, data = data))
             }
 
             WinHttpWebSocketBuffer.TextMessage -> {
                 val data = readBuffer.copyOf(status.size)
-                _incoming.trySend(Frame.Text(fin = true, data = data))
+                _incoming.send(Frame.Text(fin = true, data = data))
             }
 
             WinHttpWebSocketBuffer.TextFragment -> {
                 val data = readBuffer.copyOf(status.size)
-                _incoming.trySend(Frame.Text(fin = false, data = data))
+                _incoming.send(Frame.Text(fin = false, data = data))
             }
 
             WinHttpWebSocketBuffer.Close -> {
-                val data = readBuffer.copyOf(status.size)
-                _incoming.trySend(Frame.Close(data))
+                // A close message carries no payload in the receive buffer: the status and reason must be queried
+                val closeReason = queryCloseReason()
+                _incoming.send(closeReason?.let { Frame.Close(it) } ?: Frame.Close(readBuffer.copyOf(status.size)))
             }
         }
     }
@@ -229,36 +240,36 @@ internal class WinHttpWebSocket @OptIn(ExperimentalForeignApi::class) constructo
         }
     }
 
-    private fun onDisconnect() = memScoped {
-        if (closed.value) return@memScoped
-
-        val status = alloc<UShortVar>()
-        val reason = allocArray<ShortVar>(123)
-        val reasonLengthConsumed = alloc<UIntVar>()
+    private fun onDisconnect() {
+        if (closed.value) return
 
         try {
-            if (WinHttpWebSocketQueryCloseStatus(
-                    hWebSocket,
-                    status.ptr,
-                    null,
-                    0.convert(),
-                    reasonLengthConsumed.ptr
-                ) != 0u
-            ) {
-                return@memScoped
-            }
-
-            _incoming.trySend(
-                Frame.Close(
-                    CloseReason(
-                        code = status.value.convert<Short>(),
-                        message = reason.toKStringFromUtf16()
-                    )
-                )
-            )
+            queryCloseReason()?.let { _incoming.trySend(Frame.Close(it)) }
         } finally {
             socketJob.complete()
         }
+    }
+
+    private fun queryCloseReason(): CloseReason? = memScoped {
+        val status = alloc<UShortVar>()
+        val reason = allocArray<ByteVar>(MAX_CLOSE_REASON_LENGTH)
+        val reasonLengthConsumed = alloc<UIntVar>()
+
+        if (WinHttpWebSocketQueryCloseStatus(
+                hWebSocket,
+                status.ptr,
+                reason,
+                MAX_CLOSE_REASON_LENGTH.convert(),
+                reasonLengthConsumed.ptr
+            ) != 0u
+        ) {
+            return@memScoped null
+        }
+
+        CloseReason(
+            code = status.value.convert<Short>(),
+            message = reason.readBytes(reasonLengthConsumed.value.toInt()).decodeToString()
+        )
     }
 
     override suspend fun flush() = Unit

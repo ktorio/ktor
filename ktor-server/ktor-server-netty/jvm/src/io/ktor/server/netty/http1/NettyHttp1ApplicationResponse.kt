@@ -76,43 +76,61 @@ internal class NettyHttp1ApplicationResponse(
         return responseMessage
     }
 
-    @OptIn(InternalAPI::class)
     override suspend fun respondUpgrade(upgrade: OutgoingContent.ProtocolUpgrade) {
         val nettyContext = context
         val nettyChannel = nettyContext.channel()
-        val userAppContext = userContext + NettyDispatcher.CurrentContext(nettyContext)
+        val nettyCall = call as NettyApplicationCall
 
-        val bodyHandler = nettyContext.pipeline().get(RequestBodyHandler::class.java)
+        val bodyHandler = nettyContext.pipeline().get(RequestBodyHandler::class.java) ?: run {
+            cancel()
+            throw CancellationException("HTTP upgrade has been cancelled")
+        }
         val upgradedReadChannel = bodyHandler.upgrade()
 
         val upgradedWriteChannel = ByteChannel()
 
-        sendResponse(chunked = false, content = upgradedWriteChannel)
+        fun cancelUpgrade(): Nothing {
+            cancel()
+            val cause = CancellationException("HTTP upgrade has been cancelled")
+            upgradedWriteChannel.cancel(cause)
+            upgradedReadChannel.cancel(cause)
+            bodyHandler.close()
+            throw cause
+        }
+
+        if (!sendResponse(chunked = false, content = upgradedWriteChannel)) {
+            cancelUpgrade()
+        }
 
         with(nettyChannel.pipeline()) {
             if (get(NettyHttp1Handler::class.java) != null) {
                 remove(NettyHttp1Handler::class.java)
                 addFirst(NettyDirectDecoder())
             } else {
-                cancel()
-                val cause = java.util.concurrent.CancellationException("HTTP upgrade has been cancelled")
-                upgradedWriteChannel.cancel(cause)
-                throw cause
+                cancelUpgrade()
             }
         }
 
-        val job = upgrade.upgrade(upgradedReadChannel, upgradedWriteChannel, engineContext, userAppContext)
+        val job = upgrade.upgrade(
+            upgradedReadChannel,
+            upgradedWriteChannel,
+            engineContext,
+            userContext
+        )
 
         job.invokeOnCompletion {
             upgradedWriteChannel.close()
             bodyHandler.close()
             upgradedReadChannel.cancel(it)
+            // Close only once the response pipeline has handed over everything the session wrote, such as
+            // its close frame; the empty write completes after all earlier writes, so they are flushed first
+            nettyCall.finishedEvent.addListener {
+                context.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE)
+            }
         }
 
-        (call as NettyApplicationCall).responseWriteJob.join()
+        nettyCall.responseWriteJob.join()
         job.join()
-
-        context.channel().close()
     }
 
     private fun setChunked(message: HttpResponse) {

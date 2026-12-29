@@ -1,6 +1,7 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
+
 package io.ktor.server.plugins.contentnegotiation
 
 import io.ktor.client.request.*
@@ -128,14 +129,17 @@ internal fun buildMultipart(
             append(
                 when (it) {
                     is PartData.FileItem -> {
-                        channel.writeFully(it.provider().readRemaining().readByteArray())
+                        channel.writeFully(it.provider().readBuffer().readByteArray())
                         ""
                     }
+
                     is PartData.BinaryItem -> {
                         channel.writeFully(it.provider().readByteArray())
                         ""
                     }
+
                     is PartData.FormItem -> it.value
+
                     is PartData.BinaryChannelItem -> {
                         it.provider().copyTo(channel)
                         ""
@@ -147,7 +151,7 @@ internal fun buildMultipart(
 
         append("--$boundary--\r\n")
     } finally {
-        parts.forEach { it.dispose() }
+        parts.forEach { it.release() }
     }
 }.channel
 

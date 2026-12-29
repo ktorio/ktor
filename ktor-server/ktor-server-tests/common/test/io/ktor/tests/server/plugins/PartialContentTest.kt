@@ -16,11 +16,11 @@ import io.ktor.server.plugins.partialcontent.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
+import io.ktor.test.*
 import io.ktor.util.date.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
-import kotlinx.coroutines.test.*
-import kotlinx.io.*
+import kotlinx.io.readByteArray
 import kotlin.test.*
 
 class PartialContentTest {
@@ -208,7 +208,7 @@ class PartialContentTest {
             assertEquals(HttpStatusCode.OK, result.status)
             assertNotNull(result.headers[HttpHeaders.LastModified])
             assertEquals(RangeUnits.Bytes.unitToken, result.headers[HttpHeaders.AcceptRanges])
-            assertTrue { result.bodyAsChannel().readRemaining().readByteArray().isEmpty() }
+            assertTrue { result.bodyAsChannel().readBuffer().readByteArray().isEmpty() }
         }
     }
 
@@ -336,7 +336,7 @@ class PartialContentTest {
         response: HttpResponse,
         expected: ByteArray
     ) {
-        val bytes = response.bodyAsChannel().readRemaining().readByteArray()
+        val bytes = response.bodyAsChannel().readBuffer().readByteArray()
         assertContentEquals(expected, bytes)
         assertEquals(expected.size, response.headers[HttpHeaders.ContentLength]!!.toInt())
     }

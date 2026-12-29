@@ -1,6 +1,6 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.client.request.forms
 
@@ -9,8 +9,8 @@ import io.ktor.http.content.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.charsets.*
 import io.ktor.utils.io.core.*
-import kotlinx.io.*
-import kotlin.random.*
+import kotlinx.io.readByteArray
+import kotlin.random.Random
 
 private val RN_BYTES = "\r\n".toByteArray()
 
@@ -18,6 +18,8 @@ private val RN_BYTES = "\r\n".toByteArray()
  * [OutgoingContent] with for the `application/x-www-form-urlencoded` formatted request.
  *
  * Example: [Form parameters](https://ktor.io/docs/request.html#form_parameters).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.request.forms.FormDataContent)
  *
  * @param formData data to send.
  */
@@ -37,11 +39,14 @@ public class FormDataContent(
  *
  * Example: [Upload a file](https://ktor.io/docs/request.html#upload_file).
  *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.request.forms.MultiPartFormDataContent)
+ *
  * @param parts form part data
  */
 
 public class MultiPartFormDataContent(
-    parts: List<PartData>,
+    @InternalAPI
+    public val parts: List<PartData>,
     public val boundary: String = generateBoundary(),
     override val contentType: ContentType = ContentType.MultiPart.FormData.withParameter("boundary", boundary)
 ) : OutgoingContent.WriteChannelContent() {
@@ -51,6 +56,7 @@ public class MultiPartFormDataContent(
     private val BODY_OVERHEAD_SIZE = LAST_BOUNDARY_BYTES.size
     private val PART_OVERHEAD_SIZE = RN_BYTES.size * 2 + BOUNDARY_BYTES.size
 
+    @OptIn(InternalAPI::class)
     private val rawParts: List<PreparedPart> = parts.map { part ->
         val headersBuilder = BytePacketBuilder()
         for ((key, values) in part.headers.entries()) {
@@ -65,11 +71,13 @@ public class MultiPartFormDataContent(
                 val size = bodySize?.plus(PART_OVERHEAD_SIZE)?.plus(headers.size)
                 PreparedPart.ChannelPart(headers, part.provider, size)
             }
+
             is PartData.BinaryItem -> {
                 val headers = headersBuilder.build().readByteArray()
                 val size = bodySize?.plus(PART_OVERHEAD_SIZE)?.plus(headers.size)
                 PreparedPart.InputPart(headers, part.provider, size)
             }
+
             is PartData.FormItem -> {
                 val bytes = buildPacket { writeText(part.value) }.readByteArray()
                 val provider = { buildPacket { writeFully(bytes) } }
@@ -82,6 +90,7 @@ public class MultiPartFormDataContent(
                 val size = bytes.size + PART_OVERHEAD_SIZE + headers.size
                 PreparedPart.InputPart(headers, provider, size.toLong())
             }
+
             is PartData.BinaryChannelItem -> {
                 val headers = headersBuilder.build().readByteArray()
                 val size = bodySize?.plus(PART_OVERHEAD_SIZE)?.plus(headers.size)
@@ -112,7 +121,6 @@ public class MultiPartFormDataContent(
         contentLength = rawLength
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
     override suspend fun writeTo(channel: ByteWriteChannel) {
         try {
             for (part in rawParts) {
@@ -126,6 +134,7 @@ public class MultiPartFormDataContent(
                             input.copyTo(channel)
                         }
                     }
+
                     is PreparedPart.ChannelPart -> {
                         part.provider().copyTo(channel)
                     }

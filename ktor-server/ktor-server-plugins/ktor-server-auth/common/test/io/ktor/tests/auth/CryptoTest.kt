@@ -7,16 +7,18 @@ package io.ktor.tests.auth
 import io.ktor.util.*
 import io.ktor.utils.io.charsets.*
 import io.ktor.utils.io.core.*
+import kotlin.io.encoding.Base64
 import kotlin.test.*
 
 class CryptoTest {
     @Test
     fun testBase64() {
-        assertEquals("AAAA", ByteArray(3).encodeBase64())
-        assertEquals(ByteArray(3), "AAAA".decodeBase64Bytes())
+        assertEquals("AAAA", Base64.encode(ByteArray(3)))
+        assertEquals(ByteArray(3), Base64.decode("AAAA"))
     }
 
     @Test
+    @Suppress("DEPRECATION")
     fun testHex() {
         assertEquals("00af", hex(byteArrayOf(0, 0xaf.toByte())))
         assertEquals(byteArrayOf(0, 0xaf.toByte()), hex("00af"))

@@ -46,10 +46,10 @@ class ChannelTest {
         }
 
         val firstResult = async(Dispatchers.Unconfined) {
-            first.readRemaining().readByteArray()
+            first.readBuffer().readByteArray()
         }
         val secondResult = async(Dispatchers.Unconfined) {
-            second.readRemaining().readByteArray()
+            second.readBuffer().readByteArray()
         }
 
         val results = listOf(firstResult, secondResult).awaitAll()
@@ -74,14 +74,14 @@ class ChannelTest {
 
         assertFailsWith<IOException> {
             val firstResult = GlobalScope.async(Dispatchers.Default) {
-                first.readRemaining().readByteArray()
+                first.readBuffer().readByteArray()
             }
             firstResult.await()
         }
 
         assertFailsWith<IOException> {
             val secondResult = GlobalScope.async(Dispatchers.Default) {
-                second.readRemaining().readByteArray()
+                second.readBuffer().readByteArray()
             }
             secondResult.await()
         }
@@ -90,7 +90,7 @@ class ChannelTest {
     @OptIn(DelicateCoroutinesApi::class)
     @Test
     fun testCopyToBothCancelFirstReader() = testSuspend {
-        val data = ByteArray(16 * 1024) { it.toByte() }
+        val data = ByteArray(16 * 1024 * 1024) { it.toByte() }
         val source = ByteChannel()
         val first = ByteChannel()
         val second = ByteChannel()
@@ -113,16 +113,16 @@ class ChannelTest {
 
         assertFailsWith<IOException> {
             val secondResult = GlobalScope.async(Dispatchers.Unconfined) {
-                second.readRemaining().readByteArray()
+                second.readBuffer().readByteArray()
             }
             secondResult.await()
         }
     }
 
-    @OptIn(DelicateCoroutinesApi::class, InternalAPI::class)
+    @OptIn(DelicateCoroutinesApi::class)
     @Test
     fun testCopyToBothCancelSecondReader() = testSuspend {
-        val data = ByteArray(16 * 1024) { it.toByte() }
+        val data = ByteArray(16 * 1024 * 1024) { it.toByte() }
         val source = ByteChannel()
         val first = ByteChannel()
         val second = ByteChannel()
@@ -141,7 +141,7 @@ class ChannelTest {
 
         assertFailsWith<IOException> {
             val secondResult = GlobalScope.async(Dispatchers.Unconfined) {
-                second.readRemaining().readByteArray()
+                second.readBuffer().readByteArray()
             }
             secondResult.await()
         }
@@ -150,18 +150,6 @@ class ChannelTest {
             sourceResult.await()
         }
     }
-}
-
-private inline fun assertFailsWithMessage(message: String, block: () -> Unit) {
-    var fail = false
-    try {
-        block()
-    } catch (cause: Throwable) {
-        assertEquals(message, cause.message)
-        fail = true
-    }
-
-    assertTrue(fail)
 }
 
 private fun assertArrayEquals(expected: ByteArray, actual: ByteArray) {

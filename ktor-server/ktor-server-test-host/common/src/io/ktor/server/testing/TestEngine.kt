@@ -1,13 +1,10 @@
 /*
- * Copyright 2014-2019 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2024 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
-
-@file:Suppress("DEPRECATION")
 
 package io.ktor.server.testing
 
 import io.ktor.events.*
-import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.config.*
 import io.ktor.server.engine.*
@@ -15,6 +12,8 @@ import io.ktor.util.logging.*
 
 /**
  * Creates an engine environment for a test application.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.createTestEnvironment)
  */
 public fun createTestEnvironment(
     configure: ApplicationEnvironmentBuilder.() -> Unit = {}
@@ -26,28 +25,21 @@ public fun createTestEnvironment(
     }
 
 /**
- * Makes a test request.
- */
-public fun TestApplicationEngine.handleRequest(
-    method: HttpMethod,
-    uri: String,
-    setup: TestApplicationRequest.() -> Unit = {}
-): TestApplicationCall = handleRequest {
-    this.uri = uri
-    this.method = method
-    setup()
-}
-
-/**
  * Starts a test application engine, passes it to the [test] function, and stops it.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.withApplication)
  */
-@Deprecated("Please use new `testApplication` API: https://ktor.io/docs/migrating-2.html#testing-api")
+@Deprecated(
+    "Use new `testApplication` API: https://ktor.io/docs/migration-to-20x.html#testing-api",
+    level = DeprecationLevel.ERROR,
+)
+@Suppress("DEPRECATION")
 public fun <R> withApplication(
     environment: ApplicationEnvironment = createTestEnvironment(),
     configure: TestApplicationEngine.Configuration.() -> Unit = {},
     test: TestApplicationEngine.() -> R
 ): R {
-    val properties = applicationProperties(environment) {
+    val properties = serverConfig(environment) {
         watchPaths = emptyList()
     }
     val embeddedServer = EmbeddedServer(properties, TestEngine, configure)
@@ -61,17 +53,29 @@ public fun <R> withApplication(
 
 /**
  * Starts a test application engine, passes it to the [test] function, and stops it.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.withTestApplication)
  */
-@Deprecated("Please use new `testApplication` API: https://ktor.io/docs/migrating-2.html#testing-api")
+@Deprecated(
+    "Use new `testApplication` API: https://ktor.io/docs/migration-to-20x.html#testing-api",
+    level = DeprecationLevel.ERROR,
+)
 public fun <R> withTestApplication(test: TestApplicationEngine.() -> R): R {
+    @Suppress("DEPRECATION_ERROR")
     return withApplication(createTestEnvironment(), test = test)
 }
 
 /**
  * Starts a test application engine, passes it to the [test] function, and stops it.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.withTestApplication)
  */
-@Deprecated("Please use new `testApplication` API: https://ktor.io/docs/migrating-2.html#testing-api")
+@Deprecated(
+    "Use new `testApplication` API: https://ktor.io/docs/migration-to-20x.html#testing-api",
+    level = DeprecationLevel.ERROR,
+)
 public fun <R> withTestApplication(moduleFunction: Application.() -> Unit, test: TestApplicationEngine.() -> R): R {
+    @Suppress("DEPRECATION_ERROR")
     return withApplication(createTestEnvironment()) {
         moduleFunction(application)
         test()
@@ -80,13 +84,19 @@ public fun <R> withTestApplication(moduleFunction: Application.() -> Unit, test:
 
 /**
  * Starts a test application engine, passes it to the [test] function, and stops it.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.withTestApplication)
  */
-@Deprecated("Please use new `testApplication` API: https://ktor.io/docs/migrating-2.html#testing-api")
+@Deprecated(
+    "Use new `testApplication` API: https://ktor.io/docs/migration-to-20x.html#testing-api",
+    level = DeprecationLevel.ERROR,
+)
 public fun <R> withTestApplication(
     moduleFunction: Application.() -> Unit,
     configure: TestApplicationEngine.Configuration.() -> Unit = {},
     test: TestApplicationEngine.() -> R
 ): R {
+    @Suppress("DEPRECATION_ERROR")
     return withApplication(createTestEnvironment(), configure) {
         moduleFunction(application)
         test()
@@ -95,6 +105,8 @@ public fun <R> withTestApplication(
 
 /**
  * An [ApplicationEngineFactory] providing a CIO-based [ApplicationEngine].
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.testing.TestEngine)
  */
 public object TestEngine : ApplicationEngineFactory<TestApplicationEngine, TestApplicationEngine.Configuration> {
 

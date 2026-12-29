@@ -1,9 +1,10 @@
 /*
- * Copyright 2014-2023 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.engine.js
 
+import io.ktor.client.*
 import io.ktor.client.engine.*
 import io.ktor.client.engine.js.compatibility.*
 import io.ktor.client.plugins.*
@@ -16,9 +17,11 @@ import io.ktor.util.*
 import io.ktor.util.date.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
-import org.w3c.dom.*
-import org.w3c.dom.events.*
-import kotlin.coroutines.*
+import org.w3c.dom.WebSocket
+import org.w3c.dom.events.Event
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Suppress("UNUSED_PARAMETER")
 private fun createBrowserWebSocket(urlString_capturingHack: String, vararg protocols: String): WebSocket =
@@ -43,7 +46,7 @@ internal class JsClientEngine(
         check(config.proxy == null) { "Proxy unsupported in Js engine." }
     }
 
-    @OptIn(InternalAPI::class, InternalCoroutinesApi::class)
+    @OptIn(InternalAPI::class)
     override suspend fun execute(data: HttpRequestData): HttpResponseData {
         val callContext = callContext()
         val clientConfig = data.attributes[CLIENT_CONFIG]
@@ -54,15 +57,11 @@ internal class JsClientEngine(
 
         val requestTime = GMTDate()
         val rawRequest = data.toRaw(clientConfig, callContext)
-        val controller = AbortController()
-        rawRequest.signal = controller.signal
-        callContext.job.invokeOnCompletion(onCancelling = true) {
-            controller.abort()
-        }
+        val requestConfig = data.attributes.getOrNull(FetchOptions.key)?.requestInit ?: {}
+        val rawResponse = commonFetch(data.url.toString(), rawRequest, requestConfig, config, callContext.job)
 
-        val rawResponse = commonFetch(data.url.toString(), rawRequest, config)
         val status = HttpStatusCode(rawResponse.status.toInt(), rawResponse.statusText)
-        val headers = rawResponse.headers.mapToKtor()
+        val headers = rawResponse.headers.mapToKtor(data.method, data.attributes)
         val version = HttpProtocolVersion.HTTP_1_1
 
         val body = CoroutineScope(callContext).readBody(rawResponse)
@@ -80,18 +79,19 @@ internal class JsClientEngine(
         )
     }
 
-    private fun createWebSocket(
+    private suspend fun createWebSocket(
         urlString: String,
         headers: Headers
     ): WebSocket {
         val protocolHeaderNames = headers.names().filter { headerName ->
-            headerName.equals("sec-websocket-protocol", true)
+            headerName.equals(HttpHeaders.SecWebSocketProtocol, ignoreCase = true)
         }
         val protocols = protocolHeaderNames.mapNotNull { headers.getAll(it) }.flatten().toTypedArray()
         return when {
             PlatformUtils.IS_BROWSER -> createBrowserWebSocket(urlString, *protocols)
+
             else -> {
-                val ws_capturingHack = makeRequire<JsAny>("ws")
+                val ws_capturingHack = makeImport<JsAny>("ws").await<JsAny>().get("default")
                 val headers_capturingHack = makeJsObject<JsAny>()
                 headers.forEach { name, values ->
                     headers_capturingHack[name] = values.joinToString(",")
@@ -101,6 +101,7 @@ internal class JsClientEngine(
         }
     }
 
+    @OptIn(InternalAPI::class)
     private suspend fun executeWebSocketRequest(
         request: HttpRequestData,
         callContext: CoroutineContext
@@ -108,7 +109,13 @@ internal class JsClientEngine(
         val requestTime = GMTDate()
 
         val urlString = request.url.toString()
+        val wsConfig = request.attributes[WEBSOCKETS_KEY]
         val socket: WebSocket = createWebSocket(urlString, request.headers)
+        val session = JsWebSocketSession(
+            coroutineContext = callContext,
+            websocket = socket,
+            channelsConfig = wsConfig.channelsConfig
+        )
 
         try {
             socket.awaitConnection()
@@ -117,12 +124,13 @@ internal class JsClientEngine(
             throw cause
         }
 
-        val session = JsWebSocketSession(callContext, socket)
+        val protocol = socket.protocol.takeIf { it.isNotEmpty() }
+        val headers = if (protocol != null) headersOf(HttpHeaders.SecWebSocketProtocol, protocol) else Headers.Empty
 
         return HttpResponseData(
             HttpStatusCode.SwitchingProtocols,
             requestTime,
-            Headers.Empty,
+            headers,
             HttpProtocolVersion.HTTP_1_1,
             session,
             callContext
@@ -133,46 +141,47 @@ internal class JsClientEngine(
 private suspend fun WebSocket.awaitConnection(): WebSocket = suspendCancellableCoroutine { continuation ->
     if (continuation.isCancelled) return@suspendCancellableCoroutine
 
-    val eventListener = { it: JsAny ->
-        val event: Event = it.unsafeCast()
+    val disposable = addEventListener<Event>("open", "error", once = true) { event ->
         when (event.type) {
             "open" -> continuation.resume(this)
-            "error" -> {
-                continuation.resumeWithException(WebSocketException(eventAsString(event)))
-            }
+            "error" -> continuation.resumeWithException(WebSocketException(event.asString()))
         }
     }
 
-    addEventListener("open", callback = eventListener)
-    addEventListener("error", callback = eventListener)
-
     continuation.invokeOnCancellation {
-        removeEventListener("open", callback = eventListener)
-        removeEventListener("error", callback = eventListener)
-
+        disposable.dispose()
         if (it != null) {
             this@awaitConnection.close()
         }
     }
 }
 
-private fun eventAsString(event: Event): String =
-    js("JSON.stringify(event, ['message', 'target', 'type', 'isTrusted'])")
-
 private fun getKeys(headers: org.w3c.fetch.Headers): JsArray<JsString> =
     js("Array.from(headers.keys())")
 
-internal fun org.w3c.fetch.Headers.mapToKtor(): Headers = buildHeaders {
+@OptIn(InternalAPI::class)
+internal fun org.w3c.fetch.Headers.mapToKtor(method: HttpMethod, attributes: Attributes): Headers = buildHeaders {
     val keys = getKeys(this@mapToKtor)
     for (i in 0 until keys.length) {
         val key = keys[i].toString()
         val value = this@mapToKtor.get(key)!!
         append(key, value)
     }
+
+    // Content-Encoding is hidden for cross-origin calls,
+    // so browser requests should always ignore Content-Length
+    dropCompressionHeaders(
+        method,
+        attributes,
+        alwaysRemove = PlatformUtils.IS_BROWSER
+    )
 }
 
 /**
  * Wrapper for javascript `error` objects.
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.js.JsError)
+ *
  * @property origin: fail reason
  */
 @Suppress("MemberVisibilityCanBePrivate")

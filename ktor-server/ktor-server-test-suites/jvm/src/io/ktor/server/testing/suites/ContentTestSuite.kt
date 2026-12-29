@@ -1,14 +1,14 @@
 /*
-* Copyright 2014-2021 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
-*/
+ * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ */
 
 package io.ktor.server.testing.suites
 
+import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.content.*
-import io.ktor.junit.*
 import io.ktor.server.engine.*
 import io.ktor.server.http.content.*
 import io.ktor.server.plugins.partialcontent.*
@@ -16,44 +16,19 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.test.base.*
+import io.ktor.util.logging.*
 import io.ktor.utils.io.*
-import io.ktor.utils.io.core.*
-import kotlinx.coroutines.*
-import org.junit.jupiter.api.extension.*
-import java.io.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.io.asSource
+import kotlinx.io.buffered
+import java.io.File
+import java.io.InputStream
 import kotlin.test.*
 
-@ExtendWith(RetrySupport::class)
 abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : ApplicationEngine.Configuration>(
     hostFactory: ApplicationEngineFactory<TEngine, TConfiguration>
-) : EngineTestBase<TEngine, TConfiguration>(hostFactory) {
-    @Test
-    fun testTextContent() = runTest {
-        createAndStartServer {
-            handle {
-                call.respondText("test")
-            }
-        }
-
-        withUrl("/") {
-            assertEquals(200, status.value)
-
-            val fields = HeadersBuilder()
-            fields.appendAll(headers)
-
-            fields.remove(HttpHeaders.Date) // Do not check for Date field since it's unstable
-
-            // Check content type manually because spacing and case can be different per engine
-            val contentType = fields.getAll(HttpHeaders.ContentType)?.single()
-            fields.remove(HttpHeaders.ContentType)
-            assertNotNull(contentType) // Content-Type should be present
-            val parsedContentType = ContentType.parse(contentType) // It should parse
-            assertEquals(ContentType.Text.Plain.withCharset(Charsets.UTF_8), parsedContentType)
-
-            assertEquals("4", headers[HttpHeaders.ContentLength])
-            assertEquals("test", bodyAsText())
-        }
-    }
+) : ContentCommonTestSuite<TEngine, TConfiguration>(hostFactory) {
 
     @Test
     fun testStream() = runTest {
@@ -89,26 +64,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
         withUrl("/") {
             assertEquals(200, status.value)
             assertEquals(ContentType.Application.OctetStream, contentType())
-            assertTrue(byteArrayOf(25, 37, 42).contentEquals(readBytes()))
-        }
-    }
-
-    @Test
-    fun testBinaryUsingChannel() = runTest {
-        createAndStartServer {
-            handle {
-                call.respondBytesWriter {
-                    writeByte(25)
-                    writeByte(37)
-                    writeByte(42)
-                }
-            }
-        }
-
-        withUrl("/") {
-            assertEquals(200, status.value)
-            assertEquals(ContentType.Application.OctetStream, contentType())
-            assertTrue(byteArrayOf(25, 37, 42).contentEquals(readBytes()))
+            assertTrue(byteArrayOf(25, 37, 42).contentEquals(readRawBytes()))
         }
     }
 
@@ -117,10 +73,10 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
         val file =
             listOf(File("jvm"), File("ktor-server/ktor-server/jvm"))
                 .filter { it.exists() }
-                .flatMap { it.walkBottomUp().filter { it.extension == "kt" }.asIterable() }
+                .flatMap { it.walkBottomUp().filter { f -> f.extension == "kt" }.asIterable() }
                 .first()
 
-        testLog.trace("test file is $file")
+        testLog.trace("test file is {}", file)
 
         createAndStartServer {
             handle {
@@ -137,7 +93,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
     @Test
     fun testLocalFileContentRange() = runTest {
         val file = loadTestFile()
-        testLog.trace("test file is $file")
+        testLog.trace { "test file is $file" }
 
         createAndStartServer {
             install(PartialContent)
@@ -158,7 +114,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
             }
         ) {
             assertEquals(HttpStatusCode.PartialContent.value, status.value)
-            assertEquals(fileContentHead.substring(0, 1), bodyAsText())
+            assertEquals(fileContentHead.take(1), bodyAsText())
         }
         withUrl(
             "/",
@@ -184,7 +140,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
 
         withUrl("/") {
             assertEquals(200, status.value)
-            readBytes().let { bytes ->
+            readRawBytes().let { bytes ->
                 assertNotEquals(0, bytes.size)
 
                 // class file signature
@@ -213,7 +169,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
 
         withUrl("/") {
             assertEquals(200, status.value)
-            readBytes().let { bytes ->
+            readRawBytes().let { bytes ->
                 assertNotEquals(0, bytes.size)
 
                 // class file signature
@@ -232,7 +188,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
                 .walkBottomUp()
                 .filter { it.extension == "class" }
                 .first()
-        testLog.trace("test file is $file")
+        testLog.trace("test file is {}", file)
 
         createAndStartServer {
             handle {
@@ -242,7 +198,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
 
         withUrl("/") {
             assertEquals(200, status.value)
-            readBytes().let { bytes ->
+            readRawBytes().let { bytes ->
                 assertNotEquals(0, bytes.size)
 
                 // class file signature
@@ -251,138 +207,6 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
                 assertEquals(0xba, bytes[2].toInt() and 0xff)
                 assertEquals(0xbe, bytes[3].toInt() and 0xff)
             }
-        }
-    }
-
-    @Test
-    fun testRequestContentFormData() = runTest {
-        createAndStartServer {
-            handle {
-                val parameters = runCatching { call.receiveNullable<Parameters>() }.getOrNull()
-                if (parameters != null) {
-                    call.respond(parameters.formUrlEncode())
-                } else {
-                    call.respond(HttpStatusCode.UnsupportedMediaType)
-                }
-            }
-        }
-
-        withUrl(
-            "/",
-            {
-                method = HttpMethod.Post
-                setBody(TextContent(parametersOf("a", "1").formUrlEncode(), ContentType.Application.FormUrlEncoded))
-            }
-        ) {
-            assertEquals(200, status.value)
-            assertEquals("a=1", bodyAsText())
-        }
-
-        withUrl("/") {
-            assertEquals(HttpStatusCode.UnsupportedMediaType.value, status.value)
-        }
-    }
-
-    @Test
-    @NoHttp2
-    open fun testChunked() = runTest {
-        val data = ByteArray(16 * 1024) { it.toByte() }
-        val size = data.size.toLong()
-
-        createAndStartServer {
-            get("/chunked") {
-                call.respond(
-                    object : OutgoingContent.WriteChannelContent() {
-                        override suspend fun writeTo(channel: ByteWriteChannel) {
-                            channel.writeFully(data)
-                            channel.flushAndClose()
-                        }
-                    }
-                )
-            }
-            get("/pseudo-chunked") {
-                call.respond(
-                    object : OutgoingContent.WriteChannelContent() {
-                        override val contentLength: Long get() = size
-
-                        override suspend fun writeTo(channel: ByteWriteChannel) {
-                            channel.writeFully(data)
-                            channel.flushAndClose()
-                        }
-                    }
-                )
-            }
-            get("/array") {
-                call.respond(
-                    object : OutgoingContent.ByteArrayContent() {
-                        override val contentLength: Long get() = size
-
-                        override fun bytes(): ByteArray = data
-                    }
-                )
-            }
-            get("/array-chunked") {
-                call.respond(
-                    object : OutgoingContent.ByteArrayContent() {
-                        override fun bytes(): ByteArray = data
-                    }
-                )
-            }
-            get("/read-channel") {
-                call.respond(
-                    object : OutgoingContent.ReadChannelContent() {
-                        override fun readFrom(): ByteReadChannel = ByteReadChannel(data)
-                    }
-                )
-            }
-            get("/fixed-read-channel") {
-                call.respond(
-                    object : OutgoingContent.ReadChannelContent() {
-                        override val contentLength: Long get() = size
-
-                        override fun readFrom(): ByteReadChannel = ByteReadChannel(data)
-                    }
-                )
-            }
-        }
-
-        withUrl("/array") {
-            assertEquals(size, headers[HttpHeaders.ContentLength]?.toLong())
-            assertNotEquals("chunked", headers[HttpHeaders.TransferEncoding])
-            assertEquals(data.toList(), call.response.readBytes().toList())
-        }
-
-        withUrl("/array-chunked") {
-            assertEquals("chunked", headers[HttpHeaders.TransferEncoding])
-            assertEquals(1, headers.getAll(HttpHeaders.TransferEncoding)!!.size)
-            assertEquals(data.toList(), call.response.readBytes().toList())
-            assertNull(headers[HttpHeaders.ContentLength])
-        }
-
-        withUrl("/chunked") {
-            assertEquals("chunked", headers[HttpHeaders.TransferEncoding])
-            assertEquals(1, headers.getAll(HttpHeaders.TransferEncoding)!!.size)
-            assertEquals(data.toList(), call.response.readBytes().toList())
-            assertNull(headers[HttpHeaders.ContentLength])
-        }
-
-        withUrl("/fixed-read-channel") {
-            assertNotEquals("chunked", headers[HttpHeaders.TransferEncoding])
-            assertEquals(size, headers[HttpHeaders.ContentLength]?.toLong())
-            assertEquals(data.toList(), call.response.readBytes().toList())
-        }
-
-        withUrl("/pseudo-chunked") {
-            assertNotEquals("chunked", headers[HttpHeaders.TransferEncoding])
-            assertEquals(size, headers[HttpHeaders.ContentLength]?.toLong())
-            assertEquals(data.toList(), call.response.readBytes().toList())
-        }
-
-        withUrl("/read-channel") {
-            assertNull(headers[HttpHeaders.ContentLength])
-            assertEquals("chunked", headers[HttpHeaders.TransferEncoding])
-            assertEquals(1, headers.getAll(HttpHeaders.TransferEncoding)!!.size)
-            assertEquals(data.toList(), call.response.readBytes().toList())
         }
     }
 
@@ -404,25 +228,6 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
     }
 
     @Test
-    fun testSendTextWithContentType() = runTest {
-        createAndStartServer {
-            handle {
-                call.respondText("Hello")
-            }
-        }
-
-        withUrl("/") {
-            assertEquals(200, status.value)
-            assertEquals("Hello", bodyAsText())
-
-            val contentType = ContentType.parse(headers[HttpHeaders.ContentType]!!)
-            val pattern = ContentType.Text.Plain
-            assertTrue(contentType.match(pattern))
-        }
-    }
-
-    @RetryableTest
-    @Test
     fun testStaticServe() = runTest {
         createAndStartServer {
             staticResources("/files/", "io/ktor/server/testing/suites")
@@ -430,7 +235,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
 
         withUrl("/files/${ContentTestSuite::class.simpleName}.class") {
             assertEquals(200, status.value)
-            val bytes = readBytes(8192)
+            val bytes = readRawBytes()
             assertNotEquals(0, bytes.size)
 
             // class file signature
@@ -438,16 +243,12 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
             assertEquals(0xfe, bytes[1].toInt() and 0xff)
             assertEquals(0xba, bytes[2].toInt() and 0xff)
             assertEquals(0xbe, bytes[3].toInt() and 0xff)
-
-            discardRemaining()
         }
         withUrl("/files/${ContentTestSuite::class.simpleName}.class2") {
             assertEquals(HttpStatusCode.NotFound.value, status.value)
-            discardRemaining()
         }
         withUrl("/wefwefwefw") {
             assertEquals(HttpStatusCode.NotFound.value, status.value)
-            discardRemaining()
         }
     }
 
@@ -462,7 +263,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
 
         val location = file.parentFile!!
 
-        testLog.trace("test file is $file")
+        testLog.trace { "test file is $file" }
 
         createAndStartServer {
             staticFiles("/files", location)
@@ -548,51 +349,26 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
     }
 
     @Test
-    fun testRequestContentString() = runTest {
-        createAndStartServer {
-            post("/") {
-                call.respond(call.receiveText())
-            }
-        }
-
-        withUrl(
-            "/",
-            {
-                method = HttpMethod.Post
-                setBody("Hello")
-            }
-        ) {
-            assertEquals(200, status.value)
-            assertEquals("Hello", bodyAsText())
-        }
-    }
-
-    @Test
-    @NoHttp2
+    @Http1Only
     open fun testMultipartFileUpload() = runTest {
         createAndStartServer {
             post("/") {
                 val response = StringBuilder()
-                val parts = mutableListOf<PartData>()
-                call.receiveMultipart().forEachPart {
-                    parts.add(it)
-                }
-
-                parts.sortedBy { it.name }.forEach { part ->
+                call.receiveMultipart().forEachPart { part ->
                     when (part) {
                         is PartData.FormItem -> response.append("${part.name}=${part.value}\n")
+
                         is PartData.FileItem ->
                             response.append(
                                 "file:${part.name},${part.originalFileName},${
-                                    part.provider().readRemaining().readText()
+                                    part.provider().readBuffer().readText()
                                 }\n"
                             )
 
                         is PartData.BinaryItem -> {}
+
                         is PartData.BinaryChannelItem -> {}
                     }
-
-                    part.dispose()
                 }
 
                 call.respondText(response.toString())
@@ -641,7 +417,7 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
     }
 
     @Test
-    @NoHttp2
+    @Http1Only
     open fun testMultipartFileUploadLarge() = runTest {
         val numberOfLines = 10000
 
@@ -651,9 +427,10 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
                 call.receiveMultipart(formFieldLimit = 1 * 1024 * 1024).forEachPart { part ->
                     when (part) {
                         is PartData.FormItem -> response.append("${part.name}=${part.value}\n")
+
                         is PartData.FileItem -> {
                             val lineSequence = part.provider()
-                                .readRemaining()
+                                .readBuffer()
                                 .readText()
                                 .lines()
 
@@ -666,9 +443,8 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
                         is PartData.BinaryChannelItem -> {}
                     }
 
-                    part.dispose()
+                    part.release()
                 }
-
                 call.respondText(response.toString())
             }
         }
@@ -759,36 +535,68 @@ abstract class ContentTestSuite<TEngine : ApplicationEngine, TConfiguration : Ap
     }
 
     @Test
-    fun testReceivingBodyWithContentLengthMoreThanMaxInt() = runTest {
+    fun outputStreamIsStreamedToConsumer() = runTest(retries = 3) {
+        var readingStarted = false
+
         createAndStartServer {
-            post("/") {
-                call.receiveChannel()
-                call.respondText { "OK" }
+            handle {
+                call.respondOutputStream {
+                    var count = 0
+                    while (!readingStarted) {
+                        write(++count)
+                        assertFalse(count > 10_000_000)
+                    }
+                }
             }
         }
 
-        withUrl(
-            "/",
-            {
-                method = HttpMethod.Post
-                headers.append("Content-Length", (Int.MAX_VALUE.toLong() + 1).toString())
-            }
-        ) {
+        withUrl("/") {
             assertEquals(200, status.value)
-            assertEquals("OK", bodyAsText())
+            assertEquals(ContentType.Application.OctetStream, contentType())
+
+            val input: InputStream = body()
+            var count = 0
+            var byte = 0
+            do {
+                assertEquals((count++).toByte(), byte.toByte())
+                byte = input.read()
+                readingStarted = true
+            } while (byte >= 0)
         }
     }
 
     @Test
-    fun testAccessingQueryParameterWithoutValue() = runTest {
+    fun respondSourceFromInputStream() = runTest {
+        val testString = "test".repeat(100)
         createAndStartServer {
-            get("/") {
-                call.respondText(call.request.queryParameters["auto"].toString())
+            get("/raw") {
+                call.respondSource(
+                    testString.toByteArray().inputStream().asSource(),
+                    contentType = ContentType.Text.Plain
+                )
+            }
+            get("/buffered") {
+                call.respondSource(
+                    testString.toByteArray().inputStream().asSource().buffered(),
+                    contentType = ContentType.Text.Plain
+                )
+            }
+            get("/truncated") {
+                call.respondSource(
+                    testString.toByteArray().inputStream().asSource(),
+                    contentType = ContentType.Text.Plain,
+                    contentLength = 20
+                )
             }
         }
-
-        withUrl("/?auto") {
-            assertEquals("", bodyAsText())
+        withUrl("/raw") {
+            assertEquals(testString, bodyAsText(), "Unbuffered input stream content mismatch")
+        }
+        withUrl("/buffered") {
+            assertEquals(testString, bodyAsText(), "Buffered input stream content mismatch")
+        }
+        withUrl("/truncated") {
+            assertEquals(testString.take(20), bodyAsText(), "Buffered input stream content mismatch")
         }
     }
 
