@@ -821,7 +821,7 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
         }
     }
 
-    @OptIn(InternalAPI::class, DelicateCoroutinesApi::class)
+    @OptIn(InternalAPI::class)
     @Test
     open fun testCanModifyRequestBody() = runTest {
         createAndStartServer {
@@ -829,7 +829,7 @@ abstract class HttpServerCommonTestSuite<TEngine : ApplicationEngine, TConfigura
                 createRouteScopedPlugin("plugin") {
                     onCall { call ->
                         val oldChannel = call.request.receiveChannel()
-                        val newChannel = GlobalScope.writer {
+                        val newChannel = call.application.writer {
                             channel.writeStringUtf8("start")
                             oldChannel.copyTo(channel)
                             channel.writeStringUtf8("finish")
