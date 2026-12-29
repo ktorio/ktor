@@ -196,6 +196,7 @@ internal suspend fun readResponse(
             val session = RawWebSocket(
                 input = input,
                 output = output,
+                maxFrameSize = wsConfig.maxFrameSize,
                 masking = true,
                 coroutineContext = callContext,
                 channelsConfig = wsConfig.channelsConfig
