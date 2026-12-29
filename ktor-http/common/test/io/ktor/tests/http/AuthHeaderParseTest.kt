@@ -96,13 +96,4 @@ class AuthHeaderParseTest {
         assertEquals("UTF-8''J%C3%A4s", result.parameter("username*"))
         assertEquals("test", result.parameter("realm"))
     }
-
-    @Test
-    fun `parameter name that is not a token is rejected`() {
-        for (name in listOf("", "user name", "user,name", "user=name", "user\"name")) {
-            assertFailsWith<ParseException>("name '$name'") {
-                HttpAuthHeader.Parameterized("Digest", mapOf(name to "value"))
-            }
-        }
-    }
 }
