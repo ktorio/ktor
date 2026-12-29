@@ -45,6 +45,17 @@ public class OkHttpConfig : HttpClientEngineConfig() {
     public var webSocketFactory: WebSocket.Factory? = null
 
     /**
+     * Controls whether OkHttp offers per-message deflate compression for WebSocket connections.
+     *
+     * When `false`, the engine removes the `permessage-deflate` offer from the `Sec-WebSocket-Extensions` handshake
+     * header. OkHttp adds this header after request headers are configured and rejects requests that already contain
+     * it, so it cannot be controlled per request. This property has no effect when [webSocketFactory] is set.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.okhttp.OkHttpConfig.webSocketCompressionEnabled)
+     */
+    public var webSocketCompressionEnabled: Boolean = true
+
+    /**
      * Specifies if duplex streaming is enabled for the [OkHttpClient].
      * Setting this to `true` allows clients to send and receive data simultaneously
      * using bidirectional streaming (HTTP/2 only).

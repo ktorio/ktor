@@ -170,6 +170,9 @@ public class OkHttpEngine(override val config: OkHttpConfig) : HttpClientEngineB
             builder.dispatcher(Dispatcher())
         }
         builder.apply(config.config)
+        if (!config.webSocketCompressionEnabled) {
+            builder.addInterceptor(WebSocketCompressionInterceptor)
+        }
         config.proxy?.let { builder.proxy(it) }
         config.dns?.let { builder.dns(it) }
         timeoutExtension?.let {
@@ -177,6 +180,39 @@ public class OkHttpEngine(override val config: OkHttpConfig) : HttpClientEngineB
         }
 
         return builder.build()
+    }
+}
+
+private object WebSocketCompressionInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val isWebSocketUpgrade = request.header(HttpHeaders.Upgrade).equals("websocket", ignoreCase = true)
+        if (!isWebSocketUpgrade) return chain.proceed(request)
+
+        val extensionOffers = request.headers(HttpHeaders.SecWebSocketExtensions)
+        val hasPermessageDeflateOffer = extensionOffers.any { headerValue ->
+            headerValue.split(',').any { it.isPermessageDeflateOffer() }
+        }
+        if (!hasPermessageDeflateOffer) return chain.proceed(request)
+
+        val filteredOffers = extensionOffers.mapNotNull { headerValue ->
+            val remainingOffers = headerValue.split(',')
+                .map { it.trim() }
+                .filterNot { it.isPermessageDeflateOffer() }
+            remainingOffers.takeIf { it.isNotEmpty() }?.joinToString(", ")
+        }
+
+        val builder = request.newBuilder().removeHeader(HttpHeaders.SecWebSocketExtensions)
+        for (headerValue in filteredOffers) {
+            builder.addHeader(HttpHeaders.SecWebSocketExtensions, headerValue)
+        }
+        val outgoingRequest = builder.build()
+        return chain.proceed(outgoingRequest)
+    }
+
+    private fun String.isPermessageDeflateOffer(): Boolean {
+        val extensionName = substringBefore(';').trim()
+        return extensionName.equals("permessage-deflate", ignoreCase = true)
     }
 }
 
