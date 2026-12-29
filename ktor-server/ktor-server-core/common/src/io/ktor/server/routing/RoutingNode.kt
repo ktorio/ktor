@@ -45,6 +45,7 @@ public open class RoutingNode(
     private val childList: MutableList<RoutingNode> = mutableListOf()
 
     private var cachedPipeline: ApplicationCallPipeline? = null
+    private var cachedMergedPipelines: CachedMergedPipelines? = null
 
     internal val handlers = mutableListOf<RoutingHandler>()
 
@@ -80,6 +81,7 @@ public open class RoutingNode(
 
         // Adding a handler invalidates only pipeline for this entry
         cachedPipeline = null
+        cachedMergedPipelines = null
     }
 
     override fun <F : Any> plugin(plugin: Plugin<*, *, F>): F = (this as ApplicationCallPipeline).plugin(plugin)
@@ -98,7 +100,59 @@ public open class RoutingNode(
 
     private fun invalidateCachesRecursively() {
         cachedPipeline = null
+        cachedMergedPipelines = null
         childList.forEach { it.invalidateCachesRecursively() }
+    }
+
+    internal fun buildMergedPipelines(
+        applicationReceivePipeline: ApplicationReceivePipeline,
+        applicationSendPipeline: ApplicationSendPipeline,
+        routingPipeline: ApplicationCallPipeline
+    ): MergedRoutingPipelines {
+        val applicationReceivePipelineVersion = applicationReceivePipeline.interceptorsVersion
+        val applicationSendPipelineVersion = applicationSendPipeline.interceptorsVersion
+
+        cachedMergedPipelines?.let { cached ->
+            if (cached.applicationReceivePipeline === applicationReceivePipeline &&
+                cached.applicationReceivePipelineVersion == applicationReceivePipelineVersion &&
+                cached.applicationSendPipeline === applicationSendPipeline &&
+                cached.applicationSendPipelineVersion == applicationSendPipelineVersion &&
+                cached.routingPipeline === routingPipeline
+            ) {
+                return cached.pipelines
+            }
+        }
+
+        val receivePipeline = when {
+            applicationReceivePipeline.isEmpty -> routingPipeline.receivePipeline
+
+            routingPipeline.receivePipeline.isEmpty -> applicationReceivePipeline
+
+            else -> ApplicationReceivePipeline(developmentMode).apply {
+                merge(applicationReceivePipeline)
+                merge(routingPipeline.receivePipeline)
+            }
+        }
+        val sendPipeline = when {
+            applicationSendPipeline.isEmpty -> routingPipeline.sendPipeline
+
+            routingPipeline.sendPipeline.isEmpty -> applicationSendPipeline
+
+            else -> ApplicationSendPipeline(developmentMode).apply {
+                merge(applicationSendPipeline)
+                merge(routingPipeline.sendPipeline)
+            }
+        }
+        val pipelines = MergedRoutingPipelines(receivePipeline, sendPipeline)
+        cachedMergedPipelines = CachedMergedPipelines(
+            applicationReceivePipeline,
+            applicationReceivePipelineVersion,
+            applicationSendPipeline,
+            applicationSendPipelineVersion,
+            routingPipeline,
+            pipelines
+        )
+        return pipelines
     }
 
     internal fun buildPipeline(): ApplicationCallPipeline = cachedPipeline ?: run {
@@ -147,6 +201,20 @@ public open class RoutingNode(
         }
     }
 }
+
+internal class MergedRoutingPipelines(
+    val receivePipeline: ApplicationReceivePipeline,
+    val sendPipeline: ApplicationSendPipeline
+)
+
+private class CachedMergedPipelines(
+    val applicationReceivePipeline: ApplicationReceivePipeline,
+    val applicationReceivePipelineVersion: Int,
+    val applicationSendPipeline: ApplicationSendPipeline,
+    val applicationSendPipelineVersion: Int,
+    val routingPipeline: ApplicationCallPipeline,
+    val pipelines: MergedRoutingPipelines
+)
 
 /**
  * A client's request that can be handled in [RoutingRoot].

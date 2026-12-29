@@ -110,22 +110,18 @@ public class RoutingRoot(
         parameters: Parameters
     ) {
         val routingCallPipeline = route.buildPipeline()
-        val receivePipeline = merge(
+        val mergedPipelines = route.buildMergedPipelines(
             context.call.request.pipelineToMerge(),
-            routingCallPipeline.receivePipeline
-        ) { ApplicationReceivePipeline(developmentMode) }
-
-        val responsePipeline = merge(
             context.call.response.pipelineToMerge(),
-            routingCallPipeline.sendPipeline
-        ) { ApplicationSendPipeline(developmentMode) }
+            routingCallPipeline
+        )
 
         val routingApplicationCall = RoutingPipelineCall(
             context.call,
             route,
             context.coroutineContext,
-            receivePipeline,
-            responsePipeline,
+            mergedPipelines.receivePipeline,
+            mergedPipelines.sendPipeline,
             parameters
         )
         val routingCall = routingApplicationCall.routingCall
@@ -142,23 +138,6 @@ public class RoutingRoot(
             throw cause
         } finally {
             application.monitor.raise(RoutingCallFinished, routingCall)
-        }
-    }
-
-    private inline fun <Subject : Any, Context : Any, P : Pipeline<Subject, Context>> merge(
-        first: P,
-        second: P,
-        build: () -> P
-    ): P {
-        if (first.isEmpty) {
-            return second
-        }
-        if (second.isEmpty) {
-            return first
-        }
-        return build().apply {
-            merge(first)
-            merge(second)
         }
     }
 

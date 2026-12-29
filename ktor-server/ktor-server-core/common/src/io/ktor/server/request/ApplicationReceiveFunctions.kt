@@ -15,6 +15,7 @@ import io.ktor.util.reflect.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.charsets.*
 import io.ktor.utils.io.core.*
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KClass
 
 private val FORM_FIELD_LIMIT = AttributeKey<Long>("FormFieldLimit")
@@ -31,6 +32,14 @@ internal expect val DEFAULT_FORM_FIELD_LIMIT: Long
 public open class ApplicationReceivePipeline(
     override val developmentMode: Boolean = false
 ) : Pipeline<Any, PipelineCall>(Before, Transform, After) {
+    @Volatile
+    internal var interceptorsVersion: Int = 0
+
+    override fun afterIntercepted() {
+        super.afterIntercepted()
+        interceptorsVersion++
+    }
+
     /**
      * Pipeline phases.
      *

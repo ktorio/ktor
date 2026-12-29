@@ -194,7 +194,7 @@ public class CompressionEncoderBuilder @InternalAPI constructor(
 }
 
 /**
- * Appends the `gzip` encoder with the [block] configuration.
+ * Appends the `gzip` encoder with the [block] configuration. Uses compression level 1 by default.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.compression.gzip)
  */
@@ -203,7 +203,22 @@ public fun CompressionConfig.gzip(block: CompressionEncoderBuilder.() -> Unit = 
 }
 
 /**
- * Appends the `deflate` encoder with the [block] configuration and the 0.9 priority.
+ * Appends the `gzip` encoder with the specified compression [level] and [block] configuration.
+ *
+ * Valid compression levels are from 0 (no compression) through 9 (best compression).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.compression.gzip)
+ *
+ * @param level compression level from 0 (no compression) through 9 (best compression)
+ * @param block additional configuration for this encoder
+ * @return `Unit`
+ */
+public fun CompressionConfig.gzip(level: Int, block: CompressionEncoderBuilder.() -> Unit = {}) {
+    encoder(LevelledContentEncoder("gzip", GZip(level)), block)
+}
+
+/**
+ * Appends the `deflate` encoder with the [block] configuration, the 0.9 priority, and compression level 1 by default.
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.compression.deflate)
  */
@@ -213,6 +228,29 @@ public fun CompressionConfig.deflate(block: CompressionEncoderBuilder.() -> Unit
         block()
     }
 }
+
+/**
+ * Appends the `deflate` encoder with the specified compression [level] and the 0.9 priority.
+ *
+ * Valid compression levels are from 0 (no compression) through 9 (best compression).
+ *
+ * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.plugins.compression.deflate)
+ *
+ * @param level compression level from 0 (no compression) through 9 (best compression)
+ * @param block additional configuration for this encoder
+ * @return `Unit`
+ */
+public fun CompressionConfig.deflate(level: Int, block: CompressionEncoderBuilder.() -> Unit = {}) {
+    encoder(LevelledContentEncoder("deflate", Deflate(level))) {
+        priority = 0.9
+        block()
+    }
+}
+
+private class LevelledContentEncoder(
+    override val name: String,
+    encoder: Encoder
+) : ContentEncoder, Encoder by encoder
 
 /**
  * Appends the `identity` encoder with the [block] configuration.

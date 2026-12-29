@@ -494,6 +494,87 @@ class RoutingProcessingTest {
     }
 
     @Test
+    fun `application receive and send interceptors added after merged pipelines are cached`() = testApplication {
+        var lateReceiveInterceptions = 0
+        var lateSendInterceptions = 0
+
+        application {
+            receivePipeline.intercept(ApplicationReceivePipeline.Before) { proceed() }
+            sendPipeline.intercept(ApplicationSendPipeline.Before) { proceed() }
+        }
+
+        routing {
+            route("/") {
+                install(
+                    createRouteScopedPlugin("test-route-pipeline") {
+                        onCallReceive { _ -> }
+                        onCallRespond { _ -> }
+                    }
+                )
+                post {
+                    call.receiveText()
+                    call.respondText("OK")
+                }
+            }
+        }
+
+        val app = application
+        client.post("/") { setBody("request") }
+
+        app.receivePipeline.intercept(ApplicationReceivePipeline.Before) {
+            lateReceiveInterceptions++
+            proceed()
+        }
+        app.sendPipeline.intercept(ApplicationSendPipeline.Before) {
+            lateSendInterceptions++
+            proceed()
+        }
+
+        client.post("/") { setBody("request") }
+
+        assertEquals(1, lateReceiveInterceptions)
+        assertEquals(1, lateSendInterceptions)
+    }
+
+    @Test
+    fun `application receive and send interceptors added after empty pipelines are cached`() = testApplication {
+        var lateReceiveInterceptions = 0
+        var lateSendInterceptions = 0
+
+        routing {
+            route("/") {
+                install(
+                    createRouteScopedPlugin("test-route-pipeline") {
+                        onCallReceive { _ -> }
+                        onCallRespond { _ -> }
+                    }
+                )
+                post {
+                    call.receiveText()
+                    call.respondText("OK")
+                }
+            }
+        }
+
+        val app = application
+        client.post("/") { setBody("request") }
+
+        app.receivePipeline.intercept(ApplicationReceivePipeline.Before) {
+            lateReceiveInterceptions++
+            proceed()
+        }
+        app.sendPipeline.intercept(ApplicationSendPipeline.Before) {
+            lateSendInterceptions++
+            proceed()
+        }
+
+        client.post("/") { setBody("request") }
+
+        assertEquals(1, lateReceiveInterceptions)
+        assertEquals(1, lateSendInterceptions)
+    }
+
+    @Test
     fun testAcceptHeaderProcessing() = testApplication {
         routing {
             route("/") {

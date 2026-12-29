@@ -1135,6 +1135,7 @@ public class io/ktor/server/request/ApplicationReceivePipeline : io/ktor/util/pi
 	public fun <init> ()V
 	public fun <init> (Z)V
 	public synthetic fun <init> (ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun afterIntercepted ()V
 	public fun getDevelopmentMode ()Z
 }
 
@@ -1306,6 +1307,7 @@ public class io/ktor/server/response/ApplicationSendPipeline : io/ktor/util/pipe
 	public fun <init> ()V
 	public fun <init> (Z)V
 	public synthetic fun <init> (ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun afterIntercepted ()V
 	public fun getDevelopmentMode ()Z
 }
 
