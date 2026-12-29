@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
+import java.io.InputStream
+import java.io.SequenceInputStream
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.zip.GZIPInputStream
@@ -1187,6 +1189,39 @@ class CompressionTest {
             header(HttpHeaders.ContentEncoding, "gzip")
         }
         assertEquals(HttpStatusCode.InternalServerError, response.status)
+    }
+
+    @Test
+    fun `failure to read the encoded request body from a stream is not a bad request`() = testApplication {
+        val failingStream = object : InputStream() {
+            override fun read(): Int = throw IOException("Connection reset")
+        }
+        val gzip = GZip.encode(ByteReadChannel(textToCompressAsBytes)).toByteArray()
+        application {
+            receivePipeline.intercept(ApplicationReceivePipeline.Before) {
+                val received = gzip.copyOf(context.request.headers["Received"]!!.toInt())
+                proceedWith(SequenceInputStream(received.inputStream(), failingStream).toByteReadChannel())
+            }
+        }
+        install(Compression) {
+            mode = CompressionConfig.Mode.DecompressRequest
+            gzip()
+        }
+        routing {
+            post("/bytes") { call.respond(call.receive<ByteArray>()) }
+            post("/channel") { call.respond(call.receiveChannel().toByteArray()) }
+        }
+
+        for (path in listOf("/bytes", "/channel")) {
+            for (received in listOf(0, gzip.size / 2)) {
+                val response = client.post(path) {
+                    setBody(gzip)
+                    header("Received", received)
+                    header(HttpHeaders.ContentEncoding, "gzip")
+                }
+                assertEquals(HttpStatusCode.InternalServerError, response.status, "$path, $received bytes received")
+            }
+        }
     }
 
     @Test
