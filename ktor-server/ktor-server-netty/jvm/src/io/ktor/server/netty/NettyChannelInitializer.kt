@@ -9,6 +9,7 @@ import io.ktor.server.engine.*
 import io.ktor.server.netty.http1.*
 import io.ktor.server.netty.http2.*
 import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.channel.ChannelInitializer
 import io.netty.channel.ChannelPipeline
 import io.netty.channel.SimpleChannelInboundHandler
@@ -19,7 +20,9 @@ import io.netty.handler.codec.http.HttpServerExpectContinueHandler
 import io.netty.handler.codec.http.HttpServerUpgradeHandler
 import io.netty.handler.codec.http2.CleartextHttp2ServerUpgradeHandler
 import io.netty.handler.codec.http2.Http2CodecUtil
-import io.netty.handler.codec.http2.Http2MultiplexCodecBuilder
+import io.netty.handler.codec.http2.Http2FrameCodec
+import io.netty.handler.codec.http2.Http2FrameCodecBuilder
+import io.netty.handler.codec.http2.Http2MultiplexHandler
 import io.netty.handler.codec.http2.Http2SecurityUtil
 import io.netty.handler.codec.http2.Http2ServerUpgradeCodec
 import io.netty.handler.flush.FlushConsolidationHandler
@@ -287,6 +290,17 @@ public class NettyChannelInitializer(
         }
     }
 
+    private fun createHttp2Handlers(handler: NettyHttp2Handler): Pair<Http2FrameCodec, Http2MultiplexHandler> {
+        val validator = Http2StreamStateValidator()
+        val codec = Http2FrameCodecBuilder.forServer()
+            .validateRequiredPseudoHeaders(true)
+            .frameLogger(validator)
+            .build()
+
+        validator.attach(codec.connection())
+        return codec to Http2MultiplexHandler(handler)
+    }
+
     private fun configurePipeline(pipeline: ChannelPipeline, protocol: String) {
         when (protocol) {
             ApplicationProtocolNames.HTTP_2 -> {
@@ -304,9 +318,11 @@ public class NettyChannelInitializer(
                     sslHandler.setWrapDataSize(0)
                     pipeline.addLast(Http2WriteCoalescingHandler())
                 }
-                pipeline.addLast(Http2MultiplexCodecBuilder.forServer(handler).build())
+                val (frameCodec, multiplexHandler) = createHttp2Handlers(handler)
+                pipeline.addLast(frameCodec)
+                pipeline.addLast(multiplexHandler)
                 // Swallow connection-level Http2Frame messages (e.g. SETTINGS, PING, GOAWAY) that the
-                // Http2MultiplexCodec forwards down the parent pipeline. Without this, those frames
+                // Http2FrameCodec forwards down the parent pipeline. Without this, those frames
                 // would reach Netty's tail handler and trigger "Discarded inbound message" warnings.
                 pipeline.addLast(NettyHttp2ConnectionSink)
                 pipeline.channel().closeFuture().addListener {
@@ -325,23 +341,31 @@ public class NettyChannelInitializer(
                     runningLimit
                 )
 
-                val multiplexHandler = Http2MultiplexCodecBuilder.forServer(handler).build()
+                val (frameCodec, multiplexHandler) = createHttp2Handlers(handler)
 
                 val codec = httpServerCodec()
 
                 val upgradeHandler = HttpServerUpgradeHandler(codec) {
-                    Http2ServerUpgradeCodec(multiplexHandler)
+                    Http2ServerUpgradeCodec(frameCodec, multiplexHandler)
+                }
+
+                val cleartextHttp2Handler = object : ChannelInboundHandlerAdapter() {
+                    override fun handlerAdded(ctx: ChannelHandlerContext) {
+                        val pipeline = ctx.pipeline()
+                        pipeline.replace(ctx.name(), "http2FrameCodec", frameCodec)
+                        pipeline.addAfter("http2FrameCodec", null, multiplexHandler)
+                    }
                 }
 
                 val cleartextHttp2ServerUpgradeHandler = CleartextHttp2ServerUpgradeHandler(
                     codec,
                     upgradeHandler,
-                    multiplexHandler
+                    cleartextHttp2Handler
                 )
 
                 pipeline.addLast("cleartextUpgradeHandler", cleartextHttp2ServerUpgradeHandler)
                 // Swallow connection-level Http2Frame messages (e.g. SETTINGS, PING, GOAWAY) once the
-                // connection has been upgraded to HTTP/2 and the multiplex codec is forwarding them down
+                // connection has been upgraded to HTTP/2 and the frame codec is forwarding them down
                 // the parent pipeline. Without this, those frames would reach Netty's tail handler and
                 // trigger "Discarded inbound message" warnings. For requests that remain HTTP/1.1, this
                 // sink is a no-op.
