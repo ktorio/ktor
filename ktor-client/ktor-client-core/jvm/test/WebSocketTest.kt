@@ -42,7 +42,7 @@ class WebSocketTest {
             override val coroutineContext: CoroutineContext = EmptyCoroutineContext
         }
 
-        val defaultSession = plugin.convertSessionToDefault(session)
+        val defaultSession = plugin.convertSessionToDefault(session, parent = null)
         assertEquals(16, defaultSession.maxFrameSize)
     }
 }

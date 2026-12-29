@@ -8,8 +8,11 @@ import io.ktor.client.*
 import io.ktor.client.plugins.websocket.*
 import io.ktor.client.request.*
 import io.ktor.http.*
+import io.ktor.util.reflect.*
+import io.ktor.utils.io.InternalAPI
 import io.ktor.websocket.*
 import kotlinx.coroutines.*
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Creates a raw [ClientWebSocketSession]: no ping-pong and other service messages are used.
@@ -23,34 +26,12 @@ public suspend fun HttpClient.webSocketRawSession(
     path: String? = null,
     block: HttpRequestBuilder.() -> Unit = {}
 ): ClientWebSocketSession {
-    val request = prepareRequest {
+    @OptIn(InternalAPI::class)
+    return openWebSocketSession(typeInfo<ClientWebSocketSession>()) {
         this.method = method
         url("ws", host, port, path)
         block()
     }
-
-    val result = CompletableDeferred<ClientWebSocketSession>()
-
-    launch {
-        try {
-            request.body<ClientWebSocketSession, Unit> { session ->
-                val sessionCompleted = CompletableDeferred<Unit>()
-                result.complete(session)
-                session.outgoing.invokeOnClose {
-                    if (it != null) {
-                        sessionCompleted.completeExceptionally(it)
-                    } else {
-                        sessionCompleted.complete(Unit)
-                    }
-                }
-                sessionCompleted.await()
-            }
-        } catch (cause: Throwable) {
-            result.completeExceptionally(cause)
-        }
-    }
-
-    return result.await()
 }
 
 /**
@@ -74,7 +55,13 @@ public suspend fun HttpClient.webSocketRaw(
     }
 
     try {
-        session.block()
+        // wait for block's child coroutines before closing
+        coroutineScope {
+            // user-provided block runs in a launch so that we can ignore and not rethrow if it cancels itself
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                ScopedClientWebSocketSession(session, currentCoroutineContext()).block()
+            }
+        }
     } catch (cause: Throwable) {
         session.closeExceptionally(cause)
     } finally {
@@ -125,3 +112,8 @@ public suspend fun HttpClient.wssRaw(
         block = block
     )
 }
+
+private class ScopedClientWebSocketSession(
+    delegate: ClientWebSocketSession,
+    override val coroutineContext: CoroutineContext,
+) : ClientWebSocketSession by delegate

@@ -112,8 +112,10 @@ public suspend fun <T> WebSocketServerSession.receiveDeserialized(typeInfo: Type
 public suspend inline fun <reified T> WebSocketServerSession.receiveDeserialized(): T =
     receiveDeserialized(typeInfo<T>())
 
-internal fun WebSocketSession.toServerSession(call: ApplicationCall): WebSocketServerSession =
-    DelegatedWebSocketServerSession(call, this)
+internal fun WebSocketSession.toServerSession(
+    call: ApplicationCall,
+    coroutineContext: CoroutineContext,
+): WebSocketServerSession = DelegatedWebSocketServerSession(call, this, coroutineContext)
 
 internal fun DefaultWebSocketSession.toServerSession(
     call: ApplicationCall,
@@ -122,7 +124,8 @@ internal fun DefaultWebSocketSession.toServerSession(
 
 private class DelegatedWebSocketServerSession(
     override val call: ApplicationCall,
-    val delegate: WebSocketSession
+    val delegate: WebSocketSession,
+    override val coroutineContext: CoroutineContext,
 ) : WebSocketServerSession, WebSocketSession by delegate
 
 private class DelegatedDefaultWebSocketServerSession(
