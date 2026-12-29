@@ -7,6 +7,7 @@ package io.ktor.server.auth
 import io.ktor.http.*
 import io.ktor.http.auth.*
 import io.ktor.util.*
+import io.ktor.util.logging.*
 import io.ktor.utils.io.charsets.*
 import java.security.MessageDigest
 
@@ -211,6 +212,9 @@ private fun String?.toDigestAlgorithm(): DigestAlgorithm =
  * Converts [HttpAuthHeader] to [DigestCredential].
  *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.toDigestCredential)
+ *
+ * @throws IllegalArgumentException if a required parameter is missing, or the algorithm or charset is not supported
+ * @throws URLDecodeException if the `username*` parameter is not correctly percent-encoded
  */
 public fun HttpAuthHeader.Parameterized.toDigestCredential(
     defaultCharset: Charset = Charsets.UTF_8
@@ -252,6 +256,21 @@ public fun HttpAuthHeader.Parameterized.toDigestCredential(
     )
 }
 
+internal fun HttpAuthHeader.Parameterized.toDigestCredentialOrNull(defaultCharset: Charset): DigestCredential? {
+    return try {
+        toDigestCredential(defaultCharset)
+    } catch (cause: IllegalArgumentException) {
+        LOGGER.trace { "Malformed digest authentication header: ${cause.message}" }
+        null
+    } catch (_: URLDecodeException) {
+        LOGGER.trace { "Malformed digest authentication header: username* is not correctly percent-encoded" }
+        null
+    }
+}
+
+internal fun DigestCredential.hasParametersRequiredByQop(): Boolean =
+    qop == null || (nonceCount != null && cnonce != null)
+
 /**
  * Decode header parameter according to RFC 8187
  */
@@ -271,6 +290,9 @@ internal fun decodeHeaderParameterWithEncoding(value: String): String {
  * Verifies that credentials are valid for a given [method], and [userNameRealmPasswordDigest].
  * The algorithm from [DigestCredential.algorithm] is used to compute the HA1 value.
  *
+ * Returns `false` if [DigestCredential.qop] is specified but [DigestCredential.nonceCount]
+ * or [DigestCredential.cnonce] is missing.
+ *
  * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.auth.verifier)
  */
 public suspend fun DigestCredential.verifier(
@@ -280,9 +302,10 @@ public suspend fun DigestCredential.verifier(
     check(!userHash) {
         "verifier() does not support userhash credentials; resolve the username first"
     }
+    if (qop == DigestQop.AUTH_INT.value || !hasParametersRequiredByQop()) return false
     val userNameRealmPasswordDigestResult = userNameRealmPasswordDigest(userName, realm)
     // here we do null-check in the end because it should always be time-constant comparison due to security reasons
-    val ha1 = userNameRealmPasswordDigestResult ?: ByteArray(0)
+    val ha1 = computeHA1(userNameRealmPasswordDigestResult ?: ByteArray(0))
     return verifyWithHA1(method, ha1) && userNameRealmPasswordDigestResult != null
 }
 
@@ -316,6 +339,8 @@ internal fun DigestCredential.verifyWithHA1(
  * @param method The HTTP method of the request
  * @param userNameRealmPasswordDigest The H(username:realm:password) value
  * @param entityBodyHash The hash of the request entity body (for qop=auth-int)
+ * @throws IllegalArgumentException if [DigestCredential.qop] is specified but [DigestCredential.nonceCount]
+ * or [DigestCredential.cnonce] is missing, or if it is `auth-int` but [entityBodyHash] is `null`
  */
 public fun DigestCredential.expectedDigest(
     method: HttpMethod,
@@ -339,7 +364,11 @@ private fun DigestCredential.computeDigestResponse(
     // For qop=auth-int: H(A2) = H(method:uri:H(entity-body))
     val methodValue = method.value.toUpperCasePreservingASCIIRules()
     val a2 = when (qop) {
-        DigestQop.AUTH_INT.value -> "$methodValue:$digestUri:${entityBodyHash!!.toHexString()}"
+        DigestQop.AUTH_INT.value -> {
+            val requiredBodyHash = requireNotNull(entityBodyHash) { "Missing entity body hash for qop=auth-int" }
+            "$methodValue:$digestUri:${requiredBodyHash.toHexString()}"
+        }
+
         else -> "$methodValue:$digestUri"
     }
     val ha2 = digest(a2).toHexString()
@@ -349,7 +378,12 @@ private fun DigestCredential.computeDigestResponse(
     // With qop: response = H(H(A1):nonce:nc:cnonce:qop:H(A2))
     val hashParameters = when (qop) {
         null -> listOf(ha1Hex, nonce, ha2)
-        else -> listOf(ha1Hex, nonce, nonceCount!!, cnonce!!, qop, ha2)
+
+        else -> {
+            val requiredNonceCount = requireNotNull(nonceCount) { "Missing nc in digest credential with qop" }
+            val requiredCnonce = requireNotNull(cnonce) { "Missing cnonce in digest credential with qop" }
+            listOf(ha1Hex, nonce, requiredNonceCount, requiredCnonce, qop, ha2)
+        }
     }.joinToString(":")
 
     return digest(hashParameters)
