@@ -116,14 +116,14 @@ internal fun ByteReadChannel.limitDecodedSize(
 }
 
 /**
- * Reports failures to decode the [encoded] request body as [BadRequestException].
+ * Reports failures to decode the request body as [BadRequestException].
  *
- * Failures of the [encoded] body itself (for example, a closed connection), cancellation,
- * and [PayloadTooLargeException] are rethrown as is.
+ * Failures of the encoded body itself (for example, a closed connection), which [sourceCause] returns,
+ * cancellation, and [PayloadTooLargeException] are rethrown as is.
  */
 private class DecodedRequestBody(
-    private val encoded: ByteReadChannel,
     private val decoded: ByteReadChannel,
+    private val sourceCause: () -> Throwable?,
 ) : ByteReadChannel by decoded {
 
     override val closedCause: Throwable?
@@ -142,7 +142,7 @@ private class DecodedRequestBody(
     }
 
     private fun mapFailure(cause: Throwable): Throwable = when {
-        cause is CancellationException || cause is PayloadTooLargeException || encoded.closedCause != null -> cause
+        cause is CancellationException || cause is PayloadTooLargeException || sourceCause() != null -> cause
         else -> BadRequestException("Failed to decode the request body", cause)
     }
 }
@@ -246,7 +246,7 @@ private suspend fun ContentDecoding.Context.decode(
             }
             decoded
         }
-        DecodedRequestBody(body, decoded)
+        DecodedRequestBody(decoded, sourceCause = { body.closedCause })
     }
 }
 
