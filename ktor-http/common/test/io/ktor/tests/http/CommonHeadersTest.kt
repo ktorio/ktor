@@ -12,6 +12,19 @@ import kotlin.test.assertNull
 
 class CommonHeadersTest {
     @Test
+    fun securityHeaderConstants() {
+        assertEquals("Content-Security-Policy", HttpHeaders.ContentSecurityPolicy)
+        assertEquals("Content-Security-Policy-Report-Only", HttpHeaders.ContentSecurityPolicyReportOnly)
+        assertEquals("Cross-Origin-Embedder-Policy", HttpHeaders.CrossOriginEmbedderPolicy)
+        assertEquals("Cross-Origin-Opener-Policy", HttpHeaders.CrossOriginOpenerPolicy)
+        assertEquals("Cross-Origin-Resource-Policy", HttpHeaders.CrossOriginResourcePolicy)
+        assertEquals("Permissions-Policy", HttpHeaders.PermissionsPolicy)
+        assertEquals("Referrer-Policy", HttpHeaders.ReferrerPolicy)
+        assertEquals("X-Content-Type-Options", HttpHeaders.XContentTypeOptions)
+        assertEquals("X-Frame-Options", HttpHeaders.XFrameOptions)
+    }
+
+    @Test
     fun parseSimpleAcceptHeader() {
         val items = parseAndSortContentTypeHeader("audio/basic")
         assertEquals(1, items.count())
