@@ -418,7 +418,7 @@ class HttpRequestRetryTest {
         config {
             engine {
                 addHandler {
-                    delay(5000)
+                    delay(5.seconds)
                     fail("Should not be called")
                 }
             }
@@ -443,7 +443,7 @@ class HttpRequestRetryTest {
         config {
             engine {
                 addHandler {
-                    delay(5000)
+                    delay(5.seconds)
                     fail("Should not be called")
                 }
                 addHandler {
@@ -760,6 +760,32 @@ class HttpRequestRetryTest {
                 addHandler {
                     request.executionContext.cancel()
                     awaitCancellation()
+                }
+            }
+            install(HttpRequestRetry) {
+                retryOnExceptionIf(maxRetries = 3) { _, _ ->
+                    retryChecks++
+                    true
+                }
+                delayMillis { 0 }
+            }
+        }
+
+        test { client ->
+            assertFailsWith<CancellationException> { client.get(request) }
+            assertEquals(0, retryChecks)
+        }
+    }
+
+    @Test
+    fun `does not retry when request job is cancelled while attempt fails`() = testWithEngine(MockEngine) {
+        val request = HttpRequestBuilder()
+        var retryChecks = 0
+        config {
+            engine {
+                addHandler {
+                    request.executionContext.cancel()
+                    throw IOException("Network error")
                 }
             }
             install(HttpRequestRetry) {
