@@ -4,13 +4,11 @@
 
 package io.ktor.plugin
 
-import io.ktor.plugin.KtorGradlePlugin.Companion.VERSION
 import io.ktor.plugin.features.CompilerPlugin
 import io.ktor.plugin.internal.*
 import org.gradle.api.plugins.ApplicationPlugin
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import kotlin.test.*
-import io.ktor.plugin.KtorGradlePlugin.Companion.VERSION as KTOR_VERSION
 
 class PluginTest {
 

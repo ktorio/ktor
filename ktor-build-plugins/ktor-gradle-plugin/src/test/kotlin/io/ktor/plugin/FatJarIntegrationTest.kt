@@ -10,6 +10,7 @@ import java.util.jar.JarEntry
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
 import kotlin.test.assertContains
+import io.ktor.plugin.KtorGradlePlugin.Companion.VERSION as KTOR_VERSION
 
 class FatJarIntegrationTest : IntegrationTest() {
 
@@ -18,12 +19,30 @@ class FatJarIntegrationTest : IntegrationTest() {
         val serviceFile = "META-INF/services/com.example.MyService"
         writeJarWithEntry(file("libs/lib-a.jar"), serviceFile, "com.example.ProviderA\n")
         writeJarWithEntry(file("libs/lib-b.jar"), serviceFile, "com.example.ProviderB\n")
+        file("repo/io/ktor/ktor-bom/$KTOR_VERSION/ktor-bom-$KTOR_VERSION.pom").writeText(
+            """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>io.ktor</groupId>
+              <artifactId>ktor-bom</artifactId>
+              <version>$KTOR_VERSION</version>
+              <packaging>pom</packaging>
+            </project>
+            """.trimIndent()
+        )
 
         buildFile.writeGradle(
             APPLY_KOTLIN_JVM_AND_KTOR,
             """
             repositories {
-                mavenLocal()
+                exclusiveContent {
+                    forRepository {
+                        maven(file("repo"))
+                    }
+                    filter {
+                        includeModule("io.ktor", "ktor-bom")
+                    }
+                }
                 mavenCentral()
             }
 
