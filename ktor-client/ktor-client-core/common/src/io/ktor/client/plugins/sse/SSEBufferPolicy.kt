@@ -1,10 +1,11 @@
 /*
- * Copyright 2014-2025 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
+ * Copyright 2014-2026 JetBrains s.r.o and contributors. Use of this source code is governed by the Apache 2.0 license.
  */
 
 package io.ktor.client.plugins.sse
 
 import io.ktor.sse.*
+import io.ktor.utils.io.*
 
 /**
  * Policy that controls how an SSE diagnostic buffer is captured while reading a stream.
@@ -80,41 +81,34 @@ internal sealed interface BodyBuffer {
 
     fun toByteArray(): ByteArray = EMPTY
 
-    class Events(private val capacity: Int) : BodyBuffer {
-        private val events = ArrayDeque<ServerSentEvent>()
+    /** Keeps the last [capacity] items. */
+    abstract class Bounded<T>(private val capacity: Int) : BodyBuffer {
+        private val items = ArrayDeque<T>()
 
-        override fun appendEvent(event: ServerSentEvent) {
-            if (events.size == capacity) {
-                events.removeFirst()
+        protected fun add(item: T) {
+            if (items.size == capacity) {
+                items.removeFirst()
             }
-            events.addLast(event)
+            items.addLast(item)
         }
 
-        override fun toByteArray(): ByteArray {
-            return toByteArray(events)
+        @OptIn(InternalAPI::class)
+        override fun toByteArray(): ByteArray = items.joinToString(END_OF_LINE).encodeToByteArray()
+    }
+
+    class Events(capacity: Int) : Bounded<ServerSentEvent>(capacity) {
+        override fun appendEvent(event: ServerSentEvent) {
+            add(event)
         }
     }
 
-    class Lines(private val capacity: Int) : BodyBuffer {
-        private val lines = ArrayDeque<String>()
-
+    class Lines(capacity: Int) : Bounded<String>(capacity) {
         override fun appendLine(line: String) {
-            if (lines.size == capacity) {
-                lines.removeFirst()
-            }
-            lines.addLast(line)
-        }
-
-        override fun toByteArray(): ByteArray {
-            return toByteArray(lines)
+            add(line)
         }
     }
 
     object Empty : BodyBuffer
 }
-
-private fun toByteArray(array: ArrayDeque<*>): ByteArray = array.joinToString(NEWLINE).encodeToByteArray()
-
-private const val NEWLINE: String = "\r\n"
 
 internal val EMPTY = ByteArray(0)

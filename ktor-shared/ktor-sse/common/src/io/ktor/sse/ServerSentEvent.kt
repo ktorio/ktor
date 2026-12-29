@@ -92,11 +92,10 @@ private fun eventToString(data: String?, event: String?, id: String?, retry: Lon
 
 @OptIn(InternalAPI::class)
 private fun <T> StringBuilder.appendField(name: String, value: T?) {
-    if (value != null) {
-        val values = value.toString().split(END_OF_LINE_VARIANTS)
-        values.forEach {
-            append("$name$COLON$SPACE$it$END_OF_LINE")
-        }
+    if (value == null) return
+
+    value.toString().lineSequence().forEach {
+        append("$name$COLON$SPACE$it$END_OF_LINE")
     }
 }
 
