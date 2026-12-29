@@ -6,6 +6,7 @@ package io.ktor.server.response
 
 import io.ktor.server.application.*
 import io.ktor.util.pipeline.*
+import kotlin.concurrent.Volatile
 
 /**
  * Server response send pipeline.
@@ -15,6 +16,14 @@ import io.ktor.util.pipeline.*
 public open class ApplicationSendPipeline(
     override val developmentMode: Boolean = false
 ) : Pipeline<Any, PipelineCall>(Before, Transform, Render, ContentEncoding, TransferEncoding, After, Engine) {
+    @Volatile
+    internal var interceptorsVersion: Int = 0
+
+    override fun afterIntercepted() {
+        super.afterIntercepted()
+        interceptorsVersion++
+    }
+
     /**
      * Send pipeline phases.
      *

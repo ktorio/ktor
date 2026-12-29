@@ -109,9 +109,14 @@ public open class RoutingNode(
         applicationSendPipeline: ApplicationSendPipeline,
         routingPipeline: ApplicationCallPipeline
     ): MergedRoutingPipelines {
+        val applicationReceivePipelineVersion = applicationReceivePipeline.interceptorsVersion
+        val applicationSendPipelineVersion = applicationSendPipeline.interceptorsVersion
+
         cachedMergedPipelines?.let { cached ->
             if (cached.applicationReceivePipeline === applicationReceivePipeline &&
+                cached.applicationReceivePipelineVersion == applicationReceivePipelineVersion &&
                 cached.applicationSendPipeline === applicationSendPipeline &&
+                cached.applicationSendPipelineVersion == applicationSendPipelineVersion &&
                 cached.routingPipeline === routingPipeline
             ) {
                 return cached.pipelines
@@ -141,7 +146,9 @@ public open class RoutingNode(
         val pipelines = MergedRoutingPipelines(receivePipeline, sendPipeline)
         cachedMergedPipelines = CachedMergedPipelines(
             applicationReceivePipeline,
+            applicationReceivePipelineVersion,
             applicationSendPipeline,
+            applicationSendPipelineVersion,
             routingPipeline,
             pipelines
         )
@@ -202,7 +209,9 @@ internal class MergedRoutingPipelines(
 
 private class CachedMergedPipelines(
     val applicationReceivePipeline: ApplicationReceivePipeline,
+    val applicationReceivePipelineVersion: Int,
     val applicationSendPipeline: ApplicationSendPipeline,
+    val applicationSendPipelineVersion: Int,
     val routingPipeline: ApplicationCallPipeline,
     val pipelines: MergedRoutingPipelines
 )

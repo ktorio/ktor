@@ -1413,6 +1413,8 @@ open class io.ktor.server.request/ApplicationReceivePipeline : io.ktor.util.pipe
     open val developmentMode // io.ktor.server.request/ApplicationReceivePipeline.developmentMode|{}developmentMode[0]
         open fun <get-developmentMode>(): kotlin/Boolean // io.ktor.server.request/ApplicationReceivePipeline.developmentMode.<get-developmentMode>|<get-developmentMode>(){}[0]
 
+    open fun afterIntercepted() // io.ktor.server.request/ApplicationReceivePipeline.afterIntercepted|afterIntercepted(){}[0]
+
     final object Phases { // io.ktor.server.request/ApplicationReceivePipeline.Phases|null[0]
         final val After // io.ktor.server.request/ApplicationReceivePipeline.Phases.After|{}After[0]
             final fun <get-After>(): io.ktor.util.pipeline/PipelinePhase // io.ktor.server.request/ApplicationReceivePipeline.Phases.After.<get-After>|<get-After>(){}[0]
@@ -1440,6 +1442,8 @@ open class io.ktor.server.response/ApplicationSendPipeline : io.ktor.util.pipeli
 
     open val developmentMode // io.ktor.server.response/ApplicationSendPipeline.developmentMode|{}developmentMode[0]
         open fun <get-developmentMode>(): kotlin/Boolean // io.ktor.server.response/ApplicationSendPipeline.developmentMode.<get-developmentMode>|<get-developmentMode>(){}[0]
+
+    open fun afterIntercepted() // io.ktor.server.response/ApplicationSendPipeline.afterIntercepted|afterIntercepted(){}[0]
 
     final object Phases { // io.ktor.server.response/ApplicationSendPipeline.Phases|null[0]
         final val After // io.ktor.server.response/ApplicationSendPipeline.Phases.After|{}After[0]
