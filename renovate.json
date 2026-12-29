@@ -22,6 +22,13 @@
   ],
   "packageRules": [
     {
+      "description": "The ktor-build-plugins Gradle wrapper references the root wrapper",
+      "matchManagers": ["gradle"],
+      "matchFileNames": ["ktor-build-plugins/gradle/wrapper/gradle-wrapper.properties"],
+      "matchDepNames": ["gradle"],
+      "enabled": false
+    },
+    {
       "description": "Allow EAPs for Ktor dependencies and use custom versioning to detect a build number",
       "extends": [
         "schedule:weekly"

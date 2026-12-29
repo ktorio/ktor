@@ -14,8 +14,11 @@ import org.gradle.api.Project
  * ```
  */
 internal fun Project.resolveVersion(): String {
+    fun versionFrom(path: String) =
+        providers.fileContents(layout.settingsDirectory.file(path)).asText.map { it.trim() }
     val projectVersion = providers.gradleProperty("version")
-        .orElse(providers.fileContents(layout.settingsDirectory.file("VERSION")).asText.map { it.trim() })
+        .orElse(versionFrom("VERSION"))
+        .orElse(versionFrom("../VERSION"))
     val releaseVersion = providers.gradleProperty("releaseVersion")
     val eapVersion = projectVersion.zip(providers.gradleProperty("eapVersion")) { projectVersion, eapVersion ->
         "${projectVersion.removeSuffix("-SNAPSHOT")}-eap-$eapVersion"
