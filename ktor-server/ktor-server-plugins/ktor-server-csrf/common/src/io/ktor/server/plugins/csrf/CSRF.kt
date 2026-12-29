@@ -38,6 +38,7 @@ public val CSRF: RouteScopedPlugin<CSRFConfig> = createRouteScopedPlugin("CSRF",
     val checkHost = pluginConfig.originMatchesHost
     val allowedOrigins = pluginConfig.allowedOrigins
     val headerChecks = pluginConfig.headerChecks
+    val skipPredicates = pluginConfig.skipPredicates
     val onFailure = pluginConfig.handleFailure
 
     if (!checkHost && allowedOrigins.isEmpty() && headerChecks.isEmpty()) {
@@ -59,6 +60,10 @@ public val CSRF: RouteScopedPlugin<CSRFConfig> = createRouteScopedPlugin("CSRF",
         }
 
         if (call.request.httpMethod in setOf(HttpMethod.Get, HttpMethod.Head, HttpMethod.Options)) {
+            return@onCall
+        }
+
+        if (skipPredicates.any { it(call) }) {
             return@onCall
         }
 
