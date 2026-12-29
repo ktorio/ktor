@@ -74,12 +74,9 @@ private fun Project.isOpenApiCompilerPluginSupported(): Boolean {
     return version >= KotlinVersion.V2_4_0
 }
 
-private fun Project.hasRoutingAnnotateDependency(): Boolean {
-    return configurations.any { configuration ->
-        configuration.allDependencies.any {
-            it.name == "ktor-server-routing-openapi"
-        }
-    }
+internal fun Project.hasRoutingAnnotateDependency(): Boolean {
+    val compileClasspath = configurations.findByName("compileClasspath") ?: return false
+    return compileClasspath.allDependencies.any { it.name == "ktor-server-routing-openapi" }
 }
 
 public abstract class OpenApiExtension(

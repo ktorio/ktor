@@ -15,6 +15,7 @@ import org.gradle.api.artifacts.ConfigurationContainer
 import org.gradle.api.file.Directory
 import org.gradle.api.file.ProjectLayout
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.SourceSetContainer
 
 public abstract class KtorGradlePlugin : Plugin<Project> {
     override fun apply(project: Project): Unit = with(project) {
@@ -40,11 +41,8 @@ public abstract class KtorGradlePlugin : Plugin<Project> {
                 return@afterEvaluate
             }
 
-            project.extensions.getByType(org.gradle.api.tasks.SourceSetContainer::class.java).forEach { sourceSet ->
-                if (sourceSet.name == "main") {
-                    sourceSet.resources.srcDir(project.layout.ktorOutputDir)
-                }
-            }
+            val sourceSets = project.extensions.findByType(SourceSetContainer::class.java) ?: return@afterEvaluate
+            sourceSets.findByName("main")?.resources?.srcDir(project.layout.ktorOutputDir)
         }
     }
 

@@ -97,6 +97,32 @@ class KotlinPluginIntegrationTest : IntegrationTest() {
         )
     }
 
+    @Test
+    fun `applied with kotlin-multiplatform plugin without jvm target`() {
+        buildFile.writeGradle(
+            """
+            plugins {
+                kotlin("multiplatform") version "$KOTLIN_VERSION"
+                id("io.ktor.plugin") version "$KTOR_VERSION"
+            }
+
+            kotlin {
+                js {
+                    nodejs()
+                }
+            }
+            """,
+            PRINT_KTOR_TASKS,
+        )
+
+        val result = runBuild()
+        result.assertNoKtorTasksAdded()
+        assertContains(
+            result.output,
+            "warning: The Ktor Gradle plugin is not fully compatible with the Kotlin Multiplatform plugin."
+        )
+    }
+
     @ParameterizedTest
     @CsvSource(
         "true,  [-Dio.ktor.development=true]",
