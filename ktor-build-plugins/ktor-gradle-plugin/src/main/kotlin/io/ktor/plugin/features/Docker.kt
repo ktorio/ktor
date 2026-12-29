@@ -16,6 +16,7 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
+import org.gradle.work.DisableCachingByDefault
 import javax.inject.Inject
 
 public enum class DockerPortMappingProtocol {
@@ -213,6 +214,7 @@ private fun markJibTaskNotCompatible(task: Task) {
     )
 }
 
+@DisableCachingByDefault(because = "This task configures Jib and does not produce outputs.")
 internal abstract class ConfigureJibTaskBase(@get:Input val isExternal: Boolean) : DefaultTask() {
     init {
         @Suppress("LeakingThis")
@@ -262,8 +264,10 @@ internal abstract class ConfigureJibTaskBase(@get:Input val isExternal: Boolean)
     }
 }
 
+@DisableCachingByDefault(because = "This task configures Jib and does not produce outputs.")
 internal abstract class ConfigureJibLocalTask : ConfigureJibTaskBase(isExternal = false)
 
+@DisableCachingByDefault(because = "This task configures Jib and does not produce outputs.")
 internal abstract class ConfigureJibExternalTask : ConfigureJibTaskBase(isExternal = true)
 
 private abstract class RunDockerTask : DefaultTask() {
