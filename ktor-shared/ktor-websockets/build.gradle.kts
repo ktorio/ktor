@@ -12,5 +12,8 @@ kotlin {
             api(projects.ktorUtils)
             api(projects.ktorHttp)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
     }
 }
