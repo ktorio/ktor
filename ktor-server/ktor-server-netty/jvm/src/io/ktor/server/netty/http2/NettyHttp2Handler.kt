@@ -80,17 +80,17 @@ internal class NettyHttp2Handler(
                 }
             }
 
-            is Http2ResetFrame -> {
-                handleReset(context, message)
-            }
-
             else -> context.fireChannelRead(message)
         }
     }
 
     override fun userEventTriggered(context: ChannelHandlerContext, event: Any) {
         when (event) {
-            is Http2ResetFrame -> handleReset(context, event)
+            is Http2ResetFrame -> {
+                val cause = if (event.errorCode() == 0L) null else Http2ClosedChannelException(event.errorCode())
+                context.applicationCall?.request?.closeContent(cause)
+            }
+
             else -> context.fireUserEventTriggered(event)
         }
     }
@@ -123,11 +123,6 @@ internal class NettyHttp2Handler(
         val call = context.applicationCall ?: return
         context.applicationCall = null
         call.onConnectionClosed()
-    }
-
-    private fun handleReset(context: ChannelHandlerContext, frame: Http2ResetFrame) {
-        val cause = if (frame.errorCode() == 0L) null else Http2ClosedChannelException(frame.errorCode())
-        context.applicationCall?.request?.closeContent(cause)
     }
 
     override fun channelReadComplete(context: ChannelHandlerContext) {

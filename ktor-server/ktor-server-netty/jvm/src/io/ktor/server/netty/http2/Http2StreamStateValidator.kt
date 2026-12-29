@@ -7,6 +7,7 @@ package io.ktor.server.netty.http2
 import io.netty.buffer.ByteBuf
 import io.netty.channel.ChannelHandlerContext
 import io.netty.handler.codec.http2.Http2Connection
+import io.netty.handler.codec.http2.Http2ConnectionAdapter
 import io.netty.handler.codec.http2.Http2Error
 import io.netty.handler.codec.http2.Http2Exception
 import io.netty.handler.codec.http2.Http2FrameLogger
@@ -16,7 +17,7 @@ import io.netty.handler.logging.LogLevel
 
 internal class Http2StreamStateValidator : Http2FrameLogger(LogLevel.DEBUG) {
     private lateinit var connection: Http2Connection
-    private val skippedStreamIdRanges = mutableListOf<StreamIdRange>()
+    private val skippedStreamIdRanges = mutableListOf<IntRange>()
     private val recentlyResetStreamIds = linkedSetOf<Int>()
     private var highestSeenStreamId = 0
 
@@ -27,13 +28,7 @@ internal class Http2StreamStateValidator : Http2FrameLogger(LogLevel.DEBUG) {
     internal fun attach(connection: Http2Connection) {
         this.connection = connection
         connection.addListener(
-            object : Http2Connection.Listener {
-                override fun onStreamAdded(stream: Http2Stream) = Unit
-
-                override fun onStreamActive(stream: Http2Stream) = Unit
-
-                override fun onStreamHalfClosed(stream: Http2Stream) = Unit
-
+            object : Http2ConnectionAdapter() {
                 override fun onStreamClosed(stream: Http2Stream) {
                     if (!stream.isResetSent) return
                     recentlyResetStreamIds.add(stream.id())
@@ -62,7 +57,6 @@ internal class Http2StreamStateValidator : Http2FrameLogger(LogLevel.DEBUG) {
         if (direction == Direction.INBOUND) {
             validateStreamId(streamId)
         }
-        super.logHeaders(direction, ctx, streamId, headers, padding, endStream)
     }
 
     override fun logHeaders(
@@ -79,17 +73,6 @@ internal class Http2StreamStateValidator : Http2FrameLogger(LogLevel.DEBUG) {
         if (direction == Direction.INBOUND) {
             validateStreamId(streamId)
         }
-        super.logHeaders(
-            direction,
-            ctx,
-            streamId,
-            headers,
-            streamDependency,
-            streamWeight,
-            exclusive,
-            padding,
-            endStream
-        )
     }
 
     private fun validateStreamId(streamId: Int) {
@@ -105,20 +88,12 @@ internal class Http2StreamStateValidator : Http2FrameLogger(LogLevel.DEBUG) {
         }
 
         val isActiveStream = streamState != null && streamState != Http2Stream.State.CLOSED
-        if (isActiveStream) {
-            if (streamId > highestSeenStreamId) {
-                recordSkippedStreamIds(streamId)
-                highestSeenStreamId = streamId
-            }
-            return
-        }
-        if (connection.goAwaySent()) return
-
         if (streamId > highestSeenStreamId) {
             recordSkippedStreamIds(streamId)
             highestSeenStreamId = streamId
             return
         }
+        if (isActiveStream || connection.goAwaySent()) return
 
         if (recentlyResetStreamIds.contains(streamId)) return
 
@@ -135,14 +110,10 @@ internal class Http2StreamStateValidator : Http2FrameLogger(LogLevel.DEBUG) {
         val lastSkippedStreamId = streamId - 2
         if (firstSkippedStreamId > lastSkippedStreamId) return
 
-        skippedStreamIdRanges.add(StreamIdRange(firstSkippedStreamId, lastSkippedStreamId))
+        skippedStreamIdRanges.add(firstSkippedStreamId..lastSkippedStreamId)
         if (skippedStreamIdRanges.size > MAX_TRACKED_GAPS) {
             skippedStreamIdRanges.removeAt(0)
         }
-    }
-
-    private class StreamIdRange(private val first: Int, private val last: Int) {
-        fun contains(streamId: Int): Boolean = streamId in first..last
     }
 
     private companion object {
