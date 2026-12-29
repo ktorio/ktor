@@ -45,7 +45,8 @@ internal fun Application.cacheTestServer() {
             }
             get("/max-age") {
                 val value = counter.incrementAndGet()
-                call.response.cacheControl(CacheControl.MaxAge(2))
+                val maxAgeSeconds = call.request.queryParameters["max-age"]?.toIntOrNull() ?: 2
+                call.response.cacheControl(CacheControl.MaxAge(maxAgeSeconds))
                 call.respondText("$value")
             }
             get("/expires") {

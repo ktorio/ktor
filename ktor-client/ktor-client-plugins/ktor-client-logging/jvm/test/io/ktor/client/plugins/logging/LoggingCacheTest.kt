@@ -15,6 +15,7 @@ import io.ktor.http.*
 import io.ktor.serialization.*
 import io.ktor.serialization.jackson.*
 import kotlinx.coroutines.job
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -58,7 +59,7 @@ class LoggingCacheTest {
 
     @Test
     fun `logs body of revalidated streaming response`() = testWithEngine(MockEngine) {
-        val logs = mutableListOf<String>()
+        val logs = CopyOnWriteArrayList<String>()
 
         config {
             install(Logging) {

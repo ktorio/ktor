@@ -86,16 +86,17 @@ class HttpCacheTest {
 
     @Test
     fun shouldMixETagsWhenAuthorizationHeaderIsPresentAndClientIsNotShared() = testApplication {
+        val userARevalidationReceived = CompletableDeferred<Unit>()
+        val userBResponseCached = CompletableDeferred<Unit>()
+
         application {
             routing {
                 get("/me") {
                     val user = call.request.headers["Authorization"]!!
-                    if (user == "user-a") {
-                        // Simulate slower network for one of the requests
-                        delay(100.milliseconds)
-                    }
                     val etag = "etag-of-$user"
                     if (call.request.headers["If-None-Match"] == etag) {
+                        userARevalidationReceived.complete(Unit)
+                        userBResponseCached.await()
                         call.respond(HttpStatusCode.NotModified)
                         return@get
                     }
@@ -126,9 +127,11 @@ class HttpCacheTest {
                     assertEquals("user-b", response)
                 },
                 launch {
+                    userARevalidationReceived.await()
                     val response = client.get("/me") {
                         headers["Authorization"] = "user-b"
                     }.bodyAsText()
+                    userBResponseCached.complete(Unit)
 
                     assertEquals("user-b", response)
                 }
