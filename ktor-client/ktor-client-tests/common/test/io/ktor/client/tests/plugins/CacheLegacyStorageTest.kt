@@ -9,7 +9,6 @@ import io.ktor.client.plugins.logging.*
 import io.ktor.client.test.base.*
 import io.ktor.http.*
 import kotlin.test.Test
-import kotlin.time.Duration.Companion.milliseconds
 
 class CacheLegacyStorageTest : ClientLoader() {
 
@@ -63,13 +62,13 @@ class CacheLegacyStorageTest : ClientLoader() {
     fun testMaxAge() = clientTests(except("native:CIO")) {
         val cache = CacheTestFixtures.legacy()
         config { install(cache) }
-        test { client -> testMaxAgeScenario(cache, client, Url("$TEST_SERVER/cache/max-age")) }
+        test { client -> testMaxAgeScenario(cache, client) }
     }
 
     @Test
     fun testOnlyIfCached() = clientTests {
         config { install(cache = CacheTestFixtures.legacy()) }
-        test { client -> testOnlyIfCachedScenario(client, Url("$TEST_SERVER/cache/etag?max-age=10")) }
+        test { client -> testOnlyIfCachedScenario(client, Url("$TEST_SERVER/cache/etag?max-age=60")) }
     }
 
     @Test
@@ -104,15 +103,7 @@ class CacheLegacyStorageTest : ClientLoader() {
     fun testExpires() = clientTests {
         val cache = CacheTestFixtures.legacy()
         config { install(cache) }
-        test { client ->
-            testExpiresScenario(
-                cache,
-                client,
-                Url("$TEST_SERVER/cache/expires"),
-                expiresOffset = 4000.milliseconds,
-                expireDelay = 5000.milliseconds,
-            )
-        }
+        test { client -> testExpiresScenario(cache, client) }
     }
 
     @Test

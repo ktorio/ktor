@@ -15,7 +15,6 @@ import io.ktor.client.utils.*
 import io.ktor.http.*
 import kotlin.random.*
 import kotlin.test.*
-import kotlin.time.Duration.Companion.milliseconds
 
 class CacheTest : ClientLoader() {
 
@@ -151,7 +150,7 @@ class CacheTest : ClientLoader() {
     fun testMaxAge() = clientTests {
         val cache = CacheTestFixtures.modern()
         config { install(cache) }
-        test { client -> testMaxAgeScenario(cache, client, Url("$TEST_SERVER/cache/max-age")) }
+        test { client -> testMaxAgeScenario(cache, client) }
     }
 
     @Test
@@ -167,7 +166,7 @@ class CacheTest : ClientLoader() {
                         status = fakeResponse.status,
                         headers = buildHeaders {
                             append(HttpHeaders.ETag, "W/\"ETAG\"")
-                            append(HttpHeaders.CacheControl, "max-age=0,s-maxage=1")
+                            append(HttpHeaders.CacheControl, "max-age=0,s-maxage=60")
                         },
                     )
                 }
@@ -193,7 +192,7 @@ class CacheTest : ClientLoader() {
     fun testOnlyIfCached() = clientTests {
         val cache = CacheTestFixtures.modern()
         config { install(cache) }
-        test { client -> testOnlyIfCachedScenario(client, Url("$TEST_SERVER/cache/etag?max-age=10")) }
+        test { client -> testOnlyIfCachedScenario(client, Url("$TEST_SERVER/cache/etag?max-age=60")) }
     }
 
     @Test
@@ -228,15 +227,7 @@ class CacheTest : ClientLoader() {
     fun testExpires() = clientTests {
         val cache = CacheTestFixtures.modern()
         config { install(cache) }
-        test { client ->
-            testExpiresScenario(
-                cache,
-                client,
-                Url("$TEST_SERVER/cache/expires"),
-                expiresOffset = 2000.milliseconds,
-                expireDelay = 2500.milliseconds,
-            )
-        }
+        test { client -> testExpiresScenario(cache, client) }
     }
 
     @Test

@@ -17,6 +17,7 @@ import kotlinx.io.files.FileSystem
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -27,6 +28,11 @@ class FileCacheTest : ClientLoader() {
     private val tmpDirPath = temporaryDirectoryPath()
     private val publicStorage = FileStorage(Path(tmpDirPath, "cache-test-public"))
     private val privateStorage = FileStorage(Path(tmpDirPath, "cache-test-private"))
+
+    @AfterTest
+    fun deleteTemporaryDirectory() {
+        SystemFileSystem.deleteRecursively(tmpDirPath)
+    }
 
     @Test
     fun testVaryHeader() = clientTests {
@@ -125,7 +131,7 @@ class FileCacheTest : ClientLoader() {
 
     @Test
     fun testSkipCacheIfException() = clientTests {
-        val path = Path(SystemTemporaryDirectory, "cache-test-public-deleted")
+        val path = Path(tmpDirPath, "cache-test-public-deleted")
         val publicStorage = FileStorage(path)
         config {
             install(HttpCache) {
@@ -145,7 +151,7 @@ class FileCacheTest : ClientLoader() {
 
     @Test
     fun testUpgradeOldCacheVersionWithCaseSensitiveVary() = clientTests {
-        val path = Path(SystemTemporaryDirectory, "cache-test-public-upgrade")
+        val path = Path(tmpDirPath, "cache-test-public-upgrade")
         val publicStorage = FileStorage(path)
         config {
             install(HttpCache) {

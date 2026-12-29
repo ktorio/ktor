@@ -21,8 +21,8 @@ import io.ktor.util.date.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import kotlin.test.*
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.plugins.cache.HttpCache.Config as HttpCacheConfig
 
 internal const val REVALIDATE_CACHE_CONTROL = "max-age=0, must-revalidate"
@@ -365,17 +365,27 @@ internal suspend fun testNoVaryIn304Scenario(client: HttpClient, url: Url) {
     testVaryScenario(client, url)
 }
 
-internal suspend fun testMaxAgeScenario(cache: CacheTestFixtures, client: HttpClient, url: Url) {
-    val first = client.get(url).body<String>()
+private suspend fun assertServedFromCache(
+    cache: CacheTestFixtures,
+    client: HttpClient,
+    url: Url,
+    configureFirstRequest: HttpRequestBuilder.() -> Unit = {},
+) {
+    val first = client.get(url, configureFirstRequest).body<String>()
     assertEquals(1, cache.publicEntries(url).size)
 
     val second = client.get(url).body<String>()
-
     assertEquals(first, second)
-    delay(2500.milliseconds)
+}
 
-    val third = client.get(url).body<String>()
-    assertNotEquals(first, third)
+internal suspend fun testMaxAgeScenario(cache: CacheTestFixtures, client: HttpClient) {
+    assertServedFromCache(cache, client, Url("$TEST_SERVER/cache/max-age?max-age=60"))
+
+    val expiringUrl = Url("$TEST_SERVER/cache/max-age?max-age=2")
+    val expiring = client.get(expiringUrl).body<String>()
+    assertEquals(1, cache.publicEntries(expiringUrl).size)
+    delay(2500.milliseconds)
+    assertNotEquals(expiring, client.get(expiringUrl).body<String>())
 }
 
 internal suspend fun testOnlyIfCachedScenario(client: HttpClient, url: Url) {
@@ -401,7 +411,7 @@ internal suspend fun testMaxStaleScenario(cache: CacheTestFixtures, client: Http
     delay(2500.milliseconds)
 
     val stale = client.get(url) {
-        header(HttpHeaders.CacheControl, "max-stale=4")
+        header(HttpHeaders.CacheControl, "max-stale=60")
     }
     assertEquals("110", stale.headers[HttpHeaders.Warning])
     val staleBody = stale.body<String>()
@@ -471,29 +481,27 @@ internal suspend fun testRequestWithMaxAge0Scenario(cache: CacheTestFixtures, cl
 internal suspend fun testExpiresScenario(
     cache: CacheTestFixtures,
     client: HttpClient,
-    url: Url,
-    expiresOffset: Duration,
-    expireDelay: Duration,
 ) {
-    val now = GMTDate() + expiresOffset
+    val freshExpires = GMTDate() + 60.seconds
+    assertServedFromCache(cache, client, Url("$TEST_SERVER/cache/expires?fresh")) {
+        header("X-Expires", freshExpires.toHttpDate())
+    }
+
+    val url = Url("$TEST_SERVER/cache/expires")
 
     suspend fun getWithHeader(expires: String): String {
         delayGMTDate(1)
         return client.get(url) { header("X-Expires", expires) }.body()
     }
 
-    val first = getWithHeader(now.toHttpDate())
+    val expires = GMTDate() + 2.seconds
+    val expiring = getWithHeader(expires.toHttpDate())
     assertEquals(1, cache.publicEntries(url).size)
+    delay(2500.milliseconds)
 
-    val second = client.get(url).body<String>()
+    var previous = client.get(url).body<String>()
+    assertNotEquals(expiring, previous)
 
-    assertEquals(first, second)
-    delay(expireDelay)
-
-    val third = client.get(url).body<String>()
-    assertNotEquals(first, third)
-
-    var previous = third
     getWithHeader("broken-date").let { result ->
         assertNotEquals(previous, result)
         previous = result
