@@ -15,6 +15,8 @@ import io.ktor.util.*
 import io.ktor.util.logging.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.io.Source
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -114,6 +116,38 @@ internal fun ByteReadChannel.limitDecodedSize(
 }
 
 /**
+ * Reports failures to decode the request body as [BadRequestException].
+ *
+ * Failures of the encoded body itself (for example, a closed connection), which [sourceCause] returns,
+ * cancellation, and [PayloadTooLargeException] are rethrown as is.
+ */
+private class DecodedRequestBody(
+    private val decoded: ByteReadChannel,
+    private val sourceCause: () -> Throwable?,
+) : ByteReadChannel by decoded {
+
+    override val closedCause: Throwable?
+        get() = decoded.closedCause?.let(::mapFailure)
+
+    @InternalAPI
+    override val readBuffer: Source
+        get() = mapFailures { decoded.readBuffer }
+
+    override suspend fun awaitContent(min: Int): Boolean = mapFailures { decoded.awaitContent(min) }
+
+    private inline fun <T> mapFailures(block: () -> T): T = try {
+        block()
+    } catch (cause: Throwable) {
+        throw mapFailure(cause)
+    }
+
+    private fun mapFailure(cause: Throwable): Throwable = when {
+        cause is CancellationException || cause is PayloadTooLargeException || sourceCause() != null -> cause
+        else -> BadRequestException("Failed to decode the request body", cause)
+    }
+}
+
+/**
  * A plugin that provides the capability to compress a response and decompress request bodies.
  * You can use different compression algorithms, including `gzip` and `deflate`,
  * specify the required conditions for compressing data (such as a content type or response size),
@@ -204,7 +238,7 @@ private suspend fun ContentDecoding.Context.decode(
     call.attributes.put(DecompressionListAttribute, encoderNames)
 
     transformBody { body ->
-        encoders.fold(body) { content, encoder ->
+        val decoded = encoders.fold(body) { content, encoder ->
             encoder.encoder.decode(content)
         }.let { decoded ->
             if (maxDecodedContentLength > 0) {
@@ -212,6 +246,7 @@ private suspend fun ContentDecoding.Context.decode(
             }
             decoded
         }
+        DecodedRequestBody(decoded, sourceCause = { body.closedCause })
     }
 }
 

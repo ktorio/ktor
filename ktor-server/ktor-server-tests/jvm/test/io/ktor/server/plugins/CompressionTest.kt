@@ -34,6 +34,7 @@ import io.ktor.utils.io.jvm.javaio.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import java.time.ZoneId
@@ -1108,6 +1109,84 @@ class CompressionTest {
             header(HttpHeaders.ContentEncoding, "gzip,gzip,gzip,gzip,gzip,gzip")
         }
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `corrupt compressed request body is a bad request`() = testApplication {
+        install(ContentNegotiation) { json() }
+        install(Compression) {
+            mode = CompressionConfig.Mode.DecompressRequest
+            zstdStandard()
+        }
+        routing {
+            post("/text") { call.respondText(call.receiveText()) }
+            post("/bytes") { call.respond(call.receive<ByteArray>()) }
+            post("/channel") { call.respond(call.receiveChannel().toByteArray()) }
+            post("/json") { call.respondText(call.receive<Map<String, String>>().toString()) }
+        }
+
+        val plain = """{"key":"${"value".repeat(100)}"}""".encodeToByteArray()
+        val gzip = GZip.encode(ByteReadChannel(plain)).toByteArray()
+        val corruptBodies = listOf(
+            "gzip" to plain,
+            "gzip" to gzip.copyOf(gzip.size / 2),
+            "gzip" to gzip.copyOf().also { it[it.size - 8]++ }, // checksum
+            "deflate" to plain,
+            "zstd" to plain,
+        )
+        for (path in listOf("/text", "/bytes", "/channel", "/json")) {
+            for ((index, body) in corruptBodies.withIndex()) {
+                val response = client.post(path) {
+                    setBody(body.second)
+                    header(HttpHeaders.ContentType, ContentType.Application.Json)
+                    header(HttpHeaders.ContentEncoding, body.first)
+                }
+                assertEquals(HttpStatusCode.BadRequest, response.status, "$path, body $index (${body.first})")
+            }
+        }
+    }
+
+    @Test
+    fun `corrupt request body is a bad request when decoded size is limited`() = testApplication {
+        install(Compression) {
+            mode = CompressionConfig.Mode.DecompressRequest
+            gzip()
+            maxDecodedContentLength = 1024
+        }
+        routing {
+            post("/") { call.respond(call.receive<ByteArray>()) }
+        }
+
+        suspend fun send(body: ByteArray) = client.post("/") {
+            setBody(body)
+            header(HttpHeaders.ContentEncoding, "gzip")
+        }.status
+
+        assertEquals(HttpStatusCode.BadRequest, send(textToCompressAsBytes))
+        val tooLarge = GZip.encode(ByteReadChannel(textToCompressAsBytes)).toByteArray()
+        assertEquals(HttpStatusCode.PayloadTooLarge, send(tooLarge))
+    }
+
+    @Test
+    fun `failure of the encoded request body is not a bad request`() = testApplication {
+        application {
+            receivePipeline.intercept(ApplicationReceivePipeline.Before) {
+                proceedWith(ByteChannel().apply { close(IOException("Connection reset")) })
+            }
+        }
+        install(Compression) {
+            mode = CompressionConfig.Mode.DecompressRequest
+            gzip()
+        }
+        routing {
+            post("/") { call.respond(call.receive<ByteArray>()) }
+        }
+
+        val response = client.post("/") {
+            setBody(textToCompressAsBytes)
+            header(HttpHeaders.ContentEncoding, "gzip")
+        }
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
     }
 
     @Test
