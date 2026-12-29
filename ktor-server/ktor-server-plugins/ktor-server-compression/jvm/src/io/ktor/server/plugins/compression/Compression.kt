@@ -116,6 +116,29 @@ internal fun ByteReadChannel.limitDecodedSize(
 }
 
 /**
+ * Remembers a failure to read the [encoded] request body.
+ *
+ * A channel may throw it without being closed, so its [closedCause] alone is not enough.
+ */
+private class EncodedRequestBody(
+    private val encoded: ByteReadChannel,
+) : ByteReadChannel by encoded {
+
+    @Volatile
+    private var readFailure: Throwable? = null
+
+    val failure: Throwable?
+        get() = readFailure ?: encoded.closedCause
+
+    override suspend fun awaitContent(min: Int): Boolean = try {
+        encoded.awaitContent(min)
+    } catch (cause: Throwable) {
+        readFailure = cause
+        throw cause
+    }
+}
+
+/**
  * Reports failures to decode the request body as [BadRequestException].
  *
  * Failures of the encoded body itself (for example, a closed connection), which [sourceCause] returns,
@@ -238,7 +261,8 @@ private suspend fun ContentDecoding.Context.decode(
     call.attributes.put(DecompressionListAttribute, encoderNames)
 
     transformBody { body ->
-        val decoded = encoders.fold(body) { content, encoder ->
+        val source = EncodedRequestBody(body)
+        val decoded = encoders.fold<_, ByteReadChannel>(source) { content, encoder ->
             encoder.encoder.decode(content)
         }.let { decoded ->
             if (maxDecodedContentLength > 0) {
@@ -246,7 +270,7 @@ private suspend fun ContentDecoding.Context.decode(
             }
             decoded
         }
-        DecodedRequestBody(decoded, sourceCause = { body.closedCause })
+        DecodedRequestBody(decoded, sourceCause = source::failure)
     }
 }
 
