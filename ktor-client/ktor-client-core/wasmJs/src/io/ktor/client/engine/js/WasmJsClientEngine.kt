@@ -61,7 +61,7 @@ internal class JsClientEngine(
         val rawResponse = commonFetch(data.url.toString(), rawRequest, requestConfig, config, callContext.job)
 
         val status = HttpStatusCode(rawResponse.status.toInt(), rawResponse.statusText)
-        val headers = rawResponse.headers.mapToKtor(data.method, data.attributes)
+        val headers = rawResponse.headers.mapToKtor(data.method, status, data.attributes)
         val version = HttpProtocolVersion.HTTP_1_1
 
         val body = CoroutineScope(callContext).readBody(rawResponse)
@@ -160,7 +160,11 @@ private fun getKeys(headers: org.w3c.fetch.Headers): JsArray<JsString> =
     js("Array.from(headers.keys())")
 
 @OptIn(InternalAPI::class)
-internal fun org.w3c.fetch.Headers.mapToKtor(method: HttpMethod, attributes: Attributes): Headers = buildHeaders {
+internal fun org.w3c.fetch.Headers.mapToKtor(
+    method: HttpMethod,
+    status: HttpStatusCode,
+    attributes: Attributes,
+): Headers = buildHeaders {
     val keys = getKeys(this@mapToKtor)
     for (i in 0 until keys.length) {
         val key = keys[i].toString()
@@ -172,6 +176,7 @@ internal fun org.w3c.fetch.Headers.mapToKtor(method: HttpMethod, attributes: Att
     // so browser requests should always ignore Content-Length
     dropCompressionHeaders(
         method,
+        status,
         attributes,
         alwaysRemove = PlatformUtils.IS_BROWSER
     )

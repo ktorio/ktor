@@ -7,6 +7,7 @@ package io.ktor.client.call
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import io.ktor.client.utils.*
 import io.ktor.http.*
 import io.ktor.util.date.*
 import io.ktor.utils.io.*
@@ -72,8 +73,7 @@ internal class SavedHttpCall(
 }
 
 internal fun checkContentLength(status: HttpStatusCode, contentLength: Long?, bodySize: Long, method: HttpMethod) {
-    val code = status.value
-    if (code in 100..199 || code == HttpStatusCode.NoContent.value || code == HttpStatusCode.NotModified.value) return
+    if (status.isBodiless()) return
     checkContentLength(contentLength, bodySize, method)
 }
 

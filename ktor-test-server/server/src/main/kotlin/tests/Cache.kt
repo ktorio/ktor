@@ -12,7 +12,9 @@ import io.ktor.server.plugins.conditionalheaders.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.util.*
 import io.ktor.util.date.*
+import io.ktor.utils.io.*
 import java.util.concurrent.atomic.AtomicInteger
 
 internal val counter = AtomicInteger(0)
@@ -75,6 +77,19 @@ internal fun Application.cacheTestServer() {
                 call.response.header("Etag", "My-ETAG")
                 call.response.header("Vary", "Origin, Accept-Encoding")
                 call.respondText(contentType = ContentType.Application.Json) { "{}" }
+            }
+
+            get("/gzip-etag-304") {
+                call.response.header(HttpHeaders.ETag, "gzip-etag")
+                call.response.header(HttpHeaders.ContentEncoding, "gzip")
+                if (call.request.header(HttpHeaders.IfNoneMatch) == "gzip-etag") {
+                    call.response.cacheControl(CacheControl.MaxAge(60))
+                    call.respond(HttpStatusCode.NotModified)
+                    return@get
+                }
+
+                call.response.cacheControl(CacheControl.MaxAge(0))
+                call.respondBytes(GZipEncoder.encode(ByteReadChannel("Compressed response!")).toByteArray())
             }
 
             get("/last-modified") {

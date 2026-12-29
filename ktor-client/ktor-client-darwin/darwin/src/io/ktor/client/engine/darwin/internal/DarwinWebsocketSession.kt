@@ -214,10 +214,11 @@ internal class DarwinWebsocketSession(
             // Server rejected the upgrade.
             // We don't have the response body. We proceed without the body, so that the rest of the response
             // is available in WebSocketHandshakeException.response when it's thrown in WebSockets plugin.
+            val status = HttpStatusCode.fromValue(nsResponse.statusCode.toInt())
             val response = HttpResponseData(
-                HttpStatusCode.fromValue(nsResponse.statusCode.toInt()),
+                status,
                 requestTime,
-                nsResponse.readHeaders(requestData.method, requestData.attributes),
+                nsResponse.readHeaders(requestData.method, status, requestData.attributes),
                 HttpProtocolVersion.HTTP_1_1,
                 ByteReadChannel.Empty,
                 coroutineContext

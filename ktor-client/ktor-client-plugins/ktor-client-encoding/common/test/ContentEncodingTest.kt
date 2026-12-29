@@ -5,9 +5,11 @@
 package io.ktor.client.plugins.compression
 
 import io.ktor.client.call.*
+import io.ktor.client.plugins.cache.*
 import io.ktor.client.request.*
 import io.ktor.client.test.base.*
 import io.ktor.http.*
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -126,11 +128,8 @@ class ContentEncodingTest : ClientLoader() {
         }
     }
 
-    // KTOR-10116: Non-Darwin Native strips representation headers from bodiless responses.
     @Test
-    fun `HEAD response with content encoding does not decode a body`() = clientTests(
-        except("native/linux:*", "native/windows:*")
-    ) {
+    fun `HEAD response with content encoding does not decode a body`() = clientTests {
         config {
             ContentEncoding { gzip() }
         }
@@ -144,11 +143,8 @@ class ContentEncodingTest : ClientLoader() {
         }
     }
 
-    // KTOR-10116: Native and web engines strip headers from bodiless responses.
     @Test
-    fun `304 response with content encoding does not decode a body`() = clientTests(
-        except("native:*", "web:*")
-    ) {
+    fun `304 response with content encoding does not decode a body`() = clientTests {
         config {
             ContentEncoding { gzip() }
         }
@@ -162,11 +158,8 @@ class ContentEncodingTest : ClientLoader() {
         }
     }
 
-    // KTOR-10116: Native and web engines strip headers from bodiless responses.
     @Test
-    fun `204 response with content encoding does not decode a body`() = clientTests(
-        except("native:*", "web:*")
-    ) {
+    fun `204 response with content encoding does not decode a body`() = clientTests {
         config {
             ContentEncoding { gzip() }
         }
@@ -177,6 +170,25 @@ class ContentEncodingTest : ClientLoader() {
             assertEquals("gzip", response.headers[HttpHeaders.ContentEncoding])
             assertEquals(emptyList(), response.appliedDecoders)
             assertContentEquals(byteArrayOf(), response.body<ByteArray>())
+        }
+    }
+
+    @Test
+    fun `304 does not add content encoding to decoded cached response`() = clientTests {
+        config {
+            ContentEncoding { gzip() }
+            install(HttpCache)
+        }
+        test { client ->
+            // Unique URL, so a browser can't reply from its own cache when the test is retried
+            val url = "$TEST_SERVER/cache/gzip-etag-304?id=${Random.nextInt()}"
+            // The second response is revalidated, the third one is served from the cache
+            repeat(3) {
+                val response = client.get(url)
+                assertEquals(if (it == 0) "max-age=0" else "max-age=60", response.headers[HttpHeaders.CacheControl])
+                assertNull(response.headers[HttpHeaders.ContentEncoding])
+                assertEquals("Compressed response!", response.body<String>())
+            }
         }
     }
 }

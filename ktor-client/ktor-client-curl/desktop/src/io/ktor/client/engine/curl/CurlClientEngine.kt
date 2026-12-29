@@ -35,6 +35,7 @@ internal class CurlClientEngine(
         val responseData = curlProcessor.executeRequest(curlRequest)
 
         return with(responseData) {
+            val status = HttpStatusCode.fromValue(status)
             val headerBytes = ByteReadChannel(headersBytes).apply {
                 // Skip status line
                 readLineStrict()
@@ -42,12 +43,10 @@ internal class CurlClientEngine(
             val rawHeaders = parseHeaders(headerBytes)
             val headers = rawHeaders
                 .toBuilder().apply {
-                    dropCompressionHeaders(data.method, data.attributes)
+                    dropCompressionHeaders(data.method, status, data.attributes)
                 }.build()
 
             rawHeaders.release()
-
-            val status = HttpStatusCode.fromValue(status)
 
             val responseBody: Any = if (data.isUpgradeRequest() && status == HttpStatusCode.SwitchingProtocols) {
                 val wsConfig = data.attributes[WEBSOCKETS_KEY]
