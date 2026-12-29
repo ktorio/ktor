@@ -6,6 +6,7 @@ package io.ktor.network.sockets.tests
 
 import io.ktor.network.selector.*
 import io.ktor.network.sockets.*
+import io.ktor.network.util.*
 import io.ktor.test.dispatcher.*
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
@@ -33,7 +34,7 @@ class TcpSocketTestNix {
                         val size = alloc<UIntVar> { this.value = sizeOf<IntVar>().convert() }
                         assertEquals(
                             0,
-                            getsockopt(
+                            ktor_getsockopt(
                                 (connection as TCPSocketNative).descriptor,
                                 IPPROTO_TCP,
                                 TCP_NODELAY,

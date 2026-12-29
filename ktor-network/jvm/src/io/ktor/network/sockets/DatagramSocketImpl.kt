@@ -6,16 +6,19 @@ package io.ktor.network.sockets
 
 import io.ktor.network.selector.*
 import io.ktor.network.util.*
+import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.*
+import kotlinx.coroutines.sync.*
 import kotlinx.io.IOException
 import java.nio.*
 import java.nio.channels.*
 
 internal class DatagramSocketImpl(
     override val channel: DatagramChannel,
-    selector: SelectorManager
+    selector: SelectorManager,
+    private val receiveMode: DatagramReceiveMode = DatagramReceiveMode.CHANNEL
 ) : BoundDatagramSocket, ConnectedDatagramSocket, NIOSocketImpl<DatagramChannel>(
     channel,
     selector,
@@ -46,26 +49,65 @@ internal class DatagramSocketImpl(
     private val sender: SendChannel<Datagram> = DatagramSendChannel(channel, this)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val receiver: ReceiveChannel<Datagram> = produce(Dispatchers.IO) {
-        try {
-            while (true) {
-                channel.send(receiveImpl())
+    private val receiver: ReceiveChannel<Datagram>? = when (receiveMode) {
+        DatagramReceiveMode.CHANNEL -> produce(Dispatchers.IO) {
+            try {
+                while (true) {
+                    channel.send(receiveImpl())
+                }
+            } catch (_: ClosedChannelException) {
+            } catch (cause: IOException) {
             }
-        } catch (_: ClosedChannelException) {
-        } catch (cause: IOException) {
         }
+
+        DatagramReceiveMode.CALLER_BUFFER -> null
     }
 
     override val incoming: ReceiveChannel<Datagram>
-        get() = receiver
+        get() = checkNotNull(receiver) {
+            "incoming is unavailable in CALLER_BUFFER receive mode"
+        }
 
     override val outgoing: SendChannel<Datagram>
         get() = sender
 
     override fun close() {
-        receiver.cancel()
+        receiver?.cancel()
         super.close()
         sender.close()
+    }
+
+    private val receiveMutex = Mutex()
+
+    @OptIn(ExperimentalKtorApi::class)
+    @Suppress("BlockingMethodInNonBlockingContext")
+    internal suspend fun receiveInto(buffer: ByteArray, offset: Int, length: Int): DatagramReceiveResult {
+        check(receiveMode == DatagramReceiveMode.CALLER_BUFFER) {
+            "receiveInto requires a CALLER_BUFFER receive mode"
+        }
+        checkDatagramReceiveRange(buffer, offset, length)
+
+        return receiveMutex.withLock {
+            val destination = ByteBuffer.wrap(buffer, offset, length)
+            currentCoroutineContext().ensureActive()
+            var address = channel.receive(destination)
+
+            if (address == null) {
+                interestOp(SelectInterest.READ, true)
+                try {
+                    do {
+                        selector.select(this, SelectInterest.READ)
+                        currentCoroutineContext().ensureActive()
+                        address = channel.receive(destination)
+                    } while (address == null)
+                } finally {
+                    suspensions.removeSuspension(SelectInterest.READ)
+                    interestOp(SelectInterest.READ, false)
+                }
+            }
+
+            DatagramReceiveResult(destination.position() - offset, address.toSocketAddress())
+        }
     }
 
     @Suppress("BlockingMethodInNonBlockingContext")
