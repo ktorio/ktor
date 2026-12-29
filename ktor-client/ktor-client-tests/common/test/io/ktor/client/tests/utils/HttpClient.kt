@@ -12,9 +12,9 @@ internal val HttpClient.engineName get() = engine::class.simpleName?.removeSuffi
 private val allMethods = HttpMethod.DefaultMethods + HttpMethod.Trace
 
 internal fun HttpClient.supportedMethods(): List<HttpMethod> = when (engineName) {
-    // PATCH is not supported by HttpURLConnection
+    // PATCH and QUERY are not supported by HttpURLConnection
     // https://bugs.openjdk.org/browse/JDK-7016595
-    "Android" -> allMethods - HttpMethod.Patch
+    "Android" -> allMethods - listOf(HttpMethod.Patch, HttpMethod.Query)
 
     // Js engine throws: TypeError: 'TRACE' HTTP method is unsupported.
     "Js" -> allMethods - HttpMethod.Trace
