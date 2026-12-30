@@ -21,6 +21,8 @@ import io.ktor.utils.io.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.single
+import kotlinx.io.IOException
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
 
@@ -70,6 +72,56 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
                 assertEquals("hello\r\nfrom server", response.data)
             }
             assertTrue(received)
+        }
+    }
+
+    @Test
+    fun `cancelling sse caller before response closes connection`() = testClient {
+        config { install(SSE) }
+
+        withServerSocket { client, socket ->
+            val caller = launch { client.sse(socket.url()) { awaitCancellation() } }
+
+            socket.accept().use { connection ->
+                val input = connection.openReadChannel()
+                readAvailableLines(input)
+                caller.cancelAndJoin()
+
+                assertClosedByClient(connection, input)
+            }
+        }
+    }
+
+    @Test
+    fun `cancelling sse caller while session is being delivered closes connection`() = testClient {
+        config { install(SSE) }
+
+        withServerSocket { client, socket ->
+            val requestReceived = Job()
+            lateinit var caller: Job
+            // The caller is suspended until it gets the session, so its next dispatch is the delivery of the session
+            val cancellingDispatcher = object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    if (requestReceived.isCompleted) caller.cancel()
+                    Dispatchers.Default.dispatch(context, block)
+                }
+            }
+            var blockExecuted = false
+            caller = launch(cancellingDispatcher, start = CoroutineStart.LAZY) {
+                client.sse(socket.url()) { blockExecuted = true }
+            }
+            caller.start()
+
+            socket.accept().use { connection ->
+                val input = connection.openReadChannel()
+                readAvailableLines(input)
+                requestReceived.complete()
+
+                assertClosedByClient(connection, input)
+                caller.join()
+                assertTrue(caller.isCancelled)
+                assertFalse(blockExecuted)
+            }
         }
     }
 
@@ -257,6 +309,31 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
                 if (body != null) setBody(body)
             }.apply(block)
         }
+    }
+
+    private fun ServerSocket.url(): String =
+        "http://$TEST_SERVER_SOCKET_HOST:${(localAddress as InetSocketAddress).port}/"
+
+    /**
+     * Responds with an SSE stream, unless the client is already gone, and checks that the client closes the [connection].
+     */
+    private suspend fun assertClosedByClient(connection: Socket, input: ByteReadChannel) {
+        val closed = withTimeoutOrNull(5.seconds) {
+            try {
+                connection.openWriteChannel().apply {
+                    writeStringUtf8("HTTP/1.1 200 OK\r\n")
+                    writeStringUtf8("Content-Type: text/event-stream\r\n")
+                    writeStringUtf8("Transfer-Encoding: chunked\r\n")
+                    writeStringUtf8("\r\n")
+                    flush()
+                }
+                input.readAvailable(ByteArray(1)) == -1
+            } catch (_: IOException) {
+                // The connection was reset
+                true
+            }
+        }
+        assertEquals(true, closed, "The client didn't close the connection")
     }
 
     private suspend fun readAvailableLine(channel: ByteReadChannel): String {
