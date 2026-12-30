@@ -87,7 +87,7 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
                 readAvailableLines(input)
                 caller.cancelAndJoin()
 
-                assertClosedByClient(connection, input)
+                assertClosedByClient(input)
             }
         }
     }
@@ -116,8 +116,9 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
                 val input = connection.openReadChannel()
                 readAvailableLines(input)
                 requestReceived.complete()
+                respondWithSseStream(connection)
 
-                assertClosedByClient(connection, input)
+                assertClosedByClient(input)
                 caller.join()
                 assertTrue(caller.isCancelled)
                 assertFalse(blockExecuted)
@@ -314,19 +315,19 @@ class CIOEngineTest : ClientEngineTest<CIOEngineConfig>(CIO) {
     private fun ServerSocket.url(): String =
         "http://$TEST_SERVER_SOCKET_HOST:${(localAddress as InetSocketAddress).port}/"
 
-    /**
-     * Responds with an SSE stream, unless the client is already gone, and checks that the client closes the [connection].
-     */
-    private suspend fun assertClosedByClient(connection: Socket, input: ByteReadChannel) {
+    private suspend fun respondWithSseStream(connection: Socket) {
+        connection.openWriteChannel().apply {
+            writeStringUtf8("HTTP/1.1 200 OK\r\n")
+            writeStringUtf8("Content-Type: text/event-stream\r\n")
+            writeStringUtf8("Transfer-Encoding: chunked\r\n")
+            writeStringUtf8("\r\n")
+            flush()
+        }
+    }
+
+    private suspend fun assertClosedByClient(input: ByteReadChannel) {
         val closed = withTimeoutOrNull(5.seconds) {
             try {
-                connection.openWriteChannel().apply {
-                    writeStringUtf8("HTTP/1.1 200 OK\r\n")
-                    writeStringUtf8("Content-Type: text/event-stream\r\n")
-                    writeStringUtf8("Transfer-Encoding: chunked\r\n")
-                    writeStringUtf8("\r\n")
-                    flush()
-                }
                 input.readAvailable(ByteArray(1)) == -1
             } catch (_: IOException) {
                 // The connection was reset
