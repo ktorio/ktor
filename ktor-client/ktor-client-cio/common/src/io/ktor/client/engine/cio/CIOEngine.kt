@@ -47,7 +47,10 @@ internal class CIOEngine(
 
     override val coroutineContext: CoroutineContext
 
-    private val proxy: ProxyConfig? = when (val type = config.proxy?.type) {
+    // `Proxy.NO_PROXY` on JVM: the global proxy must not be used either
+    private val isProxyDisabled: Boolean = config.proxy?.isDirect == true
+
+    private val proxy: ProxyConfig? = when (val type = config.proxy?.takeUnless { isProxyDisabled }?.type) {
         ProxyType.SOCKS,
         null -> null
 
@@ -117,7 +120,7 @@ internal class CIOEngine(
         val port: Int
         val protocol: URLProtocol = url.protocol
 
-        val actualProxy = proxy ?: lookupGlobalProxy(url)
+        val actualProxy = if (isProxyDisabled) null else proxy ?: lookupGlobalProxy(url)
 
         if (actualProxy != null) {
             val proxyAddress = actualProxy.resolveAddress()
