@@ -37,3 +37,5 @@ internal actual fun lookupGlobalProxy(url: Url): ProxyConfig? {
         null
     }
 }
+
+internal actual val ProxyConfig.isDirect: Boolean get() = type() == Proxy.Type.DIRECT

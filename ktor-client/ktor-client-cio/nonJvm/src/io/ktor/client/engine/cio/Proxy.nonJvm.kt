@@ -8,3 +8,5 @@ import io.ktor.client.engine.ProxyConfig
 import io.ktor.http.Url
 
 internal actual fun lookupGlobalProxy(url: Url): ProxyConfig? = null
+
+internal actual val ProxyConfig.isDirect: Boolean get() = false

@@ -8,3 +8,8 @@ import io.ktor.client.engine.ProxyConfig
 import io.ktor.http.Url
 
 internal expect fun lookupGlobalProxy(url: Url): ProxyConfig?
+
+/**
+ * Whether this configuration requires a direct connection, without any proxy.
+ */
+internal expect val ProxyConfig.isDirect: Boolean
