@@ -15,6 +15,8 @@ import io.ktor.util.reflect.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
@@ -1167,7 +1169,7 @@ public suspend fun HttpClient.sse(
     block
 )
 
-private suspend inline fun <reified T> HttpClient.processSession(
+private suspend inline fun <reified T : CoroutineScope> HttpClient.processSession(
     reconnectionTime: Duration?,
     showCommentEvents: Boolean?,
     showRetryEvents: Boolean?,
@@ -1185,11 +1187,13 @@ private suspend inline fun <reified T> HttpClient.processSession(
         addAttribute(showRetryEventsAttr, showRetryEvents)
         additionalAttributes()
     }
+
     @Suppress("SuspendFunctionOnCoroutineScope")
-    launch {
+    val requestJob = launch {
         try {
             statement.body<T, Unit> { session ->
-                sessionDeferred.complete(session)
+                // The caller is already gone, so nobody else can close the session
+                if (!sessionDeferred.complete(session)) session.cancel()
             }
         } catch (cause: CancellationException) {
             sessionDeferred.cancel(cause)
@@ -1197,7 +1201,17 @@ private suspend inline fun <reified T> HttpClient.processSession(
             sessionDeferred.completeExceptionally(mapToSSEException(call = null, body = null, cause))
         }
     }
-    return sessionDeferred.await()
+    try {
+        return sessionDeferred.await()
+    } catch (cause: CancellationException) {
+        // The request runs in the client's scope, so cancellation of the caller has to be propagated explicitly
+        requestJob.cancel(cause)
+        // The session might be ready but not returned, because `await` is cancelled even if it already has a result
+        sessionDeferred.cancel(cause)
+        @OptIn(ExperimentalCoroutinesApi::class)
+        if (!sessionDeferred.isCancelled) sessionDeferred.getCompleted().cancel(cause)
+        throw cause
+    }
 }
 
 private fun <T : Any> HttpRequestBuilder.addAttribute(attributeKey: AttributeKey<T>, value: T?) {
