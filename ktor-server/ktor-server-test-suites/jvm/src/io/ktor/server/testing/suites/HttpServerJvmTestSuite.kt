@@ -530,15 +530,27 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
             }
         }
 
-        socket {
-            outputStream.apply {
-                write("GET http://target:81/ HTTP/1.1\r\nHost: header:82\r\nConnection: close\r\n\r\n".toByteArray())
-                flush()
-            }
+        val expectedBodies = mapOf(
+            "http://target:81/" to "host=target port=81",
+            "http://target/" to "host=target port=80",
+            "https://target/" to "host=target port=443",
+            "http://[::1]/" to "host=[::1] port=80",
+            "http://[::1]:81/" to "host=[::1] port=81",
+        )
+        for ((target, expectedBody) in expectedBodies) {
+            socket {
+                outputStream.apply {
+                    write("GET $target HTTP/1.1\r\nHost: header:82\r\nConnection: close\r\n\r\n".toByteArray())
+                    flush()
+                }
 
-            // Some engines reject requests with a mismatched Host header
-            val response = inputStream.bufferedReader().readText()
-            assertTrue(response.startsWith("HTTP/1.1 400") || "host=target port=81" in response, response)
+                // Some engines reject requests with a mismatched Host header
+                val response = inputStream.bufferedReader().readText()
+                assertTrue(
+                    response.startsWith("HTTP/1.1 400") || expectedBody in response,
+                    "Unexpected response for $target: $response"
+                )
+            }
         }
     }
 

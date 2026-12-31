@@ -90,20 +90,30 @@ internal class NettyConnectionPoint(
 
 /**
  * A request target split into [uri] (path and query) and [authority], which is present only in absolute-form,
- * e.g. `http://host:8080/path?a=b`. The authority takes precedence over the `Host` header (RFC 9112, section 3.2.2).
+ * e.g. `http://host:8080/path?a=b`. The authority takes precedence over the `Host` header (RFC 9112, section 3.2.2)
+ * and always contains a port, which defaults to the one of the target's scheme.
  */
 private class RequestTarget(val uri: String, val authority: String?)
 
 private fun parseRequestTarget(target: String): RequestTarget {
-    val isAbsoluteForm = target.startsWith("http://", ignoreCase = true) ||
-        target.startsWith("https://", ignoreCase = true)
-    if (!isAbsoluteForm) return RequestTarget(target, authority = null)
+    val defaultPort = when {
+        target.startsWith("http://", ignoreCase = true) -> URLProtocol.HTTP.defaultPort
+        target.startsWith("https://", ignoreCase = true) -> URLProtocol.HTTPS.defaultPort
+        else -> return RequestTarget(target, authority = null)
+    }
 
     val authorityAndUri = target.substringAfter("://")
     val authority = authorityAndUri.substringBefore('/').substringBefore('?')
     val uri = authorityAndUri.removePrefix(authority)
+    val hostAndPort = authority.substringAfterLast('@').removeSuffix(":")
+    // Colons inside the brackets belong to an IPv6 address
+    val hasPort = ':' in hostAndPort.substringAfterLast(']')
     return RequestTarget(
         uri = if (uri.startsWith('/')) uri else "/$uri",
-        authority = authority.substringAfterLast('@').ifEmpty { null }
+        authority = when {
+            hostAndPort.isEmpty() -> null
+            hasPort -> hostAndPort
+            else -> "$hostAndPort:$defaultPort"
+        }
     )
 }
