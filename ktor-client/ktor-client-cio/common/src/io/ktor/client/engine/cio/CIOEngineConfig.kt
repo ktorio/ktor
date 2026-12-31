@@ -120,6 +120,20 @@ public class EndpointConfig {
     public var connectTimeout: Long = 5000
 
     /**
+     * Specifies a time period (in milliseconds) in which a request should obtain a connection slot
+     * when the limit of open connections is reached.
+     * This time is not included in [connectTimeout].
+     *
+     * A `0` value represents an infinite timeout.
+     *
+     * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.cio.EndpointConfig.connectionRequestTimeout)
+     *
+     * @see [CIOEngineConfig.maxConnectionsCount]
+     * @see [maxConnectionsPerRoute]
+     */
+    public var connectionRequestTimeout: Long = 20_000
+
+    /**
      * Specifies a maximum time (in milliseconds) of inactivity between two data packets when exchanging data with a server.
      *
      * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.client.engine.cio.EndpointConfig.socketTimeout)

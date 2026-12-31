@@ -40,6 +40,7 @@ public final class io/ktor/client/engine/cio/EndpointConfig {
 	public final fun getAllowHalfClose ()Z
 	public final fun getConnectAttempts ()I
 	public final fun getConnectTimeout ()J
+	public final fun getConnectionRequestTimeout ()J
 	public final fun getKeepAliveTime ()J
 	public final fun getMaxConnectionsPerRoute ()I
 	public final fun getPipelineMaxSize ()I
@@ -47,6 +48,7 @@ public final class io/ktor/client/engine/cio/EndpointConfig {
 	public final fun setAllowHalfClose (Z)V
 	public final fun setConnectAttempts (I)V
 	public final fun setConnectTimeout (J)V
+	public final fun setConnectionRequestTimeout (J)V
 	public final fun setKeepAliveTime (J)V
 	public final fun setMaxConnectionsPerRoute (I)V
 	public final fun setPipelineMaxSize (I)V

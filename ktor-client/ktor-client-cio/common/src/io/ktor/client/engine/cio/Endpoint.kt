@@ -5,6 +5,7 @@
 package io.ktor.client.engine.cio
 
 import io.ktor.client.engine.*
+import io.ktor.client.network.sockets.*
 import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.utils.*
@@ -220,6 +221,7 @@ internal class Endpoint(
                     else -> InetSocketAddress(host, port)
                 }
 
+                acquirePermits(address, requestData)
                 val socket = connectWithTimeout(address, connectTimeout, socketTimeout) ?: run {
                     timeoutFails++
                     return@repeat
@@ -293,7 +295,38 @@ internal class Endpoint(
     }
 
     /**
+     * Waits for the connection permits for [address] no longer than [EndpointConfig.connectionRequestTimeout]
+     * and the engine's request timeout, which otherwise starts only after connecting.
+     */
+    private suspend fun acquirePermits(address: SocketAddress, requestData: HttpRequestData) {
+        val requestTimeout = getRequestTimeout(requestData, config).zeroToInfinite()
+        val connectionRequestTimeout = config.endpoint.connectionRequestTimeout.zeroToInfinite()
+        // The timeout may expire right after the permits are acquired, so its result alone can't be trusted
+        var acquired = false
+        try {
+            withTimeoutOrNull(minOf(requestTimeout, connectionRequestTimeout)) {
+                connectionFactory.acquire(address)
+                acquired = true
+            }
+        } catch (cause: Throwable) {
+            if (acquired) connectionFactory.release(address)
+            throw cause
+        }
+        if (acquired) return
+
+        val url = requestData.url.toString()
+        if (requestTimeout <= connectionRequestTimeout) throw HttpRequestTimeoutException(url, requestTimeout)
+        throw ConnectTimeoutException(
+            "Connection request timeout has expired: the limit of open connections is reached " +
+                "[url=$url, connection_request_timeout=$connectionRequestTimeout ms]"
+        )
+    }
+
+    private fun Long.zeroToInfinite(): Long = if (this == 0L) HttpTimeoutConfig.INFINITE_TIMEOUT_MS else this
+
+    /**
      * Connects to [address], or returns `null` when [connectTimeout] expires first.
+     * The connection permits must be already acquired; they are released if no socket is returned.
      *
      * The socket is assigned inside the timeout block rather than returned from it: `withTimeout` drops the
      * block's result when it is cancelled right as the connect completes, and the connected socket would leak
@@ -319,16 +352,16 @@ internal class Endpoint(
             }
             return socket
         } catch (cause: Throwable) {
-            socket?.let { closeAndRelease(it, address) }
+            closeAndRelease(socket, address)
             // An enclosing scope's timeout arrives as the same exception type; only swallow this one's.
             if (cause is TimeoutCancellationException && currentCoroutineContext().isActive) return null
             throw cause
         }
     }
 
-    private fun closeAndRelease(socket: Socket, address: SocketAddress) {
+    private fun closeAndRelease(socket: Socket?, address: SocketAddress) {
         try {
-            socket.close()
+            socket?.close()
         } catch (cause: Throwable) {
             LOGGER.debug("An error occurred while closing socket", cause)
         }
