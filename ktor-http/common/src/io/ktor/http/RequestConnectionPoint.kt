@@ -36,6 +36,7 @@ public interface RequestConnectionPoint {
         level = DeprecationLevel.ERROR
     )
     public val port: Int
+        get() = serverPort
 
     /**
      * Port on which the request was received, for example 80 or 443
@@ -61,6 +62,7 @@ public interface RequestConnectionPoint {
         level = DeprecationLevel.ERROR
     )
     public val host: String
+        get() = serverHost
 
     /**
      * Host on which the request was received, is useful for virtual hosts routing
