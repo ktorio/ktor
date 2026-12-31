@@ -19,6 +19,7 @@ import io.ktor.server.test.base.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
+import kotlinx.io.readByteArray
 import kotlin.io.use
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
@@ -34,7 +35,7 @@ class NettyReadRequestTimeoutTest :
         private const val LARGE_BODY_SIZE = 32 * 1024 * 1024
     }
 
-    private fun getServer(timeout: Int?) = embeddedServer(
+    private fun getServer(timeout: Int?, runningLimit: Int?) = embeddedServer(
         Netty,
         module = {
             routing {
@@ -43,6 +44,9 @@ class NettyReadRequestTimeoutTest :
                 }
                 get("/large") {
                     call.respondBytes(ByteArray(LARGE_BODY_SIZE))
+                }
+                get("/large-stream") {
+                    call.respondBytesWriter { writeFully(ByteArray(LARGE_BODY_SIZE)) }
                 }
             }
         },
@@ -53,6 +57,9 @@ class NettyReadRequestTimeoutTest :
             }
             if (timeout != null) {
                 requestReadTimeoutSeconds = timeout
+            }
+            if (runningLimit != null) {
+                this.runningLimit = runningLimit
             }
         }
     )
@@ -155,6 +162,21 @@ class NettyReadRequestTimeoutTest :
             assertTrue(received > LARGE_BODY_SIZE, "Response is truncated: received $received bytes")
         }
 
+    @Test
+    fun `request deferred by runningLimit is answered before connection is closed`() =
+        requestTimeoutTest(timeout = 1, runningLimit = 1) { writer, reader ->
+            writer.writeStringUtf8("GET /large-stream HTTP/1.1\r\nHost: $TEST_SERVER_HOST\r\n\r\n")
+            writer.writeHeaders("/echo")
+            writer.writeStringUtf8(BODY)
+            writer.flush()
+
+            // Let the read timeout expire while the first response is being sent and the second request is deferred
+            delay(2000.milliseconds)
+            val response = withTimeout(10_000.milliseconds) { reader.readRemaining().readByteArray() }
+            assertTrue(response.size > LARGE_BODY_SIZE, "Response is truncated: received ${response.size} bytes")
+            assertEquals(BODY, response.decodeToString(startIndex = response.size - BODY.length))
+        }
+
     private suspend fun assertClosedWithoutResponse(reader: ByteReadChannel) {
         val response = withTimeout(5000.milliseconds) {
             reader.readRemaining().readText()
@@ -217,9 +239,10 @@ class NettyReadRequestTimeoutTest :
 
     private fun requestTimeoutTest(
         timeout: Int? = null,
+        runningLimit: Int? = null,
         block: suspend (ByteWriteChannel, ByteReadChannel) -> Unit
     ) = runTest {
-        val server = getServer(timeout)
+        val server = getServer(timeout, runningLimit)
         server.start(wait = false)
 
         SelectorManager().use {

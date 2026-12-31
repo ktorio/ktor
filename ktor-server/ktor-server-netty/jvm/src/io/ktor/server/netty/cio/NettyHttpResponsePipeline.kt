@@ -192,11 +192,17 @@ internal class NettyHttpResponsePipeline(
     }
 
     /**
-     * Closes the channel once all responses that are already being written have reached the client.
+     * Closes the channel once the responses to all requests that are already read have reached the client.
      */
     internal fun closeAfterPendingResponses() {
-        previousCallHandled.addListener {
-            context.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE)
+        val lastCallHandled = previousCallHandled
+        lastCallHandled.addListener {
+            // Requests deferred by the running limit are dispatched right before the promise is completed
+            if (lastCallHandled !== previousCallHandled) {
+                closeAfterPendingResponses()
+            } else {
+                context.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE)
+            }
         }
     }
 
