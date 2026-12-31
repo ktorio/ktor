@@ -75,6 +75,20 @@ class ConfigJvmTest {
     }
 
     @Test
+    fun `existing file from system property without suitable loader is reported`() {
+        val path = Files.createTempFile("ConfigJvmTest", "my.config.toml").absolutePathString()
+
+        System.clearProperty("config.resource")
+        System.setProperty("config.file", path)
+        try {
+            val exception = assertFailsWith<ApplicationConfigurationException> { ConfigLoader.load() }
+            assertContains(exception.message!!, "No config loader found for '$path'")
+        } finally {
+            System.clearProperty("config.file")
+        }
+    }
+
+    @Test
     fun `missing file results in empty config`() {
         assertEquals(emptySet(), ConfigLoader.load("missing.config.yaml").keys())
     }

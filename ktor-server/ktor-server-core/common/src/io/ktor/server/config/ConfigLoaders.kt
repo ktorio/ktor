@@ -54,7 +54,8 @@ public interface ConfigLoader {
          *
          * [Report a problem](https://ktor.io/feedback/?fqname=io.ktor.server.config.ConfigLoader.Companion.load)
          *
-         * @throws ApplicationConfigurationException if [path] exists, but none of the [configLoaders] can load it.
+         * @throws ApplicationConfigurationException if [path], or a path specified in the environment when [path] is
+         * `null`, exists, but none of the [configLoaders] can load it.
          */
         public fun load(path: String? = null): ApplicationConfig {
             if (path == null) {
@@ -72,12 +73,7 @@ public interface ConfigLoader {
                 }
             }
 
-            if (path != null && configExists(path)) {
-                throw ApplicationConfigurationException(
-                    "No config loader found for '$path'. " +
-                        "Available loaders: ${configLoaders.map { it::class.simpleName }}"
-                )
-            }
+            if (path != null) failIfExists(path)
 
             logger.debug("No configuration found, using empty MapApplicationConfig")
             return MapApplicationConfig()
@@ -96,9 +92,18 @@ public interface ConfigLoader {
                         return config
                     }
                 }
+                failIfExists(defaultPath)
             }
 
             return null
+        }
+
+        private fun failIfExists(path: String) {
+            if (!configExists(path)) return
+            throw ApplicationConfigurationException(
+                "No config loader found for '$path'. " +
+                    "Available loaders: ${configLoaders.map { it::class.simpleName }}"
+            )
         }
     }
 }
