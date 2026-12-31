@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URLClassLoader
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -382,6 +383,33 @@ class StaticContentTest {
         testExclude("staticResources/ignore.txt", HttpStatusCode.Forbidden)
         testExclude("staticResources/ignore", HttpStatusCode.Forbidden)
         testExclude("staticResources/ignored/", HttpStatusCode.Forbidden)
+    }
+
+    @Test
+    fun `static resources serve index from classpath root`(@TempDir resourcesDir: File) {
+        File(resourcesDir, "index.html").writeText("root index")
+        File(resourcesDir, "nested").mkdir()
+        File(resourcesDir, "nested/index.html").writeText("nested index")
+
+        URLClassLoader(arrayOf(resourcesDir.toURI().toURL()), null).use { resourcesClassLoader ->
+            testApplication {
+                environment {
+                    classLoader = resourcesClassLoader
+                }
+                routing {
+                    staticResources("/null", null)
+                    staticResources("/empty", "")
+                }
+
+                for (path in listOf("/null", "/null/", "/empty", "/empty/")) {
+                    val response = client.get(path)
+                    assertEquals(HttpStatusCode.OK, response.status, path)
+                    assertEquals("root index", response.bodyAsText(), path)
+                }
+                assertEquals("nested index", client.get("/null/nested").bodyAsText())
+                assertEquals("nested index", client.get("/empty/nested/").bodyAsText())
+            }
+        }
     }
 
     @Test
