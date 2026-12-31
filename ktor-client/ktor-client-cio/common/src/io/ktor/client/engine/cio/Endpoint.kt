@@ -5,6 +5,7 @@
 package io.ktor.client.engine.cio
 
 import io.ktor.client.engine.*
+import io.ktor.client.network.sockets.*
 import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.utils.*
@@ -294,15 +295,16 @@ internal class Endpoint(
     }
 
     /**
-     * Waits for the connection permits for [address] no longer than the engine's request timeout,
-     * which otherwise starts only after connecting.
+     * Waits for the connection permits for [address] no longer than [EndpointConfig.connectionRequestTimeout]
+     * and the engine's request timeout, which otherwise starts only after connecting.
      */
     private suspend fun acquirePermits(address: SocketAddress, requestData: HttpRequestData) {
-        val requestTimeout = getRequestTimeout(requestData, config)
+        val requestTimeout = getRequestTimeout(requestData, config).zeroToInfinite()
+        val connectionRequestTimeout = config.endpoint.connectionRequestTimeout.zeroToInfinite()
         // The timeout may expire right after the permits are acquired, so its result alone can't be trusted
         var acquired = false
         try {
-            withTimeoutOrNull(if (requestTimeout == 0L) HttpTimeoutConfig.INFINITE_TIMEOUT_MS else requestTimeout) {
+            withTimeoutOrNull(minOf(requestTimeout, connectionRequestTimeout)) {
                 connectionFactory.acquire(address)
                 acquired = true
             }
@@ -310,8 +312,17 @@ internal class Endpoint(
             if (acquired) connectionFactory.release(address)
             throw cause
         }
-        if (!acquired) throw HttpRequestTimeoutException(requestData.url.toString(), requestTimeout)
+        if (acquired) return
+
+        val url = requestData.url.toString()
+        if (requestTimeout <= connectionRequestTimeout) throw HttpRequestTimeoutException(url, requestTimeout)
+        throw ConnectTimeoutException(
+            "Connection request timeout has expired: the limit of open connections is reached " +
+                "[url=$url, connection_request_timeout=$connectionRequestTimeout ms]"
+        )
     }
+
+    private fun Long.zeroToInfinite(): Long = if (this == 0L) HttpTimeoutConfig.INFINITE_TIMEOUT_MS else this
 
     /**
      * Connects to [address], or returns `null` when [connectTimeout] expires first.
