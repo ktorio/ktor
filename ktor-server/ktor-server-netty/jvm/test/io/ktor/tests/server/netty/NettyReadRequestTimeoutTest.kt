@@ -19,6 +19,7 @@ import io.ktor.server.test.base.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.*
+import kotlinx.io.readByteArray
 import kotlin.io.use
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
@@ -31,14 +32,21 @@ class NettyReadRequestTimeoutTest :
         private const val SUCCESS_RESPONSE = "HTTP/1.1 200 OK"
         private const val REQUEST_TIMEOUT_RESPONSE = "HTTP/1.1 408 Request Timeout"
         private const val BODY = "Hello world"
+        private const val LARGE_BODY_SIZE = 32 * 1024 * 1024
     }
 
-    private fun getServer(timeout: Int?) = embeddedServer(
+    private fun getServer(timeout: Int?, runningLimit: Int?) = embeddedServer(
         Netty,
         module = {
             routing {
                 get("/echo") {
                     call.respondText(call.receiveText())
+                }
+                get("/large") {
+                    call.respondBytes(ByteArray(LARGE_BODY_SIZE))
+                }
+                get("/large-stream") {
+                    call.respondBytesWriter { writeFully(ByteArray(LARGE_BODY_SIZE)) }
                 }
             }
         },
@@ -49,6 +57,9 @@ class NettyReadRequestTimeoutTest :
             }
             if (timeout != null) {
                 requestReadTimeoutSeconds = timeout
+            }
+            if (runningLimit != null) {
+                this.runningLimit = runningLimit
             }
         }
     )
@@ -119,6 +130,60 @@ class NettyReadRequestTimeoutTest :
             assertTrue(reader.isClosedForRead)
         }
 
+    @Test
+    fun `connection is closed when request headers are incomplete`() =
+        requestTimeoutTest(timeout = 1) { writer, reader ->
+            writer.writeStringUtf8("GET /echo HTTP/1.1\r\nHost: $TEST_SERVER_HOST\r\n")
+            writer.flush()
+
+            assertClosedWithoutResponse(reader)
+        }
+
+    @Test
+    fun `connection is closed when headers of the next request are incomplete`() =
+        requestTimeoutTest(timeout = 1) { writer, reader ->
+            performAndCheckSuccessRequest("/echo", writer, reader)
+
+            writer.writeStringUtf8("GET /echo HTTP/1.1\r\n")
+            writer.flush()
+
+            assertClosedWithoutResponse(reader)
+        }
+
+    @Test
+    fun `pending response is fully written before connection is closed`() =
+        requestTimeoutTest(timeout = 1) { writer, reader ->
+            writer.writeStringUtf8("GET /large HTTP/1.1\r\nHost: $TEST_SERVER_HOST\r\n\r\n")
+            writer.flush()
+
+            // Let the read timeout expire while the response is still being sent
+            delay(2000.milliseconds)
+            val received = withTimeout(10_000.milliseconds) { reader.discard() }
+            assertTrue(received > LARGE_BODY_SIZE, "Response is truncated: received $received bytes")
+        }
+
+    @Test
+    fun `request deferred by runningLimit is answered before connection is closed`() =
+        requestTimeoutTest(timeout = 1, runningLimit = 1) { writer, reader ->
+            writer.writeStringUtf8("GET /large-stream HTTP/1.1\r\nHost: $TEST_SERVER_HOST\r\n\r\n")
+            writer.writeHeaders("/echo")
+            writer.writeStringUtf8(BODY)
+            writer.flush()
+
+            // Let the read timeout expire while the first response is being sent and the second request is deferred
+            delay(2000.milliseconds)
+            val response = withTimeout(10_000.milliseconds) { reader.readRemaining().readByteArray() }
+            assertTrue(response.size > LARGE_BODY_SIZE, "Response is truncated: received ${response.size} bytes")
+            assertEquals(BODY, response.decodeToString(startIndex = response.size - BODY.length))
+        }
+
+    private suspend fun assertClosedWithoutResponse(reader: ByteReadChannel) {
+        val response = withTimeout(5000.milliseconds) {
+            reader.readRemaining().readText()
+        }
+        assertEquals("", response)
+    }
+
     private suspend fun HttpClient.performAndCheckRequestWithTimeout() {
         get {
             url(host = TEST_SERVER_HOST, path = "/echo", port = this@NettyReadRequestTimeoutTest.port)
@@ -174,9 +239,10 @@ class NettyReadRequestTimeoutTest :
 
     private fun requestTimeoutTest(
         timeout: Int? = null,
+        runningLimit: Int? = null,
         block: suspend (ByteWriteChannel, ByteReadChannel) -> Unit
     ) = runTest {
-        val server = getServer(timeout)
+        val server = getServer(timeout, runningLimit)
         server.start(wait = false)
 
         SelectorManager().use {

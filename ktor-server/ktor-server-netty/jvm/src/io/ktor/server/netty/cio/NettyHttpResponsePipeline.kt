@@ -8,7 +8,9 @@ import io.ktor.http.*
 import io.ktor.server.netty.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
+import io.netty.buffer.Unpooled
 import io.netty.channel.ChannelFuture
+import io.netty.channel.ChannelFutureListener
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelPromise
 import io.netty.handler.codec.http.FullHttpResponse
@@ -186,6 +188,21 @@ internal class NettyHttpResponsePipeline(
         isDataNotFlushed.compareAndSet(expect = true, update = false)
         lastFuture.addListener {
             context.close()
+        }
+    }
+
+    /**
+     * Closes the channel once the responses to all requests that are already read have been written.
+     */
+    internal fun closeAfterPendingResponses() {
+        val lastCallHandled = previousCallHandled
+        lastCallHandled.addListener {
+            // Requests deferred by the running limit are dispatched right before the promise is completed
+            if (lastCallHandled !== previousCallHandled) {
+                closeAfterPendingResponses()
+            } else {
+                context.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE)
+            }
         }
     }
 
