@@ -192,7 +192,7 @@ internal class NettyHttpResponsePipeline(
     }
 
     /**
-     * Closes the channel once the responses to all requests that are already read have reached the client.
+     * Closes the channel once the responses to all requests that are already read have been written.
      */
     internal fun closeAfterPendingResponses() {
         val lastCallHandled = previousCallHandled
