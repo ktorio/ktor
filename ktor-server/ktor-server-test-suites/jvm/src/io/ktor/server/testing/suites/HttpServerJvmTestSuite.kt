@@ -496,6 +496,64 @@ abstract class HttpServerJvmTestSuite<TEngine : ApplicationEngine, TConfiguratio
         }
     }
 
+    @Test
+    fun `absolute-form request target`() = runTest {
+        createAndStartServer {
+            get("{path...}") {
+                call.respondText("${call.request.uri} ${call.request.path()} ${call.request.queryParameters["q"]}")
+            }
+        }
+
+        val expectedBodies = mapOf(
+            "http://localhost:$port/a/b?q=http://c/d" to "/a/b?q=http://c/d /a/b http://c/d",
+            "HTTP://localhost:$port/a" to "/a /a null",
+            "http://localhost:$port" to "/ / null",
+        )
+        for ((target, expectedBody) in expectedBodies) {
+            socket {
+                outputStream.apply {
+                    write("GET $target HTTP/1.1\r\nHost: localhost:$port\r\nConnection: close\r\n\r\n".toByteArray())
+                    flush()
+                }
+
+                val response = inputStream.bufferedReader().readText()
+                assertTrue(expectedBody in response, "Unexpected response for $target: $response")
+            }
+        }
+    }
+
+    @Test
+    fun `absolute-form request target takes precedence over Host header`() = runTest {
+        createAndStartServer {
+            get("/") {
+                call.respondText("host=${call.request.host()} port=${call.request.port()}")
+            }
+        }
+
+        val expectedBodies = mapOf(
+            "http://target:81/" to "host=target port=81",
+            "http://target/" to "host=target port=80",
+            "https://target/" to "host=target port=443",
+            "http://[::1]/" to "host=[::1] port=80",
+            "http://[::1]:81/" to "host=[::1] port=81",
+        )
+        for ((target, expectedBody) in expectedBodies) {
+            socket {
+                outputStream.apply {
+                    write("GET $target HTTP/1.1\r\nHost: header:82\r\nConnection: close\r\n\r\n".toByteArray())
+                    flush()
+                }
+
+                // Some engines reject requests with a mismatched Host header
+                val response = inputStream.bufferedReader().readText()
+                assertTrue(
+                    response.startsWith("HTTP/1.1 400") || expectedBody in response,
+                    "Unexpected response for $target: $response"
+                )
+            }
+        }
+    }
+
     private val pipelinedResponses = """
                     HTTP/1.1 200
                     Response for 1
