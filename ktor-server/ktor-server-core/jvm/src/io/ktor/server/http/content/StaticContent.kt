@@ -1397,10 +1397,10 @@ private suspend fun ApplicationCall.respondStaticResource(
     }
 
     if (index != null) {
-        val indexResource = if (normalizedPath != null) {
-            "$normalizedPath/$index"
-        } else {
+        val indexResource = if (normalizedPath.isNullOrEmpty()) {
             normalisedPath(basePackage, "$relativePath/$index") ?: return
+        } else {
+            "$normalizedPath/$index"
         }
         val indexResourceUrl = application.resolveResourceURL(indexResource)
 
