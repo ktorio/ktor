@@ -1379,6 +1379,22 @@ class StaticContentTest {
         }
     }
 
+    @Test
+    fun `staticFileSystem treats a path the file system cannot represent as not found`() = testApplication {
+        routing {
+            staticFileSystem("/fs", "jvm/test-resources/public")
+            staticZip("/zip", "public", Paths.get("jvm/test-resources/public.zip"))
+            staticFileSystem("/default", "jvm/test-resources/public") {
+                default("file.txt")
+            }
+        }
+
+        for (prefix in listOf("/fs", "/zip")) {
+            assertEquals(HttpStatusCode.NotFound, client.get("$prefix/file%00.txt").status, prefix)
+        }
+        assertEquals(HttpStatusCode.OK, client.get("/default/file%00.txt").status)
+    }
+
     private fun createZipFile(zipFileName: String, fileName: String, content: String): File {
         FileOutputStream(zipFileName).use { fos ->
             ZipOutputStream(fos).use { zos ->

@@ -1259,7 +1259,13 @@ private suspend fun ApplicationCall.respondStaticPath(
     exclude: (Path) -> Boolean,
     extensions: Array<String>,
 ) {
-    val requestedPath = (dir ?: fileSystem.getPath("")).combineSafe(fileSystem.getPath(relativePath))
+    val path = try {
+        fileSystem.getPath(relativePath)
+    } catch (_: InvalidPathException) {
+        // The file system can't represent such a name, so the file doesn't exist
+        return
+    }
+    val requestedPath = (dir ?: fileSystem.getPath("")).combineSafe(path)
 
     if (exclude(requestedPath)) {
         return respond(HttpStatusCode.Forbidden)
