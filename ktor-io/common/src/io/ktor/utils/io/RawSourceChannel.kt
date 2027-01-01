@@ -53,12 +53,10 @@ internal class RawSourceChannel(
             return buffer.remaining >= min
         }
 
-        // A blocking read ignores thread interruption, so tear down the channel when the caller
-        // is cancelled: closing the source aborts the native read (e.g. on Windows), and
-        // cancelling the channel job prevents a parent scope from waiting on it forever.
+        // Blocking reads ignore cancellation; closing the source is the only way to unblock them.
         val callerJob = currentCoroutineContext()[Job]
         val cancellationHandler = callerJob?.invokeOnCompletion(onCancelling = true) { cause ->
-            cancel(cause)
+            if (cause != null) cancel(cause)
         }
 
         try {
