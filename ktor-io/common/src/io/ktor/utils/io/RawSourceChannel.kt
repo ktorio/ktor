@@ -46,31 +46,41 @@ internal class RawSourceChannel(
         }
     }
 
-    @OptIn(InternalAPI::class)
+    @OptIn(InternalAPI::class, InternalCoroutinesApi::class)
     override suspend fun awaitContent(min: Int): Boolean {
         if (closedToken.value != null) {
             rethrowCloseCauseIfNeeded()
             return buffer.remaining >= min
         }
 
-        withContext(coroutineContext) {
-            var result = 0L
-            while (buffer.remaining < min && result >= 0) {
-                ensureActive()
-                result = try {
-                    source.readAtMostTo(buffer, CHANNEL_MAX_SIZE.toLong())
-                } catch (_: EOFException) {
-                    -1L
-                } catch (cause: IOException) {
+        // Blocking reads ignore cancellation; closing the source is the only way to unblock them.
+        val callerJob = currentCoroutineContext()[Job]
+        val cancellationHandler = callerJob?.invokeOnCompletion(onCancelling = true) { cause ->
+            if (cause != null) cancel(cause)
+        }
+
+        try {
+            withContext(coroutineContext) {
+                var result = 0L
+                while (buffer.remaining < min && result >= 0) {
+                    ensureActive()
+                    result = try {
+                        source.readAtMostTo(buffer, CHANNEL_MAX_SIZE.toLong())
+                    } catch (_: EOFException) {
+                        -1L
+                    } catch (cause: IOException) {
+                        rethrowCloseCauseIfNeeded()
+                        throw cause
+                    }
+                }
+
+                if (result == -1L) {
+                    closeNormally()
                     rethrowCloseCauseIfNeeded()
-                    throw cause
                 }
             }
-
-            if (result == -1L) {
-                closeNormally()
-                rethrowCloseCauseIfNeeded()
-            }
+        } finally {
+            cancellationHandler?.dispose()
         }
 
         return buffer.remaining >= min

@@ -163,19 +163,6 @@ class RawSourceChannelTest {
 
     @Test
     fun `cancellation can close sources when IO dispatcher is full`() = runTest(timeout = 5.seconds) {
-        class ReadUntilClosedSource : RawSource {
-            val readStarted = CompletableDeferred<Unit>()
-            private val closed = CountDownLatch(1)
-
-            override fun readAtMostTo(sink: Buffer, byteCount: Long): Long {
-                readStarted.complete(Unit)
-                check(closed.await(10, TimeUnit.SECONDS)) { "Source was not closed" }
-                throw IOException("Source was closed")
-            }
-
-            override fun close() = closed.countDown()
-        }
-
         val parallelism = System.getProperty("kotlinx.coroutines.io.parallelism")?.toInt()
             ?: maxOf(64, Runtime.getRuntime().availableProcessors())
         val sources = List(parallelism) { ReadUntilClosedSource() }
@@ -231,6 +218,17 @@ class RawSourceChannelTest {
             source.releaseRead()
             channel.job.cancel()
         }
+    }
+
+    @Test
+    fun `cancelling the reader closes a blocked source`() = runTest(timeout = 5.seconds) {
+        val source = ReadUntilClosedSource()
+        val channel = RawSourceChannel(source, coroutineContext + Dispatchers.IO)
+        val reader = launch(Dispatchers.IO) { channel.awaitContent() }
+
+        source.readStarted.await()
+        reader.cancelAndJoin()
+        channel.job.join() // covers the "parent scope hangs" case too
     }
 }
 
@@ -309,4 +307,17 @@ private class TestSource(private val closeFailure: IOException? = null) : RawSou
             closeFinished.complete(Unit)
         }
     }
+}
+
+private class ReadUntilClosedSource : RawSource {
+    val readStarted = CompletableDeferred<Unit>()
+    private val closed = CountDownLatch(1)
+
+    override fun readAtMostTo(sink: Buffer, byteCount: Long): Long {
+        readStarted.complete(Unit)
+        check(closed.await(10, TimeUnit.SECONDS)) { "Source was not closed" }
+        throw IOException("Source was closed")
+    }
+
+    override fun close() = closed.countDown()
 }
