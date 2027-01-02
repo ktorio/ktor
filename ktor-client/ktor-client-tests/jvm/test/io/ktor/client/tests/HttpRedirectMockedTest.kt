@@ -302,6 +302,40 @@ class HttpRedirectMockedTest {
     }
 
     @Test
+    fun `credential headers are kept when a request without a host is redirected to the same origin`() =
+        testWithEngine(MockEngine) {
+            config {
+                server {
+                    when (it.url.parameters["i"]) {
+                        "1" -> "/child"
+                        "2" -> "http://localhost/child"
+                        "3" -> "http://localhost:80/child"
+                        "4" -> "//localhost/child"
+                        "5" -> "http://localhost:8080/child"
+                        "6" -> "http://otherhost/child"
+                        else -> fail()
+                    }
+                }
+            }
+
+            test { client ->
+                val results = List(6) { index ->
+                    val response = client.get("/path?i=${index + 1}") {
+                        header(HttpHeaders.Authorization, "aab")
+                        header(HttpHeaders.ProxyAuthorization, "aab")
+                        cookie("session", "secret")
+                    }
+                    assertEquals("OK", response.bodyAsText())
+                    listOf("_auth", "_proxy_auth", "_cookie").map { response.headers[it] }
+                }
+
+                val kept = listOf("aab", "aab", "session=secret")
+                val removed = listOf("", "", "")
+                assertEquals(listOf(kept, kept, kept, kept, removed, removed), results)
+            }
+        }
+
+    @Test
     fun `HttpCookies still sends stored cookies for the redirect target`() = testWithEngine(MockEngine) {
         config {
             server { "http://otherhost/child" }
