@@ -75,7 +75,7 @@ public val HttpRedirect: ClientPlugin<HttpRedirectConfig> = createClientPlugin(
         while (true) {
             // Protocol/authority of the current hop
             val previousProtocol = call.request.url.protocol
-            val previousAuthority = requestBuilder.url.authority
+            val previousAuthority = call.request.url.authority
             if (!call.response.status.isRedirect()) return call
 
             val location = call.response.headers[HttpHeaders.Location]
@@ -105,7 +105,8 @@ public val HttpRedirect: ClientPlugin<HttpRedirectConfig> = createClientPlugin(
                     return call
                 }
 
-                if (previousAuthority != url.authority) {
+                // A URL without a host is sent to the default origin, so compare the authority after it is applied.
+                if (previousAuthority != url.clone().build().authority) {
                     CROSS_AUTHORITY_REDIRECT_STRIPPED_HEADERS.forEach { headers.remove(it) }
                     LOGGER.trace {
                         "Removing credential headers for cross-authority redirect: " +
